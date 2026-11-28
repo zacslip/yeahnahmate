@@ -156,3 +156,17 @@ local popS, bigS = ns.ClanRollUI.Pop():GetFrameStrata(), ns.ClanRollUI.Big():Get
 check(ORDER[popS] and ORDER[popS] > ORDER.DIALOG and ORDER[popS] < ORDER.FULLSCREEN_DIALOG, "the pop-out is over the main window (" .. tostring(popS) .. ")")
 check(ORDER[bigS] and ORDER[bigS] > ORDER.DIALOG, "the countdown is over the main window (" .. tostring(bigS) .. ")")
 ns.ClanRollUI.ClosePop()
+
+-- Dev: whisper me the lines, from the Item box (a Forever |cnIQ3: link): two whispers to me, the link whole.
+local rp = ns.ClanRollUI.panel
+local flink = "|cnIQ3:|Hitem:239087::::::::45:::::::::|h[Enchantresses' Spire]|h|r"
+rp.item:SetText(flink)
+local w0 = #WHISPERS
+local okLines, isLink = ns.ClanRoll.TestLines()
+local mine = {}
+for i = w0 + 1, #WHISPERS do mine[#mine + 1] = WHISPERS[i] end
+check(okLines and isLink and #mine == 2, "dev rolllines: two whispers, item is a link")
+check(mine[1] and mine[1].kind == "WHISPER" and mine[1].target == UnitName("player")
+    and mine[1].text:find(flink, 1, true) and mine[2].text:find(flink, 1, true) and not mine[1].text:find("cnIQ3:%["),
+    "dev rolllines: whispered to me, the Forever link whole in both lines")
+rp.item:SetText("")

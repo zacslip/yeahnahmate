@@ -86,7 +86,12 @@ for _, f in ipairs(files) do
         -- the all-clans Announce (a click; party/raid, or guild chat when ticked; only in AnnounceAll).
         local n = select(2, bare:gsub("SendChatMessage", ""))
         local allBody = code:match("function R%.AnnounceAll%(.-\nend\n") or ""
-        if n > 2 or select(2, code:gsub("pcall%(send, ", "")) ~= 3 or not code:find("pcall(send, line, chan)", 1, true)
+        -- Dev only (not packaged): /ynm dev rolllines whispers the lines to me, never anyone else.
+        local devBody = s:match("%-%-@do%-not%-package@(.-)%-%-@end%-do%-not%-package@") or ""
+        local selfSends = select(2, code:gsub('pcall%(send, ns%.CutBytes%(line, CHAT_MAX%), "WHISPER", nil, me%)', ""))
+        local selfOk = selfSends == 1 and devBody:find('pcall(send, ns.CutBytes(line, CHAT_MAX), "WHISPER", nil, me)', 1, true)
+            and devBody:find('local me = UnitName and UnitName("player")', 1, true)
+        if n > 2 or not selfOk or select(2, code:gsub("pcall%(send, ", "")) ~= 4 or not code:find("pcall(send, line, chan)", 1, true)
             or not code:find('pcall(send, text, "WHISPER", nil, who)', 1, true)
             or not allBody:find("pcall(send, ns.CutBytes(line, CHAT_MAX), chan)", 1, true)
             or not allBody:find('local chan = guild and "GUILD" or Channel()', 1, true)

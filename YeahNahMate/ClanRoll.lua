@@ -978,6 +978,34 @@ ns.devCommands.rollreset = function()
     ns.Print("(dev) Clan rolls reset: no roll, no all-clans roll, history and past winners wiped, setup back to the defaults.")
 end
 
+-- /ynm dev rolllines   whispers me (only me) the start and winner lines the clan roll would post to raid
+--                      chat, built from what's in My Clan's Message and Item boxes now (a dragged item
+--                      too), with me as a sample winner. Tests links in the real chat, alone.
+function R.TestLines()
+    local p = ns.ClanRollUI and ns.ClanRollUI.panel
+    local msg = p and p.msg and p.msg:GetText() or L.CLANROLL_DEFAULT
+    local item = p and p.item and p.item:GetText() or ""
+    local pr = ns.ClanRollUI and ns.ClanRollUI.Prefs and ns.ClanRollUI.Prefs() or {}
+    local r = { msg = R.Plain(msg, MSG_MAX), item = R.Item(item), timer = pr.timer or 0,
+        winner = (ns.me or "?"):match("^[^-]+"), winRoll = 77 }
+    local lines = { R.StartLine(r), R.AnnounceLine(r) }
+    local send = Sender()
+    if not send then ns.Print(L.CLANROLL_CHAT_LOCKED) return false end
+    local me = UnitName and UnitName("player")
+    for _, line in ipairs(lines) do
+        local ok, err = pcall(send, ns.CutBytes(line, CHAT_MAX), "WHISPER", nil, me)
+        if not ok then ns.Print(string.format(L.CLANROLL_CHAT_FAILED, tostring(err))) return false end
+    end
+    return true, r.item and r.item:find("|Hitem:", 1, true) ~= nil
+end
+ns.devCommands.rolllines = function()
+    local ok, isLink = R.TestLines()
+    if ok then
+        ns.Print("(dev) Whispered you the start and winner lines. " .. (isLink
+            and "The item should show as a link you can click." or "No item link in the Item box (drag one in from your bags)."))
+    end
+end
+
 -- /ynm dev rollfakes [tie]   fake guildies of the roll's clan "join" my group and /roll over the next
 --                            few seconds (needs fake guildies, /ynm dev sim on, and an open roll):
 --                            one rolls twice, one tries /roll 100 100, one from another clan rolls too.
