@@ -170,3 +170,18 @@ check(mine[1] and mine[1].kind == "WHISPER" and mine[1].target == ns.me
     and mine[1].text:find(flink, 1, true) and mine[2].text:find(flink, 1, true) and not mine[1].text:find("cnIQ3:%["),
     "dev rolllines: whispered to me, the Forever link whole in both lines")
 rp.item:SetText("")
+
+-- "Use the message" ticked off: the roll lines start with the item; the typed message is kept, greyed.
+ns.devCommands.rollreset(); Tick(1)
+p.item:SetText(link)
+check(p.useMsg:GetChecked() and p.msg:IsEnabled(), "Use the message: ticked by default")
+p.useMsg:SetChecked(false); p.useMsg:Click(); Tick(1)      -- the game unticks it, then OnClick
+check(not p.useMsg:GetChecked() and not p.msg:IsEnabled() and ns.ClanRollUI.Prefs().useMsg == false
+    and p.msg:GetText() ~= "", "unticked: the message box greyed, the message kept")
+local c1 = #WHISPERS
+p.start:Click(); Tick(1)
+local startLine = WHISPERS[c1 + 1] and WHISPERS[c1 + 1].text or ""
+check(startLine:sub(1, #link) == link and not startLine:find("Roll for", 1, true), "unticked: the start line begins with the item (" .. startLine .. ")")
+R.Stop(); Tick(1)
+p.useMsg:SetChecked(true); p.useMsg:Click(); Tick(1)
+check(p.useMsg:GetChecked() and p.msg:IsEnabled() and ns.ClanRollUI.Prefs().useMsg == true, "ticked again: the message is back")

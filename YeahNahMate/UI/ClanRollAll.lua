@@ -188,10 +188,11 @@ function CA.BuildPanel(parent, x, y)
     -- Setup: everything here goes to each leader.
     local sy = -34
     Text(p, L.CLANROLL_MSG, "GameFontNormalSmall", 12, sy - 4, 60)
-    p.msg = Edit(p, 66, sy, 150, 40)
+    p.msg = Edit(p, 66, sy, 126, 40)
     p.msg:SetText(prefs.msg)
     p.msg:SetScript("OnTextChanged", function(self, user) if user then CA.Prefs().msg = self:GetText() end end)
     WithTip(p.msg, { L.CLANROLL_MSG, L.CLANROLL_MSG_TIP })
+    p.useMsg = CU.MsgTick(p, 200, sy + 1, CA.Prefs, function() UI.Dirty() end)
     Text(p, L.CLANROLL_ITEM, "GameFontNormalSmall", 236, sy - 4, 40)
     p.item = Edit(p, 272, sy, 230, CU.ITEM_LETTERS)
     p.item:SetScript("OnReceiveDrag", function() CU.TakeItem(p) end)
@@ -308,7 +309,7 @@ function CA.Ask(p)
     local pr = CA.Prefs()
     pr.msg = p.msg:GetText()
     local only = CA.TickedSet()
-    ns.ClanRoll.StartAll({ msg = pr.msg, item = p.item:GetText(), timer = pr.timer, countdown = pr.countdown,
+    ns.ClanRoll.StartAll({ msg = ns.ClanRollUI.MsgFor(pr), item = p.item:GetText(), timer = pr.timer, countdown = pr.countdown,
         skip = pr.skip, only = only })
     p.history = false
     UI.Dirty()
@@ -337,6 +338,8 @@ function CA.RefreshPanel(p)
     local R, CU = ns.ClanRoll, ns.ClanRollUI
     local pr = CA.Prefs()
     if not p.msg:HasFocus() then p.msg:SetText(pr.msg or "") end
+    p.useMsg:SetChecked(CU.MsgOn(pr))
+    p.msg:SetEnabled(CU.MsgOn(pr))
     p.timer:SetText(pr.timer > 0 and (pr.timer .. "s") or L.CLANROLL_TIMER_OFF)
     p.down:SetEnabled(pr.timer > 0)
     p.up:SetEnabled(pr.timer < R.TIMERS[#R.TIMERS])

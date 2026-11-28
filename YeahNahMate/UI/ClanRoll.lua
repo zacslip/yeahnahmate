@@ -35,6 +35,22 @@ function CU.Prefs()
     return p
 end
 
+-- The tick box beside Message (My Clan, the pop-out and the All clans roll): unticked, the roll's
+-- chat lines leave the message out and start with the item. The typed message is kept.
+function CU.MsgOn(pr) return pr.useMsg ~= false end
+function CU.MsgFor(pr) return CU.MsgOn(pr) and pr.msg or "" end
+function CU.MsgTick(parent, x, y, prefs, onChange)
+    local c = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+    c:SetSize(22, 22)
+    c:SetPoint("TOPLEFT", x, y)
+    c:SetChecked(CU.MsgOn(prefs()))
+    c:SetScript("OnClick", function(self)
+        prefs().useMsg = self:GetChecked() and true or false
+        if onChange then onChange() end
+    end)
+    return CU.WithTip(c, { L.CLANROLL_USE_MSG, L.CLANROLL_USE_MSG_TIP })
+end
+
 local function Tip(owner, lines)
     if not GameTooltip then return end
     GameTooltip:SetOwner(owner, "ANCHOR_TOP")
@@ -150,10 +166,11 @@ function CU.Build(parent, x, y)
     -- Setup
     local sy = -34
     Text(p, L.CLANROLL_MSG, "GameFontNormalSmall", 12, sy - 4, 60)
-    p.msg = Edit(p, 66, sy, 150, 40)
+    p.msg = Edit(p, 66, sy, 126, 40)
     p.msg:SetText(prefs.msg)
     p.msg:SetScript("OnTextChanged", function(self, user) if user then CU.Prefs().msg = self:GetText() end end)
     WithTip(p.msg, { L.CLANROLL_MSG, L.CLANROLL_MSG_TIP })
+    p.useMsg = CU.MsgTick(p, 200, sy + 1, CU.Prefs, function() UI.Dirty() end)
     Text(p, L.CLANROLL_ITEM, "GameFontNormalSmall", 236, sy - 4, 40)
     p.item = Edit(p, 272, sy, 230, ITEM_LETTERS)
     p.item:SetScript("OnReceiveDrag", function() CU.TakeItem(p) end)
@@ -247,7 +264,7 @@ function CU.Start(p)
     if R.Busy() then return end
     local pr = CU.Prefs()
     if not R.AskedFor(p.race) then pr.msg = p.msg:GetText() end
-    local r = R.Start({ race = p.race, msg = pr.msg, item = p.item:GetText(), timer = pr.timer,
+    local r = R.Start({ race = p.race, msg = CU.MsgFor(pr), item = p.item:GetText(), timer = pr.timer,
         countdown = pr.countdown, others = pr.others, skip = pr.skip })
     if r then
         p.history, p.resOff, p.missOff = false, 0, 0
@@ -350,9 +367,11 @@ function CU.Refresh(p, race)
 
     -- Setup: only before a roll, and only for those who may run one.
     local setup = can and not open
-    for _, f in ipairs({ p.msg, p.item, p.itemClear, p.down, p.up, p.countdown, p.others, p.skip }) do
+    for _, f in ipairs({ p.msg, p.item, p.itemClear, p.down, p.up, p.countdown, p.others, p.skip, p.useMsg }) do
         f:SetEnabled(setup and not set or false)
     end
+    p.useMsg:SetChecked(CU.MsgOn(CU.Prefs()))
+    if not CU.MsgOn(CU.Prefs()) then p.msg:SetEnabled(false) end     -- left out: greyed
     -- lockedBy stays on while the asked roll runs, so my own setup comes back once it's over.
     if set and not open then
         p.msg:SetText(set.msg or "")
@@ -523,8 +542,10 @@ local function BuildPop()
     f.setup:SetPoint("TOPLEFT", 0, -28)
     f.setup:SetSize(PW, 80)
     Text(f.setup, L.CLANROLL_MSG, "GameFontNormalSmall", 10, -4, 56)
-    f.msg = Edit(f.setup, 60, 0, 220, 40)
+    f.msg = Edit(f.setup, 60, 0, 196, 40)
     f.msg:SetScript("OnTextChanged", function(self, user) if user then CU.Prefs().msg = self:GetText() end end)
+    WithTip(f.msg, { L.CLANROLL_MSG, L.CLANROLL_MSG_TIP })
+    f.useMsg = CU.MsgTick(f.setup, 260, 1, CU.Prefs, function() UI.Dirty(); CU.RefreshPop() end)
     Text(f.setup, L.CLANROLL_ITEM, "GameFontNormalSmall", 10, -28, 56)
     f.item = Edit(f.setup, 60, -24, 220, ITEM_LETTERS)
     f.item:SetScript("OnReceiveDrag", function() CU.TakeItem(f) end)
@@ -584,7 +605,7 @@ function CU.StartFrom(f)
     if R.Busy() then return end
     local pr = CU.Prefs()
     if not R.AskedFor(f.race) then pr.msg = f.msg:GetText() end
-    local r = R.Start({ race = f.race, msg = pr.msg, item = f.item:GetText(), timer = pr.timer,
+    local r = R.Start({ race = f.race, msg = CU.MsgFor(pr), item = f.item:GetText(), timer = pr.timer,
         countdown = pr.countdown, others = pr.others, skip = pr.skip })
     if r then R.PostStart(r) end
     f.msg:ClearFocus(); f.item:ClearFocus()
@@ -621,7 +642,9 @@ function CU.RefreshPop()
         if set or not f.msg:HasFocus() then f.msg:SetText(pr.msg or "") end
         if set then f.item:SetText(set.item or "") elseif f.lockedBy then f.item:SetText("") end
         f.lockedBy = set or nil
-        f.msg:SetEnabled(not set)
+        f.msg:SetEnabled(not set and CU.MsgOn(CU.Prefs()))
+        f.useMsg:SetEnabled(not set)
+        f.useMsg:SetChecked(CU.MsgOn(CU.Prefs()))
         f.item:SetEnabled(not set)
         f.timer:SetText(pr.timer > 0 and (pr.timer .. "s") or L.CLANROLL_TIMER_OFF)
         f.down:SetEnabled(not set and pr.timer > 0)

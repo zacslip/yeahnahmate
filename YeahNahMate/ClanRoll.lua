@@ -983,9 +983,9 @@ end
 --                      too), with me as a sample winner. Tests links in the real chat, alone.
 function R.TestLines()
     local p = ns.ClanRollUI and ns.ClanRollUI.panel
-    local msg = p and p.msg and p.msg:GetText() or L.CLANROLL_DEFAULT
-    local item = p and p.item and p.item:GetText() or ""
     local pr = ns.ClanRollUI and ns.ClanRollUI.Prefs and ns.ClanRollUI.Prefs() or {}
+    local msg = pr.useMsg == false and "" or (p and p.msg and p.msg:GetText() or L.CLANROLL_DEFAULT)
+    local item = p and p.item and p.item:GetText() or ""
     local r = { msg = R.Plain(msg, MSG_MAX), item = R.Item(item), timer = pr.timer or 0,
         winner = (ns.me or "?"):match("^[^-]+"), winRoll = 77 }
     local lines = { R.StartLine(r), R.AnnounceLine(r) }

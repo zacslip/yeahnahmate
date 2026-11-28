@@ -3,6 +3,7 @@
 ## 0.28.3
 
 - Clan roll: an item dragged into the Item box now shows as a proper item link in the roll and winner lines. Before, raid chat showed "cnIQ3:[Item name]" as plain text you couldn't click.
+- Clan roll: a new tick box beside Message (My Clan, the pop-out and the All clans roll). Untick it to leave the message out, so the roll lines start with the item. Your message is kept for next time.
 - Milestones: the legendary loot card now fires on Forever. It was looking for the old orange colour code, which Forever's item links don't use.
 
 ## 0.28.2
