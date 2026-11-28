@@ -232,6 +232,36 @@ function ns.CutBytes(s, max)
     end
     return s:sub(1, stop)
 end
+-- Colour codes come in two forms: the old |cAARRGGBB and the newer |cn<name>: that Forever uses
+-- for item links (|cnIQ3:|Hitem:...|h[Name]|h|r, 3 = the item's quality). Code that only knew the
+-- first form left "cnIQ3:" in front of item names.
+local COLOUR_OLD, COLOUR_NEW = "|c%x%x%x%x%x%x%x%x", "|cn[^:|]*:"
+ns.COLOUR_CODES = { COLOUR_OLD, COLOUR_NEW }
+-- s with every colour code and |r taken out.
+function ns.NoColour(s)
+    return (s:gsub(COLOUR_OLD, ""):gsub(COLOUR_NEW, ""):gsub("|r", ""))
+end
+-- The first whole item link in s (either colour form), or nil.
+function ns.FindItemLink(s)
+    local at = 1
+    while true do
+        local i = s:find("|c", at, true)
+        if not i then return nil end
+        for _, c in ipairs(ns.COLOUR_CODES) do
+            local link = s:sub(i):match("^(" .. c .. "|Hitem:.-|h|r)")
+            if link then return link end
+        end
+        at = i + 2
+    end
+end
+-- An item link's quality (0 grey .. 5 legendary, 6 artifact), from either colour form, or nil.
+local QUALITY_HEX = { ["9d9d9d"] = 0, ffffff = 1, ["1eff00"] = 2, ["0070dd"] = 3, a335ee = 4, ff8000 = 5, e6cc80 = 6 }
+function ns.ItemQuality(link)
+    local q = link:match("^|cnIQ(%d+):")
+    if q then return tonumber(q) end
+    local hex = link:match("^|c%x%x(%x%x%x%x%x%x)")
+    return hex and QUALITY_HEX[hex:lower()] or nil
+end
 -- Shortened to max letters with "..." when it's longer.
 function ns.ShortText(s, max)
     if ns.Letters(s) <= max then return s end

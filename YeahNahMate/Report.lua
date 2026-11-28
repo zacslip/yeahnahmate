@@ -63,7 +63,7 @@ end
 -- and short file paths.
 local function Clean(s)
     s = tostring(s or "")
-    s = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|", "/")
+    s = ns.NoColour(s):gsub("|", "/")
     s = s:gsub('%[string "@?([^"]*)"%]', "%1"):gsub("Interface[/\\]AddOns[/\\]", "")
     s = s:gsub("%s+", " ")
     return strtrim(s)

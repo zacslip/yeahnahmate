@@ -411,6 +411,18 @@ FireEvent("CHAT_MSG_LOOT", "You receive item: " .. link)
 Tick(1)
 check(#Lines(w0) == 1, "the same legendary again: nothing")
 
+-- Forever's loot lines colour links |cnIQ5: (legendary), not |cffff8000.
+local flink = "|cnIQ5:|Hitem:17182::::::::60:::::|h[Sulfuras, Hand of Ragnaros]|h|r"
+FireEvent("CHAT_MSG_LOOT", "You receive loot: |cnIQ4:|Hitem:12346::::|h[Other Epic]|h|r.")
+Tick(1)
+check(#Lines(w0) == 1, "a Forever epic: nothing")
+FireEvent("CHAT_MSG_LOOT", "You receive loot: " .. flink .. "x1.")
+Tick(1)
+ls = Lines(w0)
+check(#ls == 2 and ls[2] == "[Yeah Nah Mate] Ned got " .. flink .. "!", "a Forever |cnIQ5: legendary fires, link kept")
+check(ns.ItemQuality(flink) == 5 and ns.ItemQuality(link) == 5 and ns.ItemQuality("|cff0070dd|Hitem:1|h[x]|h|r") == 3,
+    "item quality read from both colour forms")
+
 -- Titles: becoming the Lore Master fires; losing it and winning it back within 7 days doesn't.
 ns.db.chars[ns.me].msPosts = {}
 local realLore = ns.Questions.LoreMaster

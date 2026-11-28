@@ -91,7 +91,7 @@ end
 -- Plain text: colour codes, links, textures and stray | out; spaces tidied; cut to max letters.
 function R.Plain(s, max)
     if type(s) ~= "string" then return "" end
-    s = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|H.-|h(.-)|h", "%1"):gsub("|H[^|]*|h", ""):gsub("|T.-|t", ""):gsub("|", "")
+    s = ns.NoColour(s):gsub("|H.-|h(.-)|h", "%1"):gsub("|H[^|]*|h", ""):gsub("|T.-|t", ""):gsub("|", "")
     s = s:gsub("[%c]", " "):gsub("%s+", " ")
     s = strtrim and strtrim(s) or s:match("^%s*(.-)%s*$")
     return ns.CutLetters(s, max or MSG_MAX)
@@ -101,8 +101,10 @@ end
 -- becomes plain text, [Name] if it was a broken link.
 function R.Item(s)
     if type(s) ~= "string" or s == "" then return nil end
-    local link = s:match("^%s*(|c%x%x%x%x%x%x%x%x|Hitem:[%-%d:]+|h%[[^%]|]+%]|h|r)%s*$")
-    if link then return link end
+    for _, c in ipairs(ns.COLOUR_CODES) do     -- |cffRRGGBB or Forever's |cnIQ3:
+        local link = s:match("^%s*(" .. c .. "|Hitem:[%-%d:]+|h%[[^%]|]+%]|h|r)%s*$")
+        if link then return link end
+    end
     local plain = R.Plain(s, ITEM_MAX)
     return plain ~= "" and plain or nil
 end

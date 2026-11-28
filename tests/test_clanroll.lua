@@ -37,6 +37,13 @@ local link = "|cff0070dd|Hitem:2244::::::::22:::::::|h[Krol Blade]|h|r"
 check(R.Item(link) == link and R.ItemName(link) == "[Krol Blade]", "a whole item link is kept")
 check(R.Item("|cff0070dd|Hitem:2244|h[Krol Blade") == "[Krol Blade", "a broken link becomes plain text")
 check(R.Item("  ") == nil and R.Item("Krol Blade") == "Krol Blade", "a typed name is fine, blank is no item")
+-- Forever writes item links with the newer colour code |cnIQ<quality>: (Discord report 28 Nov: the
+-- raid line read "cnIQ3:[Enchantresses' Spire]" and wasn't a link).
+local flink = "|cnIQ3:|Hitem:239087::::::::45:::::::::|h[Enchantresses' Spire]|h|r"
+check(R.Item(flink) == flink and R.ItemName(flink) == "[Enchantresses' Spire]", "a Forever |cnIQ3: item link is kept as a link")
+check(R.Plain(flink) == "[Enchantresses' Spire]", "plain text of a Forever link has no cnIQ3: left")
+check(R.Item("|cnIQ3:|Hitem:239087|h[Enchantresses' Spire") == "[Enchantresses' Spire", "a broken Forever link: plain text, no cnIQ3:")
+check(ns.NoColour("|cnWHITE_FONT_COLOR:hi|r |cff00ff00x|r") == "hi x", "named colour codes are taken out too")
 
 -- Timer and countdown.
 check(R.StepTimer(0, 1) == 10 and R.StepTimer(30, 1) == 60 and R.StepTimer(60, 1) == 60 and R.StepTimer(0, -1) == 0

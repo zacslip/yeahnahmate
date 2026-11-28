@@ -77,7 +77,7 @@ end
 
 -- Colour codes, links and textures out; what's left, and whether anything was taken out.
 function P.Clean(text)
-    local s = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|H.-|h(.-)|h", "%1"):gsub("|T.-|t", ""):gsub("|", "")
+    local s = ns.NoColour(text):gsub("|H.-|h(.-)|h", "%1"):gsub("|T.-|t", ""):gsub("|", "")
     return s, s ~= text
 end
 

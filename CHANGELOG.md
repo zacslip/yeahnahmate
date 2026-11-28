@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.28.3
+
+- Clan roll: an item dragged into the Item box now shows as a proper item link in the roll and winner lines. Before, raid chat showed "cnIQ3:[Item name]" as plain text you couldn't click.
+- Milestones: the legendary loot card now fires on Forever. It was looking for the old orange colour code, which Forever's item links don't use.
+
 ## 0.28.2
 
 - Settings now has two tabs: **General** and **Nameplates**. The Welcome page button moved up next to them.

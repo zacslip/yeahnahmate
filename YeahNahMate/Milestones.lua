@@ -373,7 +373,7 @@ local function MyDetails(extra)
 end
 
 -- An item link shown as plain [Name] (pop-ups and the log can't carry links).
-local function Plain(s) return (s:gsub("|c%x+|H.-|h(.-)|h|r", "%1"):gsub("|", "")) end
+local function Plain(s) return (ns.NoColour(s):gsub("|H.-|h(.-)|h", "%1"):gsub("|", "")) end
 
 -- Fire one card for me. test = "dry" (show only on my screen) or "live" (really send, but don't
 -- mark it done so it can be tried again). key: what "once" is counted by (default the card; a
@@ -559,7 +559,7 @@ end
 
 function MS.OnLoot(link, test)
     local id = tonumber(link:match("|Hitem:(%d+)"))
-    if not id or not link:find("|cffff8000", 1, true) then return 0 end
+    if not id or ns.ItemQuality(link) ~= 5 then return 0 end     -- legendary (orange)
     local fired = 0
     for _, card in ipairs(MS.List()) do
         if card.on and card.ty == "leg" then MS.Fire(card, { item = link }, test, card.id .. ":" .. id); fired = fired + 1 end
@@ -619,7 +619,7 @@ watch:SetScript("OnEvent", function(_, event, text)
         for _, pat in ipairs(lootPats) do
             -- Just the link: the line can end with a stack count ("[item]x2").
             local rest = text:match(pat)
-            local link = rest and rest:match("(|c%x+|Hitem:.-|h|r)")
+            local link = rest and ns.FindItemLink(rest)
             if link then ns.Safe(MS.OnLoot, link) return end
         end
         return
