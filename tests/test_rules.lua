@@ -134,6 +134,12 @@ for _, f in ipairs(files) do
     if s:find("\r", 1, true) then
         check(false, f .. " has Windows line endings (keep LF)"); bad = bad + 1
     end
+    -- Forever names are "First Surname": UnitName("player") is only the first word, so it's never my
+    -- name for a whisper, a key or a compare (use ns.me). Only Home's "G'day <first name>" uses it.
+    local unitNames = select(2, code:gsub('UnitName%(%s*"player"%s*%)', ""))
+    if unitNames > 0 and not (f:match("/UI/Home%.lua$") and unitNames == 1) then
+        check(false, f .. ' uses UnitName("player"): only the first word of my name on Forever, use ns.me'); bad = bad + 1
+    end
 end
 check(bad == 0, "no forbidden calls in our code")
 
