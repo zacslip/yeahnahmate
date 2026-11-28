@@ -166,7 +166,7 @@ local okLines, isLink = ns.ClanRoll.TestLines()
 local mine = {}
 for i = w0 + 1, #WHISPERS do mine[#mine + 1] = WHISPERS[i] end
 check(okLines and isLink and #mine == 2, "dev rolllines: two whispers, item is a link")
-check(mine[1] and mine[1].kind == "WHISPER" and mine[1].target == UnitName("player")
+check(mine[1] and mine[1].kind == "WHISPER" and mine[1].target == ns.me
     and mine[1].text:find(flink, 1, true) and mine[2].text:find(flink, 1, true) and not mine[1].text:find("cnIQ3:%["),
     "dev rolllines: whispered to me, the Forever link whole in both lines")
 rp.item:SetText("")

@@ -991,7 +991,7 @@ function R.TestLines()
     local lines = { R.StartLine(r), R.AnnounceLine(r) }
     local send = Sender()
     if not send then ns.Print(L.CLANROLL_CHAT_LOCKED) return false end
-    local me = UnitName and UnitName("player")
+    local me = ns.me     -- my full name (Forever: "First Surname"; UnitName gives only the first)
     for _, line in ipairs(lines) do
         local ok, err = pcall(send, ns.CutBytes(line, CHAT_MAX), "WHISPER", nil, me)
         if not ok then ns.Print(string.format(L.CLANROLL_CHAT_FAILED, tostring(err))) return false end

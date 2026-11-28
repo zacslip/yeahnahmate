@@ -90,7 +90,7 @@ for _, f in ipairs(files) do
         local devBody = s:match("%-%-@do%-not%-package@(.-)%-%-@end%-do%-not%-package@") or ""
         local selfSends = select(2, code:gsub('pcall%(send, ns%.CutBytes%(line, CHAT_MAX%), "WHISPER", nil, me%)', ""))
         local selfOk = selfSends == 1 and devBody:find('pcall(send, ns.CutBytes(line, CHAT_MAX), "WHISPER", nil, me)', 1, true)
-            and devBody:find('local me = UnitName and UnitName("player")', 1, true)
+            and devBody:find('local me = ns.me ', 1, true)
         if n > 2 or not selfOk or select(2, code:gsub("pcall%(send, ", "")) ~= 4 or not code:find("pcall(send, line, chan)", 1, true)
             or not code:find('pcall(send, text, "WHISPER", nil, who)', 1, true)
             or not allBody:find("pcall(send, ns.CutBytes(line, CHAT_MAX), chan)", 1, true)
