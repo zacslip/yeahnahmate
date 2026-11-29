@@ -187,12 +187,12 @@ function CA.BuildPanel(parent, x, y)
 
     -- Setup: everything here goes to each leader.
     local sy = -34
-    Text(p, L.CLANROLL_MSG, "GameFontNormalSmall", 12, sy - 4, 60)
-    p.msg = Edit(p, 66, sy, 126, 40)
+    p.useMsg = CU.MsgTick(p, 10, sy + 1, CA.Prefs, function() UI.Dirty() end)       -- left of Message
+    Text(p, L.CLANROLL_MSG, "GameFontNormalSmall", 34, sy - 4, 52)
+    p.msg = Edit(p, 90, sy, 126, 40)
     p.msg:SetText(prefs.msg)
     p.msg:SetScript("OnTextChanged", function(self, user) if user then CA.Prefs().msg = self:GetText() end end)
     WithTip(p.msg, { L.CLANROLL_MSG, L.CLANROLL_MSG_TIP })
-    p.useMsg = CU.MsgTick(p, 200, sy + 1, CA.Prefs, function() UI.Dirty() end)
     Text(p, L.CLANROLL_ITEM, "GameFontNormalSmall", 236, sy - 4, 40)
     p.item = Edit(p, 272, sy, 230, CU.ITEM_LETTERS)
     p.item:SetScript("OnReceiveDrag", function() CU.TakeItem(p) end)
