@@ -486,14 +486,13 @@ local function Sender()
     return (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
 end
 
--- May I send a raid warning? In a raid: the leader or an assistant (or everyone is assistant).
--- In a party: the leader. Asked before sending: a refused raid warning is only a system message.
+-- May I send a raid warning? Only in a raid, as the leader or an assistant (or everyone is assistant).
+-- Not in a party: Forever drops a party's raid warning without a word (tested 29 Nov), so a party
+-- gets the normal party line. Asked before sending: a refused raid warning isn't an error.
 function R.CanWarn()
     local function Yes(f, ...) return f and ns.Public(f(...), "boolean") == true end
-    if IsInRaid and IsInRaid() then
-        return Yes(UnitIsGroupLeader, "player") or Yes(UnitIsGroupAssistant, "player") or Yes(IsEveryoneAssistant)
-    end
-    return (IsInGroup and IsInGroup()) and Yes(UnitIsGroupLeader, "player") or false
+    if not (IsInRaid and IsInRaid()) then return false end
+    return Yes(UnitIsGroupLeader, "player") or Yes(UnitIsGroupAssistant, "player") or Yes(IsEveryoneAssistant)
 end
 
 -- The leader's "Raid warning" tick (on unless they untick it).
@@ -1065,7 +1064,7 @@ ns.devCommands.rwtest = function()
     local res = R.TestWarn()
     local why = {
         sent = "Sent a real raid warning (marked as a test): everyone in the group heard it.",
-        group = R.WarnOn() and "Preview on your screen only. A real roll would post a normal raid/party line: you're not raid leader or assistant (party leader in a party)."
+        group = R.WarnOn() and "Preview on your screen only. A real roll would post a normal raid/party line: raid warnings only work in a raid, as raid leader or assistant (Forever drops them in a party)."
             or "Preview on your screen only. Raid warning is unticked, so a real roll posts a normal raid/party line.",
         none = "Preview on your screen only. You're not in a group, so a real roll posts nothing.",
     }

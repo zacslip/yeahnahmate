@@ -192,20 +192,25 @@ check(p.rw:GetChecked() and p.rw:IsEnabled(), "Raid warning: ticked by default")
 FAKE.leader = true
 local c2 = #WHISPERS
 p.start:Click(); Tick(1)
-check(WHISPERS[c2 + 1] and WHISPERS[c2 + 1].kind == "RAID_WARNING", "party leader: the start line goes as a raid warning")
+check(WHISPERS[c2 + 1] and WHISPERS[c2 + 1].kind == "PARTY", "party leader: party chat (Forever drops a party's raid warning)")
+R.Stop(); Tick(1)
+FAKE.raid = true
+c2 = #WHISPERS
+p.start:Click(); Tick(1)
+check(WHISPERS[c2 + 1] and WHISPERS[c2 + 1].kind == "RAID_WARNING", "raid leader: the start line goes as a raid warning")
 R.Stop(); Tick(1)
 local over = WHISPERS[#WHISPERS]
-check(over.kind == "PARTY", "the Roll over line stays a normal party line")
+check(over.kind == "RAID", "the Roll over line stays a normal raid line")
 FAKE.leader = false
 c2 = #WHISPERS
 p.start:Click(); Tick(1)
-check(WHISPERS[c2 + 1] and WHISPERS[c2 + 1].kind == "PARTY", "not the leader: falls back to party chat")
+check(WHISPERS[c2 + 1] and WHISPERS[c2 + 1].kind == "RAID", "not leader or assistant: falls back to raid chat")
 R.Stop(); Tick(1)
 FAKE.leader = true
 p.rw:SetChecked(false); p.rw:Click(); Tick(1)
 c2 = #WHISPERS
 p.start:Click(); Tick(1)
-check(ns.ClanRollUI.Prefs().rw == false and WHISPERS[c2 + 1] and WHISPERS[c2 + 1].kind == "PARTY", "unticked: party chat even as leader")
+check(ns.ClanRollUI.Prefs().rw == false and WHISPERS[c2 + 1] and WHISPERS[c2 + 1].kind == "RAID", "unticked: raid chat even as leader")
 R.Stop(); Tick(1)
 p.rw:SetChecked(true); p.rw:Click(); Tick(1)
 
@@ -219,4 +224,4 @@ c2 = #WHISPERS
 local s0 = #SOUNDS
 check(ns.ClanRoll.TestWarn() == "group" and #WHISPERS == c2 and SOUNDS[s0 + 1] and SOUNDS[s0 + 1].id == SOUNDKIT.RAID_WARNING,
     "rwtest not leader: preview + raid warning sound on my screen, nothing sent")
-FAKE.leader = nil
+FAKE.leader, FAKE.raid = nil, nil
