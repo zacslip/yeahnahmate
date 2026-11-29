@@ -486,11 +486,30 @@ local function Sender()
     return (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
 end
 
+-- May I send a raid warning? In a raid: the leader or an assistant (or everyone is assistant).
+-- In a party: the leader. Asked before sending: a refused raid warning is only a system message.
+function R.CanWarn()
+    local function Yes(f, ...) return f and ns.Public(f(...), "boolean") == true end
+    if IsInRaid and IsInRaid() then
+        return Yes(UnitIsGroupLeader, "player") or Yes(UnitIsGroupAssistant, "player") or Yes(IsEveryoneAssistant)
+    end
+    return (IsInGroup and IsInGroup()) and Yes(UnitIsGroupLeader, "player") or false
+end
+
+-- The leader's "Raid warning" tick (on unless they untick it).
+function R.WarnOn()
+    local pr = ns.settings and ns.settings.clanRoll
+    return not (type(pr) == "table" and pr.rw == false)
+end
+
 -- One line to party or raid chat. Returns true if it went (or was kept on screen in test mode).
-local function ToGroup(r, line)
+-- warn: as a raid warning (everyone hears the game's alert, addon or not) when I may send one,
+-- else the normal party/raid line.
+local function ToGroup(r, line, warn)
     line = ns.CutBytes(line, CHAT_MAX)
     local chan = Channel()
     if not chan then ns.Print(L.CLANROLL_NOT_IN_GROUP) return false end
+    if warn and R.CanWarn() then chan = "RAID_WARNING" end
     if not Real(r) then ns.Log("(dev) clan roll line kept on this screen: " .. line) return true end
     local send = Sender()
     if not send then ns.Print(L.CLANROLL_CHAT_LOCKED) return false end
@@ -506,7 +525,7 @@ function R.Broadcast(r, msg)
 end
 
 -- Start: the player's click.
-function R.PostStart(r) return ToGroup(r, R.StartLine(r)) end
+function R.PostStart(r) return ToGroup(r, R.StartLine(r), R.WarnOn()) end
 
 -- Roll over: once per roll, no click (R.Stop only calls it for a roll started with a click).
 function R.PostOver(r) return ToGroup(r, R.OverLine(r)) end
@@ -981,13 +1000,16 @@ end
 -- /ynm dev rolllines   whispers me (only me) the start and winner lines the clan roll would post to raid
 --                      chat, built from what's in My Clan's Message and Item boxes now (a dragged item
 --                      too), with me as a sample winner. Tests links in the real chat, alone.
-function R.TestLines()
+local function TestRoll()
     local p = ns.ClanRollUI and ns.ClanRollUI.panel
     local pr = ns.ClanRollUI and ns.ClanRollUI.Prefs and ns.ClanRollUI.Prefs() or {}
     local msg = pr.useMsg == false and "" or (p and p.msg and p.msg:GetText() or L.CLANROLL_DEFAULT)
     local item = p and p.item and p.item:GetText() or ""
-    local r = { msg = R.Plain(msg, MSG_MAX), item = R.Item(item), timer = pr.timer or 0,
+    return { msg = R.Plain(msg, MSG_MAX), item = R.Item(item), timer = pr.timer or 0,
         winner = (ns.me or "?"):match("^[^-]+"), winRoll = 77 }
+end
+function R.TestLines()
+    local r = TestRoll()
     local lines = { R.StartLine(r), R.AnnounceLine(r) }
     local send = Sender()
     if not send then ns.Print(L.CLANROLL_CHAT_LOCKED) return false end
@@ -998,6 +1020,58 @@ function R.TestLines()
     end
     return true, r.item and r.item:find("|Hitem:", 1, true) ~= nil
 end
+-- /ynm dev rwtest   the Raid warning tick, tried: in a group where I may send one, a real raid warning
+--                   marked as a test; otherwise a preview on my screen only (the game's raid warning
+--                   sound and the start line big at the top), and what a real roll would do instead.
+R.RW_TEST = "[Yeah Nah Mate test] "
+local preview, previewAt
+local function Preview(text)
+    if not preview then
+        preview = CreateFrame("Frame", nil, UIParent)
+        preview:SetSize(900, 40)
+        preview:SetPoint("TOP", 0, -180)
+        preview:SetFrameStrata("HIGH")
+        preview.text = preview:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+        preview.text:SetPoint("CENTER")
+        preview.text:SetTextColor(1, 0.28, 0)
+    end
+    preview.text:SetText(text)
+    preview:Show()
+    local at = GetTime()
+    previewAt = at
+    C_Timer.After(6, function() if previewAt == at then preview:Hide() end end)
+    if PlaySound and SOUNDKIT and SOUNDKIT.RAID_WARNING then pcall(PlaySound, SOUNDKIT.RAID_WARNING, "Master") end
+end
+-- What a real roll's start line would do now: "warn", "group" (normal raid/party line) or "none".
+function R.WarnWould()
+    if not Channel() then return "none" end
+    if R.WarnOn() and R.CanWarn() then return "warn" end
+    return "group"
+end
+function R.TestWarn()
+    local line = R.StartLine(TestRoll())
+    local would = R.WarnWould()
+    if would == "warn" then
+        local send = Sender()
+        if not send then ns.Print(L.CLANROLL_CHAT_LOCKED) return "locked" end
+        local ok, err = pcall(send, ns.CutBytes(R.RW_TEST .. line, CHAT_MAX), "RAID_WARNING")
+        if not ok then ns.Print(string.format(L.CLANROLL_CHAT_FAILED, tostring(err))) return "failed" end
+        return "sent"
+    end
+    Preview(line)
+    return would
+end
+ns.devCommands.rwtest = function()
+    local res = R.TestWarn()
+    local why = {
+        sent = "Sent a real raid warning (marked as a test): everyone in the group heard it.",
+        group = R.WarnOn() and "Preview on your screen only. A real roll would post a normal raid/party line: you're not raid leader or assistant (party leader in a party)."
+            or "Preview on your screen only. Raid warning is unticked, so a real roll posts a normal raid/party line.",
+        none = "Preview on your screen only. You're not in a group, so a real roll posts nothing.",
+    }
+    if why[res] then ns.Print("(dev) " .. why[res]) end
+end
+
 ns.devCommands.rolllines = function()
     local ok, isLink = R.TestLines()
     if ok then

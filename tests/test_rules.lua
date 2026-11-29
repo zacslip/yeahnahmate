@@ -91,7 +91,12 @@ for _, f in ipairs(files) do
         local selfSends = select(2, code:gsub('pcall%(send, ns%.CutBytes%(line, CHAT_MAX%), "WHISPER", nil, me%)', ""))
         local selfOk = selfSends == 1 and devBody:find('pcall(send, ns.CutBytes(line, CHAT_MAX), "WHISPER", nil, me)', 1, true)
             and devBody:find('local me = ns.me ', 1, true)
-        if n > 2 or not selfOk or select(2, code:gsub("pcall%(send, ", "")) ~= 4 or not code:find("pcall(send, line, chan)", 1, true)
+        -- Raid warning: only the start line's ToGroup (my Raid warning tick, when I may send one) and the
+        -- dev rwtest (not packaged), marked as a test.
+        local rwOk = select(2, code:gsub('"RAID_WARNING"', "")) == 2
+            and code:find('if warn and R.CanWarn() then chan = "RAID_WARNING" end', 1, true)
+            and devBody:find('pcall(send, ns.CutBytes(R.RW_TEST .. line, CHAT_MAX), "RAID_WARNING")', 1, true)
+        if n > 2 or not selfOk or not rwOk or select(2, code:gsub("pcall%(send, ", "")) ~= 5 or not code:find("pcall(send, line, chan)", 1, true)
             or not code:find('pcall(send, text, "WHISPER", nil, who)', 1, true)
             or not allBody:find("pcall(send, ns.CutBytes(line, CHAT_MAX), chan)", 1, true)
             or not allBody:find('local chan = guild and "GUILD" or Channel()', 1, true)

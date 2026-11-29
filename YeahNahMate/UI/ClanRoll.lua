@@ -32,6 +32,7 @@ function CU.Prefs()
     if p.timer == nil then p.timer = 30 end
     if p.countdown == nil then p.countdown = true end
     if p.msg == nil then p.msg = L.CLANROLL_DEFAULT end
+    if p.rw == nil then p.rw = true end
     return p
 end
 
@@ -198,6 +199,7 @@ function CU.Build(parent, x, y)
     p.others, p.othersText = Tick(L.CLANROLL_OTHERS, "others", L.CLANROLL_OTHERS_TIP, 280, sy + 2)
     sy = sy - 24
     p.skip, p.skipText = Tick(L.CLANROLL_SKIP, "skip", L.CLANROLL_SKIP_TIP, 280, sy + 2)
+    p.rw, p.rwText = Tick(L.CLANROLL_RW, "rw", L.CLANROLL_RW_TIP, 440, sy + 2)
 
     p.startY = sy - 2
     p.start = StartTip(Button(p, L.CLANROLL_START_BTN, 110, 12, sy - 2, function() CU.Start(p) end, 24),
@@ -367,7 +369,7 @@ function CU.Refresh(p, race)
 
     -- Setup: only before a roll, and only for those who may run one.
     local setup = can and not open
-    for _, f in ipairs({ p.msg, p.item, p.itemClear, p.down, p.up, p.countdown, p.others, p.skip, p.useMsg }) do
+    for _, f in ipairs({ p.msg, p.item, p.itemClear, p.down, p.up, p.countdown, p.others, p.skip, p.useMsg, p.rw }) do
         f:SetEnabled(setup and not set or false)
     end
     p.useMsg:SetChecked(CU.MsgOn(CU.Prefs()))
@@ -389,6 +391,9 @@ function CU.Refresh(p, race)
     p.countdown:SetChecked(pr.countdown and true or false)
     p.others:SetChecked(pr.others and true or false)
     p.skip:SetChecked(pr.skip and true or false)
+    -- Raid warning is how I send, mine even for a roll the guild master asked for.
+    p.rw:SetEnabled(setup and true or false)
+    p.rw:SetChecked(CU.Prefs().rw ~= false)
     p.whisper:SetChecked(pr.whisper and true or false)
 
     p.start:SetText(L.CLANROLL_START_BTN)

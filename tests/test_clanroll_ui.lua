@@ -185,3 +185,38 @@ check(startLine:sub(1, #link) == link and not startLine:find("Roll for", 1, true
 R.Stop(); Tick(1)
 p.useMsg:SetChecked(true); p.useMsg:Click(); Tick(1)
 check(p.useMsg:GetChecked() and p.msg:IsEnabled() and ns.ClanRollUI.Prefs().useMsg == true, "ticked again: the message is back")
+
+-- Raid warning (ticked by default): the start line goes as a raid warning when I may send one.
+ns.devCommands.rollreset(); Tick(1)
+check(p.rw:GetChecked() and p.rw:IsEnabled(), "Raid warning: ticked by default")
+FAKE.leader = true
+local c2 = #WHISPERS
+p.start:Click(); Tick(1)
+check(WHISPERS[c2 + 1] and WHISPERS[c2 + 1].kind == "RAID_WARNING", "party leader: the start line goes as a raid warning")
+R.Stop(); Tick(1)
+local over = WHISPERS[#WHISPERS]
+check(over.kind == "PARTY", "the Roll over line stays a normal party line")
+FAKE.leader = false
+c2 = #WHISPERS
+p.start:Click(); Tick(1)
+check(WHISPERS[c2 + 1] and WHISPERS[c2 + 1].kind == "PARTY", "not the leader: falls back to party chat")
+R.Stop(); Tick(1)
+FAKE.leader = true
+p.rw:SetChecked(false); p.rw:Click(); Tick(1)
+c2 = #WHISPERS
+p.start:Click(); Tick(1)
+check(ns.ClanRollUI.Prefs().rw == false and WHISPERS[c2 + 1] and WHISPERS[c2 + 1].kind == "PARTY", "unticked: party chat even as leader")
+R.Stop(); Tick(1)
+p.rw:SetChecked(true); p.rw:Click(); Tick(1)
+
+-- Dev rwtest: as leader a real (marked) raid warning; not leader: a preview and the sound, nothing sent.
+SOUNDKIT = SOUNDKIT or {}; SOUNDKIT.RAID_WARNING = SOUNDKIT.RAID_WARNING or 8959
+c2 = #WHISPERS
+check(ns.ClanRoll.TestWarn() == "sent" and WHISPERS[c2 + 1].kind == "RAID_WARNING"
+    and WHISPERS[c2 + 1].text:sub(1, #ns.ClanRoll.RW_TEST) == ns.ClanRoll.RW_TEST, "rwtest as leader: a raid warning marked as a test")
+FAKE.leader = false
+c2 = #WHISPERS
+local s0 = #SOUNDS
+check(ns.ClanRoll.TestWarn() == "group" and #WHISPERS == c2 and SOUNDS[s0 + 1] and SOUNDS[s0 + 1].id == SOUNDKIT.RAID_WARNING,
+    "rwtest not leader: preview + raid warning sound on my screen, nothing sent")
+FAKE.leader = nil
