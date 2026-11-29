@@ -1064,7 +1064,8 @@ ns.devCommands.rwtest = function()
     local res = R.TestWarn()
     local why = {
         sent = "Sent a real raid warning (marked as a test): everyone in the group heard it.",
-        group = R.WarnOn() and "Preview on your screen only. A real roll would post a normal raid/party line: raid warnings only work in a raid, as raid leader or assistant (Forever drops them in a party)."
+        group = R.WarnOn() and ("Preview on your screen only. A real roll would post a normal raid/party line: "
+            .. "raid warnings only work in a raid, as raid leader or assistant (Forever drops them in a party).")
             or "Preview on your screen only. Raid warning is unticked, so a real roll posts a normal raid/party line.",
         none = "Preview on your screen only. You're not in a group, so a real roll posts nothing.",
     }
