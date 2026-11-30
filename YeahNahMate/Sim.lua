@@ -57,7 +57,8 @@ local FakeSend                  -- below: a fake message into the real receive p
 local PurgeFakeEvents           -- below
 
 -- Fake professions (from the mock-up): profession skill line -> { { guildie, skill }, ... }, and recipes
--- with made-up IDs (990001 and up) so they can't clash with real ones: name, skill line, crafters.
+-- with made-up IDs (990001 and up) so they can't clash with real ones: name, skill line, crafters, then a
+-- made-up level (true after it: shown as an estimate; none: not known).
 local SIM_PROFS = {
     [171] = { { "Shazza Kettle", 140 }, { "Tezza Brolly", 95 } },
     [164] = { { "Bazza Stubbs", 165 } },
@@ -69,32 +70,37 @@ local SIM_PROFS = {
     [129] = { { "Shazza Kettle", 150 }, { "Bazza Stubbs", 120 }, { "Gazza Billabong", 140 } },
 }
 local SIM_RECIPES = {
-    { "Minor Healing Potion", 171, { "Shazza Kettle", "Tezza Brolly" } },
-    { "Lesser Healing Potion", 171, { "Shazza Kettle" } },
-    { "Elixir of Lion's Strength", 171, { "Shazza Kettle", "Tezza Brolly" } },
-    { "Swiftness Potion", 171, { "Shazza Kettle" } },
-    { "Runed Copper Belt", 164, { "Bazza Stubbs" } },
-    { "Copper Chain Vest", 164, { "Bazza Stubbs" } },
-    { "Enchant Bracer - Minor Stamina", 333, { "Kezza Galah", "Trev Drongo" } },
-    { "Enchant Chest - Lesser Health", 333, { "Kezza Galah", "Trev Drongo" } },
-    { "Enchant Boots - Minor Agility", 333, { "Trev Drongo" } },
-    { "Rough Boomstick", 202, { "Woody Stubby" } },
+    { "Minor Healing Potion", 171, { "Shazza Kettle", "Tezza Brolly" }, 1, true },
+    { "Lesser Healing Potion", 171, { "Shazza Kettle" }, 55, true },
+    { "Elixir of Lion's Strength", 171, { "Shazza Kettle", "Tezza Brolly" }, 15, true },
+    { "Swiftness Potion", 171, { "Shazza Kettle" }, 60 },
+    { "Runed Copper Belt", 164, { "Bazza Stubbs" }, 45, true },
+    { "Copper Chain Vest", 164, { "Bazza Stubbs" }, 35 },
+    { "Enchant Bracer - Minor Stamina", 333, { "Kezza Galah", "Trev Drongo" }, 50, true },
+    { "Enchant Chest - Lesser Health", 333, { "Kezza Galah", "Trev Drongo" }, 60, true },
+    { "Enchant Boots - Minor Agility", 333, { "Trev Drongo" }, 125 },
+    { "Rough Boomstick", 202, { "Woody Stubby" }, 50, true },
     { "Target Dummy", 202, { "Woody Stubby" } },
-    { "Embossed Leather Vest", 165, { "Davo Thongs", "Johnno Snag" } },
-    { "Dark Leather Cloak", 165, { "Johnno Snag" } },
-    { "Linen Bag", 197, { "Shazza Kettle", "Mick Larrikin", "Tezza Brolly" } },
-    { "Woolen Bag", 197, { "Shazza Kettle", "Mick Larrikin" } },
-    { "Blue Linen Robe", 197, { "Shazza Kettle" } },
-    { "Herb Baked Egg", 185, { "Macca Ute", "Davo Thongs" } },
-    { "Smoked Bear Meat", 185, { "Macca Ute" } },
-    { "Heavy Linen Bandage", 129, { "Shazza Kettle", "Bazza Stubbs", "Gazza Billabong" } },
-    { "Wool Bandage", 129, { "Shazza Kettle", "Gazza Billabong" } },
+    { "Embossed Leather Vest", 165, { "Davo Thongs", "Johnno Snag" }, 40, true },
+    { "Dark Leather Cloak", 165, { "Johnno Snag" }, 110 },
+    { "Linen Bag", 197, { "Shazza Kettle", "Mick Larrikin", "Tezza Brolly" }, 5, true },
+    { "Woolen Bag", 197, { "Shazza Kettle", "Mick Larrikin" }, 50, true },
+    { "Blue Linen Robe", 197, { "Shazza Kettle" }, 70 },
+    { "Herb Baked Egg", 185, { "Macca Ute", "Davo Thongs" }, 1, true },
+    { "Smoked Bear Meat", 185, { "Macca Ute" }, 40 },
+    { "Heavy Linen Bandage", 129, { "Shazza Kettle", "Bazza Stubbs", "Gazza Billabong" }, 40, true },
+    { "Wool Bandage", 129, { "Shazza Kettle", "Gazza Billabong" }, 80, true },
 }
 local SIM_ID = 990000
 
 function Sim.RecipeName(id)
     local r = SIM_RECIPES[id - SIM_ID]
     return r and r[1] or nil
+end
+
+function Sim.RecipeSkill(id)
+    local r = SIM_RECIPES[id - SIM_ID]
+    if r and r[4] then return r[4], r[5] == true end
 end
 
 -- The fake guildies' professions, while sim mode is on (Professions.lua adds them to the tab; they

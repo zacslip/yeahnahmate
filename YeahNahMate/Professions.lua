@@ -165,6 +165,16 @@ function Prof.ItemInfo(id, line)
     return c[1], c[2], c[3]
 end
 
+-- The skill a recipe needs, and true if that's an estimate (Data/RecipeItems.lua says where both come
+-- from); nil when it isn't known.
+function Prof.RecipeSkill(id)
+    local skill = ns.RecipeSkill and ns.RecipeSkill[id]
+    if skill then return skill, false end
+    skill = ns.RecipeSkillEst and ns.RecipeSkillEst[id]
+    if skill then return skill, true end
+    if ns.Sim then return ns.Sim.RecipeSkill(id) end
+end
+
 ---------------------------------------------------------------------------------------------------
 -- The guild's index for the Professions tab: recipe -> crafters, profession -> crafters.
 
@@ -242,8 +252,9 @@ end
 local function Entry(id, r)
     local name = Prof.RecipeName(id)
     local item, cat, icon = Prof.ItemInfo(id, r.line)
+    local skill, est = Prof.RecipeSkill(id)
     return { id = id, name = name, lower = strlower(name), line = r.line, crafters = r.crafters,
-             item = item, cat = cat, icon = icon }
+             item = item, cat = cat, icon = icon, skill = skill, est = est }
 end
 
 function Prof.Rebuild()
@@ -319,13 +330,43 @@ end
 Prof.MarkDirty = function() Changed() end
 Prof.PersonChanged = Changed
 
--- Recipes for the tab: one profession (or all), matching a search, crafters online first.
-function Prof.Search(line, query)
+-- Prof.sorted in another order, kept until Prof.sorted is replaced (it's never changed in place):
+-- sorting ~5000 recipes on every redraw would be slow. Level: ties by name, unknown levels last
+-- whichever way it's sorted.
+local orders, orderedFrom = {}, nil
+local function Ordered(key, desc)
+    if key ~= "level" and not (key == "name" and desc) then return Prof.sorted end
+    if orderedFrom ~= Prof.sorted then wipe(orders); orderedFrom = Prof.sorted end
+    local id = key .. (desc and "-" or "+")
+    local list = orders[id]
+    if list then return list end
+    list = {}
+    for i, e in ipairs(Prof.sorted) do list[i] = e end
+    if key == "name" then
+        table.sort(list, function(a, b) return SortedBefore(b, a) end)
+    else
+        table.sort(list, function(a, b)
+            if a.skill ~= b.skill then
+                if not a.skill or not b.skill then return a.skill ~= nil end
+                if desc then return a.skill > b.skill end
+                return a.skill < b.skill
+            end
+            return SortedBefore(a, b)
+        end)
+    end
+    orders[id] = list
+    return list
+end
+
+-- Recipes for the tab: one profession (or all), matching a search. By name, or sorted by sortKey
+-- ("level" or "name"), desc for the other way round. Don't change the list returned: it may be the index's own.
+function Prof.Search(line, query, sortKey, desc)
     Fresh()
     query = strlower(query or "")
-    if not line and query == "" then return Prof.sorted end
+    local all = Ordered(sortKey, desc)
+    if not line and query == "" then return all end
     local list = {}
-    for _, e in ipairs(Prof.sorted) do
+    for _, e in ipairs(all) do
         if (not line or e.line == line) and (query == "" or strfind(e.lower, query, 1, true)) then list[#list + 1] = e end
     end
     return list

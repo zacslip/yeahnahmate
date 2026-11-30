@@ -18,7 +18,7 @@ Load order is the `.toc`. Each feature is one module (logic) plus one UI file.
 | `Alts.lua` | Linking one player's characters (both characters must say so). |
 | `Roster.lua`, `Status.lua` | The roster tab's data; level, zone and what a guildie is doing (`ST`). |
 | `Map.lua` | Guildies' dots on the world map and minimap (`POS`, HereBeDragons). |
-| `Professions.lua`, `Data/RecipeItems.lua` | Everyone's recipes and the guild's search index (`PROF`, `IDX`). |
+| `Professions.lua`, `Data/RecipeItems.lua` | Everyone's recipes and the guild's search index (`PROF`, `IDX`). `RecipeItems.lua` is generated from the game's files: the item each recipe makes and the skill it needs (exact or estimated). |
 | `Requests.lua` | Craft requests and the Crafty Bugger title (`RQ`, `CL`, `RQX`). |
 | `Questions.lua` | Ask the Guild and the Lore Master title (`QQ`, `QA`, `QM`). |
 | `Dungeons.lua` | Group posts, sign-ups and "I'm available" (`GRP`, `SIGN`, `ANS`, `AVL`, `DMX`). |

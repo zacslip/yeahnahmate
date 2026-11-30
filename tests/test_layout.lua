@@ -116,6 +116,25 @@ pp.reqAlert:Click()
 UI.Dirty(); Tick(1)
 check(ns.settings.pop.request == false, "and off again")
 Inside(pp, "Professions")
+-- A recipe row, left to right: name, level, Made by, Shopping, Request, Ask. Nothing overlaps, and the
+-- last row ends above the footer.
+do
+    local r = pp.rows[1]
+    local parts = { r.item, r.level, r.made, r.shop, r.request, r.ask }
+    local over = {}
+    for i = 1, #parts - 1 do
+        if parts[i]._pt[2] + parts[i]._w > parts[i + 1]._pt[2] then over[#over + 1] = i end
+    end
+    check(#over == 0 and r.ask._pt[2] + r.ask._w <= r._w, "a recipe row's columns don't overlap " .. table.concat(over, ", "))
+    for i, h in ipairs(pp.recipeHeads) do
+        local next = pp.recipeHeads[i + 1]
+        check(not next or h._pt[2] + h._w <= next._pt[2], "heading " .. i .. " doesn't overlap the next")
+        check(h._pt[3] - h._h >= r._pt[3], "heading " .. i .. " ends above the first row")
+    end
+    local last = pp.rows[#pp.rows]
+    check(#pp.rows == 10 and last._pt[3] - last._h >= pp.foot._pt[3] and last._pt[3] - last._h >= -364,
+        "ten rows, ending above the footer and the page buttons")
+end
 
 -- Dungeons: Post a group, the views (Open groups, Available guildies), my status box.
 UI.Open("dungeons")

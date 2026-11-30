@@ -62,6 +62,7 @@ Everything is shared only with guildmates who also run the addon. Open it with *
 
 **Professions**
 - Everyone's professions and recipes in one searchable list: *who in the guild can make this?*
+- Recipes show the skill level they need (a ~ means it's an estimate) and are sorted by it. Hover the tick to see who can make one and who's online.
 - Hover a recipe to see the materials it needs and how many you're carrying.
 - **Craft requests**: post "I need 20 Wool Bandages", and guildies who know the recipe can say "I'll make it".
 - A 30-day history, so everyone can see the work's shared around.

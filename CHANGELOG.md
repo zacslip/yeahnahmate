@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.29.0
+
+- Professions, Recipes: a new **Level** column shows the skill each recipe needs, and each section is now sorted by it, lowest first. Click **Level** or **Recipe** to sort another way.
+- Levels come from the game's own files. They're exact for recipes taught by a scroll. Most trainer recipes are grey estimates with a ~, because the files don't say what a trainer asks for. Hover a recipe to see its level and whether it's an estimate.
+- The crafters' names are now a tick: in colour if you or someone online can make it, grey if everyone who can is offline. Hover it for how many can make it, who they are and their skill.
+- A greyed-out **Shopping** button on each recipe, for a feature that's coming later.
+
 ## 0.28.3
 
 - Clan roll: an item dragged into the Item box now shows as a proper item link in the roll and winner lines. Before, raid chat showed "cnIQ3:[Item name]" as plain text you couldn't click.

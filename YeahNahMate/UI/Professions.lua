@@ -1,7 +1,8 @@
 -- Professions tab, in the Ask tab's layout: "New request" and the views as cards on the left (Recipes,
 -- Requests, History; like the Dungeons tab's). On the right, a strip with the
 -- profession menu (all, or one of the guild's professions) and the search, then the view: Recipes
--- ("who can make...": Ask opens our whisper box prefilled, Request posts a craft request), Requests
+-- ("who can make...": each recipe's level and a tick whose tooltip lists its crafters; Ask opens our
+-- whisper box prefilled, Request posts a craft request, Shopping is a placeholder), Requests
 -- (crafters say "I'll make it", the poster marks it done and, when several were on it, ticks who
 -- made it) or History. The Crafty Bugger's top 10 is on the Legends tab.
 local ADDON, ns = ...
@@ -127,10 +128,35 @@ local FILTERS = {
     { L.F_ENCHANTS, enchants = true },
     { L.F_OTHER, goods = true, other = true },
 }
-local ROW_STEP = 31
+local ROW_STEP = 29
+local ROWS_Y = -70              -- the first row, under the column headings
+local MADE_MAX = 20             -- crafters listed in the tick's tooltip
+local UP = " |TInterface\\Buttons\\Arrow-Up-Up:12:12:0:-2|t"
+local DOWN = " |TInterface\\Buttons\\Arrow-Down-Up:12:12:0:2|t"
+-- Column headings: label, x, width, sort key (none: can't be sorted by).
+local COLS = {
+    { L.PROF_COL_RECIPE, 34, 196, "name" }, { L.COL_LEVEL, 240, 50, "level" }, { L.PROF_COL_MADE, 290, 54 },
+}
 
--- Item tooltip for a recipe row (the item it makes, or the enchant spell), then the materials it
--- needs and how many of each I carry (green: enough).
+-- Click a heading to sort each section by it, again to reverse, a third time for the usual order, as
+-- on the Roster. The usual order is already by level, low to high (sortKey nil), so the first click on
+-- Level reverses it. Not kept after /reload.
+local function ClickSort(p, key)
+    if key == "level" then
+        if p.sortKey then p.sortKey, p.sortDesc = nil, nil else p.sortKey, p.sortDesc = "level", true end
+    elseif p.sortKey ~= key then
+        p.sortKey, p.sortDesc = key, false
+    elseif not p.sortDesc then
+        p.sortDesc = true
+    else
+        p.sortKey, p.sortDesc = nil, nil
+    end
+    p.offset = 0
+    UI.Dirty()
+end
+
+-- Item tooltip for a recipe row (the item it makes, or the enchant spell), then the skill it needs, and
+-- the materials and how many of each I carry (green: enough).
 -- The first time, the game may still be loading the item: when it arrives the game rebuilds its
 -- tooltip from scratch and our lines go. So after each draw we look again a moment later (and when a
 -- name we showed as loading arrives): fewer lines than we drew means they went, and we draw again.
@@ -139,7 +165,8 @@ local ROW_STEP = 31
 -- out of stack (20 Nov).
 local MAX_REDRAWS = 3
 local tipRow, drawing = nil, false
-local redraws, expect = 0, nil   -- this hover: redraws done; lines our last draw left (nil: no materials drawn)
+local redraws, expect = 0, 0     -- this hover: redraws done; lines our last draw left (0: can't tell)
+local hadMats = false            -- our last draw had the materials
 local waiting = {}               -- item id -> true: a material shown as loading in this hover's tooltip
 local RecipeTooltip
 
@@ -158,8 +185,8 @@ end
 local function CheckLater(r, delay)
     C_Timer.After(delay, function()
         if not Ours(r) then return end
-        if expect == nil then
-            if ns.Prof.Materials(r.rid) then Redraw(r, "materials ready") end
+        if not hadMats and ns.Prof.Materials(r.rid) then
+            Redraw(r, "materials ready")
         elseif expect > 0 then
             local n = ns.Public(GameTooltip:NumLines(), "number")
             if n and n < expect then Redraw(r, "lines gone") end
@@ -179,9 +206,11 @@ function RecipeTooltip(r)
         if r.itemID and GameTooltip.SetItemByID then ok = pcall(GameTooltip.SetItemByID, GameTooltip, r.itemID)
         elseif GameTooltip.SetSpellByID then ok = pcall(GameTooltip.SetSpellByID, GameTooltip, r.rid) end
         if not ok then GameTooltip:AddLine(r.recipe or "") end
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(not r.skill and L.PROF_NEEDS_NONE
+            or string.format(r.est and L.PROF_NEEDS_EST or L.PROF_NEEDS, r.skill), 1, 1, 1)
         local mats = ns.Prof.Materials(r.rid)
         if mats then
-            GameTooltip:AddLine(" ")
             GameTooltip:AddLine(L.PROF_MATS, 1, 0.82, 0)
             for _, m in ipairs(mats) do
                 local name = ns.Prof.ItemName(m.id)
@@ -199,7 +228,8 @@ function RecipeTooltip(r)
         end
         GameTooltip:Show()
         -- How many lines are up now (0 if the game won't say: then we can't tell, and don't look).
-        expect = mats and (ns.Public(GameTooltip:NumLines(), "number") or 0) or nil
+        expect = ns.Public(GameTooltip:NumLines(), "number") or 0
+        hadMats = mats ~= nil
     end)
     drawing = false
     if not ok2 then error(err, 0) end
@@ -220,6 +250,64 @@ ns.Listen("ITEM_LOADED", function(id)
         Redraw(r, "a name loaded", true)
     end)
 end)
+
+-- The Made by tick's tooltip: how many can make it, then who (me, online, offline; RefreshWho's
+-- order) and their skill.
+local tickRow = nil             -- the row whose tick the mouse is on
+local function MadeTooltip(r)
+    if not GameTooltip or not r.people then return end
+    local people, online = r.people, 0
+    for _, m in ipairs(people) do if m.online or m.name == ns.me then online = online + 1 end end
+    GameTooltip:SetOwner(r.made, "ANCHOR_RIGHT")
+    if #people == 1 and people[1].name == ns.me then
+        GameTooltip:AddLine(L.PROF_MADE_YOU, 1, 0.82, 0)
+    elseif #people == 1 then
+        GameTooltip:AddLine(string.format(L.PROF_MADE_1, online), 1, 0.82, 0)
+    else
+        GameTooltip:AddLine(string.format(L.PROF_MADE_N, #people, online), 1, 0.82, 0)
+    end
+    local skills = ns.Prof.lines[r.line] or {}
+    for i = 1, math.min(#people, MADE_MAX) do
+        local m = people[i]
+        local skill = skills[m.name] or 0
+        local name = UI.Name(m, m.name ~= ns.me) .. (m.name == ns.me and (ns.GREY .. " (" .. L.YOU .. ")|r") or "")
+        GameTooltip:AddDoubleLine(name, skill > 0 and string.format(L.ASK_SKILL, skill) or " ", 1, 1, 1, 0.7, 0.7, 0.7)
+    end
+    if #people > MADE_MAX then GameTooltip:AddLine(string.format(L.PROF_MADE_MORE, #people - MADE_MAX), 0.6, 0.6, 0.6) end
+    GameTooltip:Show()
+end
+local function TickLeft(r)
+    if tickRow ~= r then return end
+    tickRow = nil
+    r.hl:Hide()
+    if GameTooltip and GameTooltip:GetOwner() == r.made then GameTooltip:Hide() end
+end
+
+local function BuildHeads(p, v)
+    p.recipeHeads = {}
+    for i, c in ipairs(COLS) do
+        local h = CreateFrame("Button", nil, v)
+        h:SetPoint("TOPLEFT", RX + c[2], -53)
+        h:SetSize(c[3], 16)
+        h.label = Text(h, c[1], "GameFontNormalSmall", 0, -3, c[3], c[4] and "LEFT" or "CENTER")
+        h.key = c[4]
+        if h.key then
+            h:SetScript("OnClick", function() ClickSort(p, h.key) end)
+            h:SetScript("OnEnter", function(self)
+                self.label:SetTextColor(1, 1, 1)
+                if not GameTooltip then return end
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                GameTooltip:AddLine(L.SORT_TIP, 1, 1, 1)
+                GameTooltip:Show()
+            end)
+            h:SetScript("OnLeave", function(self)
+                self.label:SetTextColor(1, 0.82, 0)
+                if GameTooltip then GameTooltip:Hide() end
+            end)
+        end
+        p.recipeHeads[i] = h
+    end
+end
 
 local function BuildWho(p)
     local v = CreateFrame("Frame", nil, p)
@@ -255,30 +343,61 @@ local function BuildWho(p)
     line:SetPoint("TOPLEFT", RX, -51)
     line:SetSize(RW, 1)
 
+    BuildHeads(p, v)
+
     -- Each row is either a section header (click to open or close it) or a recipe.
     p.rows = {}
     for i = 1, ROWS do
-        local r = Row(v, RX, -54 - (i - 1) * ROW_STEP, RW, ROW_STEP - 1)
+        local r = Row(v, RX, ROWS_Y - (i - 1) * ROW_STEP, RW, ROW_STEP - 1)
         r.band = r:CreateTexture(nil, "BACKGROUND", nil, 1)
         r.band:SetAllPoints()
         r.band:SetColorTexture(1, 0.82, 0, 0.10)
         r.icon = r:CreateTexture(nil, "ARTWORK")
         r.icon:SetSize(26, 26)
         r.icon:SetPoint("LEFT", 3, 0)
-        r.item = Text(r, "", "GameFontHighlightSmall", 34, -3, 196)
-        r.prof = Text(r, "", "GameFontDisableSmall", 34, -16, 196)
-        r.crafters = Text(r, "", "GameFontHighlightSmall", 234, -9, 188)
+        r.item = Text(r, "", "GameFontHighlightSmall", 34, -2, 202)
+        r.prof = Text(r, "", "GameFontDisableSmall", 34, -15, 202)
+        r.level = Text(r, "", "GameFontHighlightSmall", 240, -8, 46)
+        -- Made by: a tick, grey when everyone who can make it is offline. Its tooltip lists them.
+        -- (No mouse wheel of its own, so scrolling over it still scrolls the list.)
+        r.made = CreateFrame("Frame", nil, r)
+        r.made:SetPoint("TOPLEFT", 290, 0)
+        r.made:SetSize(50, ROW_STEP - 1)
+        r.made:EnableMouse(true)
+        r.made.tick = r.made:CreateTexture(nil, "ARTWORK")
+        r.made.tick:SetSize(18, 18)
+        r.made.tick:SetPoint("CENTER", 0, 0)
+        r.made.tick:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready")
+        r.made:SetScript("OnEnter", function()
+            if r.cat then return end
+            tickRow = r
+            r.hl:Show()
+            MadeTooltip(r)
+        end)
+        r.made:SetScript("OnLeave", function() TickLeft(r) end)
+        r.made:SetScript("OnHide", function() TickLeft(r) end)
         r.arrow = r:CreateTexture(nil, "ARTWORK")
         r.arrow:SetSize(14, 14)
         r.arrow:SetPoint("LEFT", 8, 0)
-        r.title = Text(r, "", "GameFontNormal", 30, -8, 500)
+        r.title = Text(r, "", "GameFontNormal", 30, -7, 500)
+        -- Shopping: greyed out, nothing behind it yet.
+        r.shop = Button(r, L.SHOPPING, 74, 346, -3, nil, 22)
+        r.shop:SetEnabled(false)
+        if r.shop.SetMotionScriptsWhileDisabled then r.shop:SetMotionScriptsWhileDisabled(true) end
+        r.shop:SetScript("OnEnter", function(self)
+            if not GameTooltip then return end
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:AddLine(L.SHOPPING_SOON, 1, 1, 1)
+            GameTooltip:Show()
+        end)
+        r.shop:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
         -- Request: post it for any crafter. Ask: whisper the first online crafter.
-        r.request = Button(r, L.REQUEST, 62, 426, -4, function()
+        r.request = Button(r, L.REQUEST, 62, 426, -3, function()
             if r.rid then p.pickView(2); p.OpenForm({ rid = r.rid, item = r.recipe }) end
         end, 22)
         -- Ask (let people pick who): one crafter online goes straight to the whisper box; more
         -- opens a list of them (highest skill first) to pick from.
-        r.ask = Button(r, L.ASK, 56, 492, -4, function()
+        r.ask = Button(r, L.ASK, 56, 492, -3, function()
             if not r.recipe or not r.askList or #r.askList == 0 then return end
             if #r.askList == 1 then
                 p.askMenu:Hide()
@@ -357,7 +476,7 @@ local function BuildWho(p)
         menu:Show()
     end
 
-    p.empty = Text(v, "", "GameFontDisableSmall", RX + 6, -62, RW - 12)
+    p.empty = Text(v, "", "GameFontDisableSmall", RX + 6, ROWS_Y - 8, RW - 12)
     p.empty:SetWordWrap(true)
     p.empty:SetHeight(40)
     p.empty:SetJustifyV("TOP")
@@ -819,7 +938,7 @@ local function RefreshWho(p)
     if p.askMenu:IsShown() and (not p.askMenu.row:IsShown() or p.askMenu.row.rid ~= p.askMenu.rid) then p.askMenu:Hide() end
     local query = p.search:GetText() or ""
     p.hint:SetShown(query == "" and not p.search:HasFocus())
-    local list, total = WhoRows(p, P.Search(p.line, query), query)
+    local list, total = WhoRows(p, P.Search(p.line, query, p.sortKey or "level", p.sortDesc), query)
     local maxOffset = math.max(0, #list - ROWS)
     if p.offset > maxOffset then p.offset = maxOffset end
     p.count:SetText(string.format(L.FOUND, total))
@@ -827,6 +946,10 @@ local function RefreshWho(p)
     local empty = ""
     if total == 0 then empty = (query == "" and p.filter == 1) and L.PROF_EMPTY or L.PROF_NONE_HERE end
     p.empty:SetText(empty)
+    for i, h in ipairs(p.recipeHeads) do
+        local on = h.key and h.key == (p.sortKey or "level")
+        h.label:SetText(COLS[i][1] .. (on and (p.sortDesc and DOWN or UP) or ""))
+    end
     for i, r in ipairs(p.rows) do
         local e = list[p.offset + i]
         local header = e ~= nil and e.header ~= nil
@@ -837,13 +960,16 @@ local function RefreshWho(p)
             r.icon:SetShown(not header)
             r.item:SetShown(not header)
             r.prof:SetShown(not header)
-            r.crafters:SetShown(not header)
+            r.level:SetShown(not header)
+            r.shop:SetShown(not header)
+            if header then r.made:Hide() end
             r.request:SetShown(not header)
             r.ask:SetShown(not header)
         end
         if header then
             r.cat, r.isOpen = e.header, e.open
             r.rid, r.recipe, r.itemID, r.askTo, r.askList = nil, nil, nil, nil, nil
+            r.skill, r.est, r.line, r.people = nil, nil, nil, nil
             r.arrow:SetTexture(e.open and "Interface\\Buttons\\UI-MinusButton-Up" or "Interface\\Buttons\\UI-PlusButton-Up")
             r.title:SetText((L["CAT_" .. e.header:upper()] or e.header) .. ns.GREY .. "  (" .. e.n .. ")|r")
             r.stripe:SetColorTexture(1, 1, 1, 0)
@@ -851,27 +977,31 @@ local function RefreshWho(p)
         elseif e then
             r.cat, r.isOpen = nil, nil
             r.recipe, r.rid, r.itemID = e.name, e.id, e.item
+            r.skill, r.est, r.line = e.skill, e.est, e.line
             r.icon:SetTexture(e.icon)
             local hex = QualityHex(e.item)
             r.item:SetText(hex and ("|c" .. hex .. e.name .. "|r") or e.name)
             r.prof:SetText(P.LineName(e.line))
-            local people = {}
+            r.level:SetText(not e.skill and (ns.GREY .. L.PROF_NO_LEVEL .. "|r")
+                or e.est and (ns.GREY .. string.format(L.PROF_EST, e.skill) .. "|r") or tostring(e.skill))
+            local people, around = {}, false
             for _, name in ipairs(e.crafters) do
                 local m = ns.Guild.Get(name)
-                if m then people[#people + 1] = m end
+                if m then
+                    people[#people + 1] = m
+                    if m.online or m.name == ns.me then around = true end
+                end
             end
             table.sort(people, function(a, b)
                 local am, bm = a.name == ns.me, b.name == ns.me
-                if am ~= bm then return bm end
+                if am ~= bm then return am end
                 if a.online ~= b.online then return a.online end
                 return a.name < b.name
             end)
-            local shown = {}
-            for j, m in ipairs(people) do
-                if j > 3 then shown[#shown + 1] = ns.GREY .. "+" .. (#people - 3) .. "|r"; break end
-                shown[#shown + 1] = (m.name == ns.me) and (ns.GREY .. L.YOU .. "|r") or UI.Name(m, true)
-            end
-            r.crafters:SetText(table.concat(shown, ", "))
+            r.people = people
+            r.made:SetShown(#people > 0)
+            r.made.tick:SetDesaturated(not around)
+            r.made.tick:SetAlpha(around and 1 or 0.6)
             -- Who Ask can whisper: the crafters online (not me), highest skill first.
             local skills = P.lines[e.line] or {}
             local askList = {}
@@ -890,6 +1020,15 @@ local function RefreshWho(p)
             r:Show()
         else
             r:Hide()
+        end
+    end
+    -- The mouse is on a tick: its tooltip follows what the row shows now (a scroll, someone logging on).
+    if tickRow then
+        local r = tickRow
+        if r:IsShown() and r.made:IsShown() and r.people then
+            if GameTooltip and GameTooltip:GetOwner() == r.made then MadeTooltip(r) end
+        else
+            TickLeft(r)
         end
     end
     local foot = L.PROF_FOOT
