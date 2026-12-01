@@ -5,6 +5,7 @@
 - Professions, Recipes: a new **Level** column shows the skill each recipe needs, and each section is now sorted by it, lowest first. Click **Level** or **Recipe** to sort another way.
 - Levels come from the game's own files. They're exact for recipes taught by a scroll. Most trainer recipes are grey estimates with a ~, because the files don't say what a trainer asks for. Hover a recipe to see its level and whether it's an estimate.
 - Real trainer levels fill in as guildies play: open a profession trainer and the addon reads the levels it shows, and they replace the estimates. If you share your professions, the levels you read go to the guild too. Names aren't saved with the levels or in the addon's message log for them, but guildies' addons can see who sent them. If you don't share, new levels you read stay with you; levels you've already shared stay with the guild. Whatever you choose, your addon compares the guild's levels with guildies' addons and passes them on. The welcome page and Settings now say so.
+- A new button beside the search switches the list between sections **by type** (bags, potions, armour...) and **by profession** (Alchemy, Tailoring...). It remembers your choice. By profession, each recipe's small text shows its type instead.
 - The crafters' names are now a tick: in colour if you or someone online can make it, grey if everyone who can is offline. Hover it for how many can make it, who they are and their skill.
 - A greyed-out **Shopping** button on each recipe, for a feature that's coming later.
 

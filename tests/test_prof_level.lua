@@ -7,6 +7,8 @@ FAKE.roster = {
     { "Bluey Heeler", "Member", 3, 20, "x", "Durotar", "", "", true, 0, "WARRIOR" },
     { "Bandit Heeler", "Member", 3, 20, "x", "Durotar", "", "", true, 0, "MAGE" },
     { "Chilli Heeler", "Member", 3, 20, "x", "Durotar", "", "", false, 0, "PRIEST" },
+    { "Grandad Heeler", "Member", 3, 20, "x", "Durotar", "", "", true, 0, "ROGUE" },
+    { "Socks Heeler", "Member", 3, 20, "x", "Durotar", "", "", true, 0, "MAGE" },
 }
 local crowd = {}
 for i = 1, 25 do
@@ -113,6 +115,41 @@ check(Shown() == "6 5 4 3 2 1" and Arrow(hName) == "down", "again: Z to A")
 hName:Click(); Tick(1)
 check(Shown() == "6 2 3 4 1 5" and Arrow(hLevel) == "up", "a third click: the usual order")
 check(hMade:GetScript("OnClick") == nil, "Made by can't be sorted by")
+
+-- By type or by profession: one button, and it's remembered.
+do
+    local function Heads()
+        local out = {}
+        for _, r in ipairs(p.rows) do if r:IsShown() and r.cat then out[#out + 1] = r.title:GetText():match("^[^|]+") end end
+        return table.concat(out, ", ")
+    end
+    check(not ns.settings.profByLine and p.groupBtn:GetText() == L.PROF_BY_LINE and Heads() == L.CAT_OTHER,
+        "sections start by type: " .. Heads())
+    check(RowOf(700001).prof:GetText() == P.LineName(197), "by type: the small text is the profession")
+    Send("Grandad Heeler", 171, 80, { 700007, 700008 })
+    Send("Socks Heeler", 333, 80, { 20017 })
+    p.groupBtn:Click(); Tick(1)
+    check(ns.settings.profByLine == true and p.groupBtn:GetText() == L.PROF_BY_TYPE, "a click: by profession, remembered, and the button goes back")
+    check(Heads() == "Tailoring" and Shown() == "6 2 3 4 1 5", "one profession picked: its section, open, by level: " .. Heads())
+    check(RowOf(700001).prof:GetText() == L.CAT_OTHER, "by profession: the small text is the type")
+    p.rows[1]:Click(); Tick(1)
+    check(Heads() == "Tailoring" and Shown() == "", "its section can be closed")
+    p.rows[1]:Click(); Tick(1)
+    p.line = nil
+    Draw()
+    check(Heads() == "Alchemy, Enchanting, Tailoring", "all professions: a section each, A to Z: " .. Heads())
+    p.search:SetText("Recipe 70000"); Draw()
+    check(Heads() == "Alchemy, Tailoring" and RowOf(700008) ~= nil, "a search only shows the professions with a match: " .. Heads())
+    p.search:SetText(""); Draw()
+    p.pickFilter(7); Draw()
+    check(Heads() == "Enchanting" and RowOf(20017) ~= nil, "the filter buttons still work: " .. Heads())
+    p.pickFilter(1)
+    p.groupBtn:Click(); Tick(1)
+    check(not ns.settings.profByLine and p.groupBtn:GetText() == L.PROF_BY_LINE and not Heads():find("Tailoring", 1, true),
+        "another click: by type again: " .. Heads())
+    p.line = 197
+    Draw()
+end
 
 check(RowOf(700001).level:GetText() == "100", "an exact level is plain")
 check(RowOf(700004).level:GetText():find("~75", 1, true) and RowOf(700004).level:GetText():find(ns.GREY, 1, true), "an estimate is grey with a ~")

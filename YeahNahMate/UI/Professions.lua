@@ -1,7 +1,7 @@
 -- Professions tab, in the Ask tab's layout: "New request" and the views as cards on the left (Recipes,
 -- Requests, History; like the Dungeons tab's). On the right, a strip with the
 -- profession menu (all, or one of the guild's professions) and the search, then the view: Recipes
--- ("who can make...": each recipe's level and a tick whose tooltip lists its crafters; Ask opens our
+-- ("who can make...", in sections by type or by profession: each recipe's level and a tick whose tooltip lists its crafters; Ask opens our
 -- whisper box prefilled, Request posts a craft request, Shopping is a placeholder), Requests
 -- (crafters say "I'll make it", the poster marks it done and, when several were on it, ticks who
 -- made it) or History. The Crafty Bugger's top 10 is on the Legends tab.
@@ -317,7 +317,7 @@ local function BuildWho(p)
     p.filter = 1
     p.open = {}                 -- section -> true/false once clicked (else the default for the view)
     local box = CreateFrame("EditBox", nil, v, "InputBoxTemplate")
-    box:SetSize(140, 22)
+    box:SetSize(116, 22)
     box:SetPoint("TOPLEFT", RX + 318, 0)
     box:SetAutoFocus(false)
     box:SetMaxLetters(40)
@@ -327,8 +327,23 @@ local function BuildWho(p)
     box:SetScript("OnEditFocusGained", function() p.hint:Hide() end)
     box:SetScript("OnEditFocusLost", function(self) p.hint:SetShown((self:GetText() or "") == "") end)
     p.search = box
-    p.hint = Text(v, L.SEARCH_HINT_SHORT, "GameFontDisableSmall", RX + 322, -6, 134)
-    p.count = Text(v, "", "GameFontDisableSmall", RX + 462, -6, 90, "RIGHT")
+    p.hint = Text(v, L.SEARCH_HINT_SHORT, "GameFontDisableSmall", RX + 322, -6, 110)
+    p.count = Text(v, "", "GameFontDisableSmall", RX + 446, -56, 102, "RIGHT")
+    -- Sections by type (bags, potions...) or by profession. Says what a click shows, and is remembered.
+    p.groupBtn = Button(v, "", 112, RX + 440, 0, function()
+        ns.settings.profByLine = not ns.settings.profByLine or nil
+        p.offset = 0
+        p.profMenu:Hide()
+        p.askMenu:Hide()
+        UI.Dirty()
+    end)
+    p.groupBtn:SetScript("OnEnter", function(self)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine(L.PROF_GROUP_TIP, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    p.groupBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 
     -- Filter buttons: one click narrows the list to bags, armour, potions...
     local labels = {}
@@ -875,52 +890,71 @@ local function RefreshSide(p)
     p.profBtn:SetText((p.line and P.LineName(p.line) or L.PROF_ALL) .. "  v")
 end
 
+-- The sections that have recipes, in order: types in Prof.CATS order, or professions by name.
+local function Sections(byLine, has)
+    local out = {}
+    if not byLine then
+        for _, cat in ipairs(ns.Prof.CATS) do if has[cat] then out[#out + 1] = cat end end
+        return out
+    end
+    for id in pairs(has) do out[#out + 1] = id end
+    table.sort(out, function(a, b)
+        local an, bn = ns.Prof.LineName(a), ns.Prof.LineName(b)
+        if an ~= bn then return an < bn end
+        return a < b
+    end)
+    return out
+end
+
 -- The rows to show: section headers, and the recipes of open sections. With nothing searched or
--- filtered, sections start closed (a short list of what the guild makes); otherwise open.
+-- filtered, sections start closed (a short list of what the guild makes); otherwise open. By
+-- profession with one picked in the menu, its only section starts open too.
 -- Two passes: count each section (no tables), then gather recipes only for open sections. With
 -- every section closed (the usual first look), a 600-crafter guild's ~5000 recipes cost one loop.
 local counts, gathered = {}, {}
 local function WhoRows(p, list, query)
     local filter = FILTERS[p.filter] or FILTERS[1]
     local all = p.filter == 1
+    local byLine = ns.settings.profByLine == true
+    local field = byLine and "line" or "cat"        -- what a recipe's section is
     wipe(counts)
     local total = 0
     for _, e in ipairs(list) do
         if all or filter[e.cat] then
-            counts[e.cat] = (counts[e.cat] or 0) + 1
+            counts[e[field]] = (counts[e[field]] or 0) + 1
             total = total + 1
         end
     end
-    local openByDefault = query ~= "" or not all or total <= 15
+    local sections = Sections(byLine, counts)
+    local openByDefault = query ~= "" or not all or total <= 15 or (byLine and p.line ~= nil)
     local rows, anyOpen = {}, false
     local isOpen = {}
-    for _, cat in ipairs(ns.Prof.CATS) do
-        if counts[cat] then
-            local open = p.open[cat]
-            if open == nil then open = openByDefault end
-            isOpen[cat] = open
-            if open then anyOpen = true end
-        end
+    for _, s in ipairs(sections) do
+        local open = p.open[s]
+        if open == nil then open = openByDefault end
+        isOpen[s] = open
+        if open then anyOpen = true end
     end
     wipe(gathered)
     if anyOpen then
         for _, e in ipairs(list) do
-            if isOpen[e.cat] and (all or filter[e.cat]) then
-                local c = gathered[e.cat]
-                if not c then c = {}; gathered[e.cat] = c end
+            local s = e[field]
+            if isOpen[s] and (all or filter[e.cat]) then
+                local c = gathered[s]
+                if not c then c = {}; gathered[s] = c end
                 c[#c + 1] = e
             end
         end
     end
-    for _, cat in ipairs(ns.Prof.CATS) do
-        if counts[cat] then
-            rows[#rows + 1] = { header = cat, n = counts[cat], open = isOpen[cat] }
-            local c = gathered[cat]
-            if c then for _, e in ipairs(c) do rows[#rows + 1] = e end end
-        end
+    for _, s in ipairs(sections) do
+        rows[#rows + 1] = { header = s, n = counts[s], open = isOpen[s] }
+        local c = gathered[s]
+        if c then for _, e in ipairs(c) do rows[#rows + 1] = e end end
     end
     return rows, total
 end
+
+local function CatName(cat) return L["CAT_" .. cat:upper()] or cat end
 
 -- The item's quality colour (green, blue...), or nil for white/unknown.
 local function QualityHex(item)
@@ -937,6 +971,8 @@ local function RefreshWho(p)
     local P = ns.Prof
     -- The Ask list goes when its row now shows something else (a search, a scroll).
     if p.askMenu:IsShown() and (not p.askMenu.row:IsShown() or p.askMenu.row.rid ~= p.askMenu.rid) then p.askMenu:Hide() end
+    local byLine = ns.settings.profByLine == true
+    p.groupBtn:SetText(byLine and L.PROF_BY_TYPE or L.PROF_BY_LINE)
     local query = p.search:GetText() or ""
     p.hint:SetShown(query == "" and not p.search:HasFocus())
     local list, total = WhoRows(p, P.Search(p.line, query, p.sortKey or "level", p.sortDesc), query)
@@ -972,7 +1008,7 @@ local function RefreshWho(p)
             r.rid, r.recipe, r.itemID, r.askTo, r.askList = nil, nil, nil, nil, nil
             r.skill, r.est, r.line, r.people = nil, nil, nil, nil
             r.arrow:SetTexture(e.open and "Interface\\Buttons\\UI-MinusButton-Up" or "Interface\\Buttons\\UI-PlusButton-Up")
-            r.title:SetText((L["CAT_" .. e.header:upper()] or e.header) .. ns.GREY .. "  (" .. e.n .. ")|r")
+            r.title:SetText((byLine and P.LineName(e.header) or CatName(e.header)) .. ns.GREY .. "  (" .. e.n .. ")|r")
             r.stripe:SetColorTexture(1, 1, 1, 0)
             r:Show()
         elseif e then
@@ -982,7 +1018,7 @@ local function RefreshWho(p)
             r.icon:SetTexture(e.icon)
             local hex = QualityHex(e.item)
             r.item:SetText(hex and ("|c" .. hex .. e.name .. "|r") or e.name)
-            r.prof:SetText(P.LineName(e.line))
+            r.prof:SetText(byLine and CatName(e.cat) or P.LineName(e.line))     -- the one the section doesn't say
             r.level:SetText(not e.skill and (ns.GREY .. L.PROF_NO_LEVEL .. "|r")
                 or e.est and (ns.GREY .. string.format(L.PROF_EST, e.skill) .. "|r") or tostring(e.skill))
             local people, around = {}, false

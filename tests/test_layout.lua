@@ -116,6 +116,17 @@ pp.reqAlert:Click()
 UI.Dirty(); Tick(1)
 check(ns.settings.pop.request == false, "and off again")
 Inside(pp, "Professions")
+-- The top strip, left to right: the profession menu, the search, By profession / By type. The count is
+-- in the headings row, clear of them and of the first recipe row.
+do
+    local parts = { pp.profBtn, pp.search, pp.groupBtn }
+    for i = 1, 2 do
+        check(parts[i]._pt[2] + parts[i]._w <= parts[i + 1]._pt[2], "the top strip's parts don't overlap (" .. i .. ")")
+    end
+    check(pp.groupBtn._pt[2] + pp.groupBtn._w <= 736, "the last one is inside the page")
+    local made = pp.recipeHeads[3]
+    check(pp.count._pt[2] >= made._pt[2] + made._w and pp.count._pt[3] < -51, "the count is right of the headings")
+end
 -- A recipe row, left to right: name, level, Made by, Shopping, Request, Ask. Nothing overlaps, and the
 -- last row ends above the footer.
 do
