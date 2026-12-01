@@ -8,6 +8,7 @@
 - A new button beside the search switches the list between sections **by type** (bags, potions, armour...) and **by profession** (Alchemy, Tailoring...). It remembers your choice. By profession, each recipe's small text shows its type instead.
 - The crafters' names are now a tick: in colour if you or someone online can make it, grey if everyone who can is offline. Hover it for how many can make it, who they are and their skill.
 - A greyed-out **Shopping** button on each recipe, for a feature that's coming later.
+- **Fully close WoW and start it again after updating** (this version has a new file, so /reload isn't enough).
 
 ## 0.28.3
 
