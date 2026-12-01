@@ -62,7 +62,8 @@ and the WoW Terms of Use:
 - **No adverts or donation asks in game**, including links to our own pages.
 - **Player data stays in the game.** Nothing leaves it except through the game's own guild and whisper
   addon messages, to guildmates. Position and professions are only shared after the player says yes,
-  and "off" means nothing is sent.
+  and "off" means nothing new of theirs is sent. Data the guild already has (the search index, trainer
+  levels) is still compared and passed on by everyone's addon.
 
 ### WoW Forever's technical rules
 

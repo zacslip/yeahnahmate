@@ -165,10 +165,12 @@ function Prof.ItemInfo(id, line)
     return c[1], c[2], c[3]
 end
 
--- The skill a recipe needs, and true if that's an estimate (Data/RecipeItems.lua says where both come
--- from); nil when it isn't known.
+-- The skill a recipe needs, and true if that's an estimate; nil when it isn't known. Exact ones and
+-- estimates are in Data/RecipeItems.lua; a level read from a trainer (Trainers.lua) beats an estimate.
 function Prof.RecipeSkill(id)
     local skill = ns.RecipeSkill and ns.RecipeSkill[id]
+    if skill then return skill, false end
+    skill = ns.Trainers and ns.Trainers.Level(id)
     if skill then return skill, false end
     skill = ns.RecipeSkillEst and ns.RecipeSkillEst[id]
     if skill then return skill, true end

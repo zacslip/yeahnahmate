@@ -62,7 +62,11 @@ local NAMES = { HI = { "hello", "hellos" }, ST = { "status", "statuses" }, POS =
     CRS = { "clan roll start", "clan roll starts" }, CRE = { "clan roll result", "clan roll results" },
     CRA = { "all-clans roll ask", "all-clans roll asks" }, CRK = { "roll ask answer", "roll ask answers" },
     CRP = { "clan roll started report", "clan roll started reports" }, CRW = { "clan roll winner report", "clan roll winner reports" },
-    CRX = { "all-clans roll cancel", "all-clans roll cancels" } }
+    CRX = { "all-clans roll cancel", "all-clans roll cancels" },
+    TRN = { "trainer levels message", "trainer levels messages" } }
+
+-- Trainer levels: the log (it's saved) doesn't say which guildie a message was from or to.
+local function NoName(msg) return msg.t == "TRN" or (msg.t == "REQ" and msg.w == "TRN") end
 
 local function Describe(msg)
     local t = msg.t
@@ -92,6 +96,7 @@ local function Describe(msg)
         if msg.w == "RQS" then return "request for the craft requests" end
         if msg.w == "SYNC" then return "request for your changes they missed" end
         if msg.w == "ALT" then return "request for the alt links" end
+        if msg.w == "TRN" then return "request for recipe levels from trainers" end
         return "request for " .. (type(msg.n) == "table" and #msg.n or 0) .. " guildies' recipe lists"
     elseif t == "GTH" then
         return "gathering " .. (msg.on and "started" or "stopped")
@@ -124,6 +129,10 @@ local function Describe(msg)
         local n = type(msg.al) == "table" and #msg.al or 0
         if n == 0 then return who .. "alt links: none" end
         return who .. "alt links (" .. n .. " other characters, main " .. tostring(msg.mn) .. ")"
+    elseif t == "TRN" then
+        local n = 0
+        if type(msg.l) == "table" then for _ in pairs(msg.l) do n = n + 1 end end
+        return "recipe levels from trainers (" .. n .. ")"
     elseif t == "IDX" then
         local n = 0
         if type(msg.l) == "table" then for _ in pairs(msg.l) do n = n + 1 end end
@@ -368,7 +377,8 @@ function Comm.Send(msg, channel, target, prio, fast)
         Comm:SendCommMessage(prefix, text, channel, target, prio or "NORMAL")
     end
     Comm.sent[msg.t] = (Comm.sent[msg.t] or 0) + 1
-    ns.Log("sent my " .. Describe(msg) .. (channel == "GUILD" and " to the guild" or (" to " .. target)))
+    ns.Log("sent my " .. Describe(msg) .. (channel == "GUILD" and " to the guild"
+        or (" to " .. (NoName(msg) and "a guildie" or target))))
     ns.Fire("SENT", msg, channel, target)
     return true
 end
@@ -434,7 +444,7 @@ function Comm.Receive(text, channel, sender, fast)
             -- The log line reads fields nobody has checked yet: junk in them must not stop the handlers.
             local described, what = pcall(Describe, msg)
             if not described then what = "a malformed " .. tostring(msg.t) .. " message" end
-            ns.Log("got " .. what .. " from " .. from .. (channel == "WHISPER" and " (whisper)" or ""))
+            ns.Log("got " .. what .. " from " .. (NoName(msg) and "a guildie" or from) .. (channel == "WHISPER" and " (whisper)" or ""))
         end
     end
     -- Each handler on its own: several modules answer the same type (REQ has seven), and one

@@ -89,7 +89,7 @@ class Client:
         g.LOGGED_IN = True
         g.FireEvent("PLAYER_LOGIN")
         s = self.ns.settings
-        s.sharePosition, s.shareProfessions = False, False
+        s.sharePosition, s.shareProfessions = False, True
         self.seen = len(g.SENT)
         self.since = world.now
 
@@ -145,6 +145,8 @@ class World:
         self.ms = {}              # milestone card id -> {v, x, m, n, on, tie}
         self.wel = None           # newest welcome card: {v, m, on, wr, tie}
         self.claims = {}          # recruiter answers (Phase 13): character -> {by, at}
+        self.trainer = {}         # recipe ID -> the last level read at a trainer (Trainers.lua)
+        self.trng = random.Random(seed + 1000)   # its own, so it doesn't change the other actions
         self.welcomes = 0         # welcomes posted (each join must give exactly one, when it should)
         self.joins = 0
         self.levelups = 0
@@ -546,6 +548,30 @@ class World:
     def fail(self, msg):
         self.fails.append("seed %d, %d s: %s" % (self.seed, self.now - 1000, msg))
 
+    def event_trainer(self):
+        # Someone opens a trainer: a few recipes, sometimes with other levels than before (a patch).
+        c = self.online[self.trng.choice(sorted(self.online))]
+        ids = self.trng.sample([3326, 2331, 2329, 3170, 7183, 3337, 8366, 2675], 3)
+        rows = {i: self.trng.choice([1, 25, 50, 75]) for i in ids}
+        c.lua.execute('TRAINER = {' + ','.join('{%d,%d}' % r for r in rows.items()) + '}')
+        c.lua.execute('''
+            for _, r in ipairs(TRAINER) do FAKE.spells[r[1]] = "Trainer recipe " .. r[1] end
+            function IsTradeskillTrainer() return true end
+            function GetNumTrainerServices() return #TRAINER end
+            function GetTrainerServiceInfo(i) return "Trainer recipe " .. TRAINER[i][1] end
+            function GetTrainerServiceSkillReq(i) return "Alchemy", TRAINER[i][2], true end
+        ''')
+        # Every recipe has its name on every client, as in the game (names are only looked up once).
+        c.lua.execute('for _, id in ipairs({3326,2331,2329,3170,7183,3337,8366,2675}) do FAKE.spells[id] = "Trainer recipe " .. id end')
+        c.lua.globals().FireEvent("TRAINER_SHOW")
+        self.run(2)
+        c.lua.globals().FireEvent("TRAINER_CLOSED")
+        for i, level in rows.items():
+            if c.ns.Trainers.Level(i) != level:
+                self.fail("%s read recipe %d at %d but has %s" % (c.name, i, level, c.ns.Trainers.Level(i)))
+        self.trainer.update(rows)
+        self.run(40)              # its message goes out, so the next reading is the newer one
+
     def check_errors(self, c):
         for e in c.errors():
             self.fail("%s: Lua error: %s" % (c.name, e))
@@ -763,6 +789,8 @@ def simulate(seed, minutes):
     while w.now - 1000 < end:
         w.act()
         w.run(w.rng.randint(5, 90))
+        if w.trng.random() < 0.2:
+            w.event_trainer()
         if w.rng.random() < 0.15:
             w.run(SETTLE)
             w.check()
@@ -788,6 +816,10 @@ def simulate(seed, minutes):
             w.login(sibling)
             w.run(SETTLE * 2)
     w.check(final=True)
+    for c in w.online.values():
+        for i, level in w.trainer.items():
+            if c.ns.Trainers.Level(i) != level:
+                w.fail("%s has recipe %d at %s, last read as %d" % (c.name, i, c.ns.Trainers.Level(i), level))
     w.event_join()
     w.event_level()
     w.cards = len(w.ms)

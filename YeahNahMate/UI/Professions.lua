@@ -209,6 +209,7 @@ function RecipeTooltip(r)
         GameTooltip:AddLine(" ")
         GameTooltip:AddLine(not r.skill and L.PROF_NEEDS_NONE
             or string.format(r.est and L.PROF_NEEDS_EST or L.PROF_NEEDS, r.skill), 1, 1, 1)
+        if r.skill and r.est then GameTooltip:AddLine(L.PROF_NEEDS_HELP, 0.6, 0.6, 0.6, true) end
         local mats = ns.Prof.Materials(r.rid)
         if mats then
             GameTooltip:AddLine(L.PROF_MATS, 1, 0.82, 0)

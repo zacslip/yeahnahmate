@@ -19,6 +19,7 @@ Load order is the `.toc`. Each feature is one module (logic) plus one UI file.
 | `Roster.lua`, `Status.lua` | The roster tab's data; level, zone and what a guildie is doing (`ST`). |
 | `Map.lua` | Guildies' dots on the world map and minimap (`POS`, HereBeDragons). |
 | `Professions.lua`, `Data/RecipeItems.lua` | Everyone's recipes and the guild's search index (`PROF`, `IDX`). `RecipeItems.lua` is generated from the game's files: the item each recipe makes and the skill it needs (exact or estimated). |
+| `Trainers.lua` | Recipe levels read from profession trainers when a guildie opens one, shared with the guild (`TRN`); they replace the estimates. Newest reading wins. No names in the messages, the saved levels or the message log (receiving addons still see who sent a message, as with any other). |
 | `Requests.lua` | Craft requests and the Crafty Bugger title (`RQ`, `CL`, `RQX`). |
 | `Questions.lua` | Ask the Guild and the Lore Master title (`QQ`, `QA`, `QM`). |
 | `Dungeons.lua` | Group posts, sign-ups and "I'm available" (`GRP`, `SIGN`, `ANS`, `AVL`, `DMX`). |
@@ -54,7 +55,7 @@ unknown types, newer protocols, oversized or unreadable messages, and whispers f
 their guild roster, without errors. Each module's header lists its message types and fields.
 
 `REQ { w = ... }` asks one guildie by whisper for something big: `CAL` events, `RQS` requests, `QS`
-questions, `BRD` the board, `ALT` alt links, `IDX` / `PROF` / `PROFS` recipe lists, `SYNC` catch-up.
+questions, `BRD` the board, `ALT` alt links, `IDX` / `PROF` / `PROFS` recipe lists, `TRN` trainer levels, `SYNC` catch-up.
 
 ## Sharing without a server
 

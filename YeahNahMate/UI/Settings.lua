@@ -110,6 +110,14 @@ local function BuildGeneral(p, g)
         s.shareProfessions = on
         Changed()
     end)
+    p.shareProf:SetScript("OnEnter", function(self)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine(L.SET_SHARE_PROF_TIP, 1, 1, 1, true)
+        GameTooltip:AddLine(L.SET_SHARE_PROF_TIP_OFF, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    p.shareProf:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
     p.profNotAsked = Text(g, "", "GameFontDisableSmall", 640, -31, 96)
 
     -- Pop-ups and sounds, all in one place.
