@@ -66,6 +66,7 @@ Everything is shared only with guildmates who also run the addon. Open it with *
 - One button switches the list between sections by type (bags, potions, armour...) and by profession.
 - Hover a recipe to see the materials it needs and how many you're carrying.
 - **Craft requests**: post "I need 20 Wool Bandages", and guildies who know the recipe can say "I'll make it".
+- **Shopping list**: press Shopping on any recipe to add it to a list. Set how many to make with < >. For every material it shows how many you have and how many you need, and where they are: your bags, your bank, your warband bank or your other characters. A total at the bottom shows what you still need to get. If you use Auctionator, one button makes an Auctionator shopping list of what's missing.
 - A 30-day history, so everyone can see the work's shared around.
 
 **Ask the Guild**
@@ -100,6 +101,7 @@ Everything is shared only with guildmates who also run the addon. Open it with *
 - Nothing leaves the game. The addon only uses the game's own hidden addon messages, to your guild or whispered to one guildmate. Nothing goes to other players, other guilds or any website.
 - The first time it loads, it asks whether to share your **map position** and your **professions**. You can change either in Settings any time. When one is off, nothing new of yours from it is sent.
 - Sharing your professions also shares the **recipe levels you see at profession trainers**. Names aren't saved with them, but guildies' addons can see who sent them. With it off, new levels you read stay with you, and levels you've already shared stay with the guild.
+- What's in your bags and bank (for the shopping list) stays on your computer and is never sent.
 - Whatever you choose, your addon compares some of what the guild has already shared (like trainer levels) with guildies' addons, and passes it on to those who missed it.
 - No automation: every invite, whisper and sign-up is your own click. The only thing it ever says in guild chat by itself is a milestone or welcome your officers set up, and you can switch off your own milestone posts in Settings.
 
