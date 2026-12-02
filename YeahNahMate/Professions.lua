@@ -858,6 +858,9 @@ function Prof.Materials(rid)
     return nil
 end
 
+-- True once the game has been asked enough times and had no materials for this recipe.
+function Prof.MaterialsNone(rid) return matCache[rid] == false end
+
 -- An item's name, or nil while the game loads it (asked for here).
 function Prof.ItemName(id)
     local name = C_Item and C_Item.GetItemNameByID and ns.Public(C_Item.GetItemNameByID(id), "string")

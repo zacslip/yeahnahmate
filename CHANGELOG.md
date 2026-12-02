@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.30.0
+
+- Professions, Recipes: **Shopping** now works. Press it on a recipe to put it on your shopping list, a small window you can move anywhere. Add as many recipes as you like; each gets its own section.
+- Set how many to make with **<** and **>** (hold Shift for 10 at a time), or type a number.
+- Each material shows how many you have against how many you need: green when you have enough, red when you're short. A grey line underneath says where they are: your bags, your bank, your warband bank and your other characters on this realm.
+- The game only lets addons see your bank while it's open, so open your bank once and the addon remembers it, saying how long ago it was seen. Your other characters count once you've logged in on them.
+- A **Total** at the bottom adds up everything on the list and says how many items you still need.
+- **Clear** takes one recipe off the list and **Clear all** empties it. Both ask first.
+- Reopen the list with the **Shopping list** button on the Recipes view (above the Shopping buttons) or by typing /ynm shop. Your list is kept between sessions.
+- If you use Auctionator, an **Auctionator list** button makes an Auctionator shopping list of what you still need. You still search and buy at the auction house yourself.
+- What you own is never sent to anyone. It stays on your computer.
+- **Fully close WoW and start it again after updating** (this version has new files, so /reload isn't enough).
+
 ## 0.29.0
 
 - Professions, Recipes: a new **Level** column shows the skill each recipe needs, and each section is now sorted by it, lowest first. Click **Level** or **Recipe** to sort another way.

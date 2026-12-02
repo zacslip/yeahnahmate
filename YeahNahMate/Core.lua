@@ -456,6 +456,8 @@ function ns.Slash(input)
         ns.Report.Command(rest)
     elseif cmd == "roll" then
         if ns.ClanRollUI then ns.ClanRollUI.TogglePop() end
+    elseif cmd == "shop" then
+        if ns.ShopUI then ns.ShopUI.Toggle() end
     elseif cmd == "reset" then
         if ns.UI and ns.UI.ResetPosition then ns.UI.ResetPosition() end
         ns.Print(L.RESET_DONE)

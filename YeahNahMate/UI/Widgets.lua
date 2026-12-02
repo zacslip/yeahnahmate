@@ -31,6 +31,17 @@ function UI.Text(parent, text, font, x, y, w, justify)
     return fs
 end
 
+-- An item's quality colour (green, blue...) as "ffrrggbb", or nil for white/unknown.
+function UI.QualityHex(item)
+    if not item or not C_Item or not C_Item.GetItemQualityByID then return nil end
+    local ok, q = pcall(C_Item.GetItemQualityByID, item)
+    q = ok and ns.Public(q, "number") or nil
+    if not q or q == 1 then return nil end
+    local c = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
+    local hex = c and ns.Public(c.hex, "string")
+    return hex and (hex:gsub("^|c", "")) or nil
+end
+
 function UI.Button(parent, label, w, x, y, onClick, h)
     local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
     b:SetSize(w, h or 22)

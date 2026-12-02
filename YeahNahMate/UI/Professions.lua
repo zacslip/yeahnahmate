@@ -2,7 +2,7 @@
 -- Requests, History; like the Dungeons tab's). On the right, a strip with the
 -- profession menu (all, or one of the guild's professions) and the search, then the view: Recipes
 -- ("who can make...", in sections by type or by profession: each recipe's level and a tick whose tooltip lists its crafters; Ask opens our
--- whisper box prefilled, Request posts a craft request, Shopping is a placeholder), Requests
+-- whisper box prefilled, Request posts a craft request, Shopping adds it to the shopping list, UI/Shopping.lua), Requests
 -- (crafters say "I'll make it", the poster marks it done and, when several were on it, ticks who
 -- made it) or History. The Crafty Bugger's top 10 is on the Legends tab.
 local ADDON, ns = ...
@@ -360,6 +360,16 @@ local function BuildWho(p)
     line:SetSize(RW, 1)
 
     BuildHeads(p, v)
+    -- Over the Shopping column: opens or closes the shopping list, with how many recipes are on it.
+    p.shopBtn = Button(v, L.SHOP_OPEN_BTN, 96, RX + 340, -50, function() if ns.ShopUI then ns.ShopUI.Toggle() end end, 18)
+    p.shopBtn:SetScript("OnEnter", function(self)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine(L.SHOP_TITLE)
+        GameTooltip:AddLine(L.SHOP_OPEN_TIP, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    p.shopBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 
     -- Each row is either a section header (click to open or close it) or a recipe.
     p.rows = {}
@@ -396,14 +406,15 @@ local function BuildWho(p)
         r.arrow:SetSize(14, 14)
         r.arrow:SetPoint("LEFT", 8, 0)
         r.title = Text(r, "", "GameFontNormal", 30, -7, 500)
-        -- Shopping: greyed out, nothing behind it yet.
-        r.shop = Button(r, L.SHOPPING, 74, 346, -3, nil, 22)
-        r.shop:SetEnabled(false)
-        if r.shop.SetMotionScriptsWhileDisabled then r.shop:SetMotionScriptsWhileDisabled(true) end
+        -- Shopping: puts the recipe on the shopping list and opens it (UI/Shopping.lua).
+        r.shop = Button(r, L.SHOPPING, 74, 346, -3, function()
+            if r.rid and ns.ShopUI then ns.ShopUI.Open(r.rid) end
+        end, 22)
         r.shop:SetScript("OnEnter", function(self)
             if not GameTooltip then return end
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            GameTooltip:AddLine(L.SHOPPING_SOON, 1, 1, 1)
+            GameTooltip:AddLine(L.SHOP_ADD_TIP)
+            GameTooltip:AddLine(L.SHOP_ADD_TIP2, 1, 1, 1, true)
             GameTooltip:Show()
         end)
         r.shop:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
@@ -956,18 +967,12 @@ end
 
 local function CatName(cat) return L["CAT_" .. cat:upper()] or cat end
 
--- The item's quality colour (green, blue...), or nil for white/unknown.
-local function QualityHex(item)
-    if not item or not C_Item or not C_Item.GetItemQualityByID then return nil end
-    local ok, q = pcall(C_Item.GetItemQualityByID, item)
-    q = ok and ns.Public(q, "number") or nil
-    if not q or q == 1 then return nil end
-    local c = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
-    local hex = c and ns.Public(c.hex, "string")
-    return hex and hex:gsub("^|c", "") or nil
-end
+local QualityHex = UI.QualityHex
 
 local function RefreshWho(p)
+    local nShop = ns.Shop and ns.Shop.Count() or 0
+    p.shopBtn:SetText(nShop > 0 and string.format(L.SHOP_OPEN_BTN_N, nShop) or L.SHOP_OPEN_BTN)
+    if ns.ShopUI and ns.ShopUI.IsShown() then p.shopBtn:LockHighlight() else p.shopBtn:UnlockHighlight() end
     local P = ns.Prof
     -- The Ask list goes when its row now shows something else (a search, a scroll).
     if p.askMenu:IsShown() and (not p.askMenu.row:IsShown() or p.askMenu.row.rid ~= p.askMenu.rid) then p.askMenu:Hide() end

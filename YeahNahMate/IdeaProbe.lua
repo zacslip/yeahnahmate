@@ -12,6 +12,10 @@
 --                          our own frame anchored to it (nothing of Blizzard's is changed or hooked).
 -- /ynm dev plateprobe off  Stops it and takes the owls away.
 --
+-- /ynm dev bankprobe       Bank (for Shopping): which container numbers the bank uses, slots and items
+--                          in each, and whether GetItemCount(id, true) counts the bank. Run it with the
+--                          bank open, then again after closing it.
+--
 -- Answers go to YeahNahMateDB.ideaprobe (saved at /reload) and a summary to chat. Only counts and how
 -- values came back are kept, never anyone's name.
 local ADDON, ns = ...
@@ -228,6 +232,111 @@ function ns.IdeaProbe.PlateSummary()
         p.seen, List(p.player), List(p.frame), List(p.name), List(p.myGuild), List(p.onRoster), p.guildies, p.owls, p.showFriends)
 end
 
+---------------------------------------------------------------------------------------------------
+-- Bank (for Shopping): which container numbers Forever's bank uses, how many slots and items each
+-- has, and whether GetItemCount(id, true) counts the bank, with the bank open and after it's closed.
+-- Only numbers are kept: container numbers, slot and item counts, item IDs.
+
+local bankOpen, bankSeen = false, nil
+ns.OnEvent("BANKFRAME_OPENED", function() bankOpen = true; bankSeen = date("%H:%M:%S") end)
+ns.OnEvent("BANKFRAME_CLOSED", function() bankOpen = false end)
+
+local function Container(bag)
+    local C = C_Container or {}
+    local slotsFn = C.GetContainerNumSlots or GetContainerNumSlots
+    if not slotsFn then return { bag = bag, err = "no GetContainerNumSlots" } end
+    local ok, slots = pcall(slotsFn, bag)
+    if not ok then return { bag = bag, err = tostring(slots) } end
+    slots = (type(slots) == "number" and not Secret(slots)) and slots or 0
+    local r = { bag = bag, slots = slots, filled = 0, items = 0, ids = {} }
+    for slot = 1, slots do
+        local id, n
+        if C.GetContainerItemInfo then
+            local ok2, info = pcall(C.GetContainerItemInfo, bag, slot)
+            if ok2 and type(info) == "table" then id, n = info.itemID, info.stackCount end
+        elseif GetContainerItemInfo then
+            local ok2, _, count, _, _, _, _, _, _, _, itemID = pcall(GetContainerItemInfo, bag, slot)
+            if ok2 then id, n = itemID, count end
+        end
+        if type(id) == "number" and not Secret(id) then
+            r.filled = r.filled + 1
+            r.items = r.items + ((type(n) == "number" and not Secret(n)) and n or 1)
+            if #r.ids < 3 then r.ids[#r.ids + 1] = id end
+        end
+    end
+    return r
+end
+
+local function BankProbe()
+    local out = { at = date("%H:%M:%S"), version = ns.VERSION, bankOpen = bankOpen, bankSeen = bankSeen,
+        consts = {}, enum = {}, fn = {}, bags = {}, bank = {}, counts = {} }
+    for _, k in ipairs({ "BANK_CONTAINER", "REAGENTBANK_CONTAINER", "NUM_BAG_SLOTS", "NUM_BANKBAGSLOTS",
+        "NUM_TOTAL_EQUIPPED_BAG_SLOTS", "NUM_BANKGENERIC_SLOTS", "BACKPACK_CONTAINER" }) do
+        local v = _G[k]
+        out.consts[k] = (type(v) == "number") and v or How(v)
+    end
+    if Enum and type(Enum.BagIndex) == "table" then
+        for k, v in pairs(Enum.BagIndex) do out.enum[k] = v end
+    else
+        out.enum = "no Enum.BagIndex"
+    end
+    out.fn.C_Container = C_Container and "yes" or "no"
+    out.fn.GetContainerItemInfo = Exists(C_Container, "GetContainerItemInfo")
+    out.fn.C_Bank = C_Bank and "yes" or "no"
+    out.fn.FetchPurchasedBankTabIDs = Exists(C_Bank, "FetchPurchasedBankTabIDs")
+    out.fn.GetNumBankSlots = GetNumBankSlots and "yes" or "no"
+    if GetNumBankSlots then
+        local ok, n, full = pcall(GetNumBankSlots)
+        out.bankBagsBought = ok and (tostring(n) .. (full and " (all)" or "")) or "error"
+    end
+    -- My bags (0-4, plus a reagent bag if there is one), then every number a bank might use.
+    for bag = 0, 5 do out.bags[#out.bags + 1] = Container(bag) end
+    local tried = {}
+    local function Try(bag)
+        if type(bag) ~= "number" or tried[bag] then return end
+        tried[bag] = true
+        out.bank[#out.bank + 1] = Container(bag)
+    end
+    Try(-1); Try(-3)
+    for bag = 6, 12 do Try(bag) end
+    if type(out.enum) == "table" then
+        for k, v in pairs(out.enum) do if k:lower():find("bank") then Try(v) end end
+    end
+    table.sort(out.bank, function(a, b) return a.bag < b.bag end)
+    -- Does GetItemCount(id, true) include the bank? Take up to 3 items seen in the bank.
+    local count = (C_Item and C_Item.GetItemCount) or GetItemCount
+    local ids = {}
+    for _, c in ipairs(out.bank) do for _, id in ipairs(c.ids or {}) do if #ids < 3 then ids[#ids + 1] = id end end end
+    -- Bank closed: the game may hide its slots, so test the items the open run saw.
+    local before = Store().bank and Store().bank.open
+    if #ids == 0 and type(before) == "table" then
+        for _, c in ipairs(before.bank or {}) do for _, id in ipairs(c.ids or {}) do if #ids < 3 then ids[#ids + 1] = id end end end
+    end
+    if count then
+        for _, id in ipairs(ids) do
+            local ok1, bags = pcall(count, id)
+            local ok2, all = pcall(count, id, true)
+            out.counts[#out.counts + 1] = { id = id, bags = ok1 and bags or "error", withBank = ok2 and all or "error" }
+        end
+    end
+    local s = Store()
+    s.bank = s.bank or {}
+    s.bank[bankOpen and "open" or "closed"] = out
+    ns.IdeaProbe.bank = out
+    -- Chat summary.
+    local parts = {}
+    for _, c in ipairs(out.bank) do
+        if c.err then parts[#parts + 1] = c.bag .. ":err"
+        elseif (c.slots or 0) > 0 then parts[#parts + 1] = c.bag .. ":" .. c.slots .. " slots/" .. c.filled .. " used" end
+    end
+    local first = out.counts[1]
+    out.summary = "Bank " .. (bankOpen and "OPEN" or "closed") .. ". Containers with slots: "
+        .. (#parts > 0 and table.concat(parts, ", ") or "none") .. ". GetItemCount with bank: "
+        .. (first and (tostring(first.bags) .. " bags / " .. tostring(first.withBank) .. " with bank (item " .. first.id .. ")") or "no bank items to test")
+    ns.Print("Bank probe: " .. out.summary .. " /reload saves.")
+end
+
+ns.devCommands.bankprobe = function() ns.Safe(BankProbe) end
 ns.devCommands.matprobe = function() ns.Safe(MatProbe) end
 ns.devCommands.plateprobe = function(arg)
     if arg == "off" then

@@ -31,6 +31,7 @@ Map.lua
 Data\RecipeItems.lua
 Professions.lua
 Trainers.lua
+Shopping.lua
 Requests.lua
 Questions.lua
 Dungeons.lua
@@ -70,6 +71,7 @@ UI\Clans.lua
 UI\Nameplates.lua
 UI\Professions.lua
 UI\Ask.lua
+UI\Shopping.lua
 UI\Legends.lua
 UI\Dungeons.lua
 UI\Toast.lua

@@ -238,15 +238,18 @@ On(r5)
 check(table.concat(lines, "\n"):find(L.PROF_NEEDS_NONE, 1, true), "not known: says so")
 Off(r5)
 
--- Shopping: there, greyed out, does nothing.
+-- Shopping: puts the recipe on the shopping list and opens it; sends nothing (test_shopping*.lua
+-- has the rest).
 local sent, whispers = #SENT, #WHISPERS
-check(r2.shop:IsShown() and r2.shop:GetText() == L.SHOPPING and not r2.shop:IsEnabled() and r2.shop:GetScript("OnClick") == nil,
-    "Shopping: shown, greyed out, nothing behind it")
+check(r2.shop:IsShown() and r2.shop:GetText() == L.SHOPPING and r2.shop:IsEnabled(), "Shopping: shown and on")
 On(r2.shop)
-check(lines[1] == L.SHOPPING_SOON, "its tooltip says coming soon")
+check(lines[1] == L.SHOP_ADD_TIP, "its tooltip says it adds to the shopping list")
 Off(r2.shop)
 r2.shop:Click()
-check(#SENT == sent and #WHISPERS == whispers and p.view == 1, "a click sends nothing and goes nowhere")
+check(#SENT == sent and #WHISPERS == whispers and p.view == 1, "a click sends nothing and stays on Recipes")
+check(ns.Shop.Find(r2.rid) and ns.ShopUI.IsShown(), "the recipe is on the list and the list is open")
+ns.ShopUI.Close()
+ns.Shop.Clear()
 
 -- Request and Ask still work beside it.
 check(r1.ask:IsEnabled() and r1.request:IsEnabled(), "Ask and Request are still on")
