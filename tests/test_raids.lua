@@ -31,6 +31,11 @@ local e = key and store[key]
 check(e and e.k == "r" and e.rd == "on" and e.title == "Onyxia's Lair" and Raids.Size(e) == 40, "a member posts an Onyxia raid (size 40)")
 check(e.note == "Bring fire resist" and e.owner == ns.me and Raids.CanLead(e), "the poster leads it")
 check(#Raids.List() == 1 and #Raids.Mine() == 1, "it's in All raids and My raids")
+check(e.mute, "a raid starts with no \"X is going\" pop-ups (the Raids tab shows them)")
+ns.Calendar.ToggleMute(key)
+Raids.Post({ rd = "on", at = now + 7200, note = "Bring fire resist" }, key)
+check(not e.mute, "turned back on, an edit keeps it on")
+ns.Calendar.ToggleMute(key)
 
 -- Sign up / bench / off, with roles.
 check(Raids.Join(key, "in", "t") and Raids.StatusOf(e, ns.me) == "signed", "I sign up as a tank: signed up, not picked yet")

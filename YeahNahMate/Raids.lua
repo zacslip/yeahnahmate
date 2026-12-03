@@ -214,7 +214,13 @@ end
 function Raids.Post(fields, key)
     local r = ns.RaidData.BY_CODE[fields.rd or ""]
     if not r then return nil, "kind" end
-    return Cal().Save(key, { title = r.name, at = fields.at, k = "r", rd = r.code, note = fields.note, w = fields.w })
+    -- No "X is going" pop-ups for a raid: every sign-up would be one, and the Raids tab shows them all
+    -- (feedback 3 Dec). Starts muted; the Calendar card's Notify switch still turns them on, and an edit
+    -- keeps whatever it's set to.
+    local old = key and Store() and Store()[key]
+    local mute = (not old) or old.mute
+    return Cal().Save(key, { title = r.name, at = fields.at, k = "r", rd = r.code, note = fields.note, w = fields.w,
+        mute = mute })
 end
 
 function Raids.Cancel(key) return Cal().Cancel(key) end
@@ -462,5 +468,48 @@ ns.devCommands.raidloot = function()
             msg = i % 2 == 0 and "OS" or "MS", winner = w, roll = math.random(50, 100), zone = "Onyxia's Lair" })
     end
     ns.Print("(dev) Four fake loot winners added to Raids > Loot (this screen only).")
+end
+
+-- /ynm dev raidclear   every fake thing the buttons above made goes: fake sign-ups and lineup picks on my
+-- raids, the fake group (and a fake loot master pick), loot won by or run by fakes (and Fake loot), and
+-- raid roll history with fakes in it. Real guildies' sign-ups, loot and rolls stay.
+ns.devCommands.raidclear = function()
+    local Sim = ns.Sim
+    local function Fake(name) return type(name) == "string" and (Sim and Sim.IsFake(name)) or false end
+    local n = { rs = 0, ln = 0, loot = 0, rolls = 0, group = 0 }
+    for _, e in pairs(Store() or {}) do
+        if e.k == "r" and (e.owner == ns.me or e.ld == ns.me) then
+            for name in pairs(e.rs or {}) do
+                if Fake(name) then e.rs[name] = nil; n.rs = n.rs + 1 end
+            end
+            if type(e.ln) == "table" then
+                local keep = {}
+                for _, name in ipairs(e.ln) do if Fake(name) then n.ln = n.ln + 1 else keep[#keep + 1] = name end end
+                if #keep ~= #e.ln then e.ln = keep; e.lv = math.max(GetServerTime(), (e.lv or 0) + 1) end
+            end
+        end
+    end
+    local loot = Raids.Loot()
+    for i = #loot, 1, -1 do
+        local l = loot[i]
+        if Fake(l.winner) or Fake(l.by) or (type(l.id) == "string" and l.id:sub(1, 4) == "dev-") then
+            table.remove(loot, i); n.loot = n.loot + 1
+        end
+    end
+    local h = ns.ClanRoll.History()
+    for i = #h, 1, -1 do
+        local r = h[i]
+        local fake = Fake(r.winner) or Fake(r.by)
+        for _, x in ipairs(r.results or {}) do if Fake(x[1]) then fake = true end end
+        if ns.ClanRoll.IsRaid(r.race) and fake then table.remove(h, i); n.rolls = n.rolls + 1 end
+    end
+    local cur = ns.ClanRoll.cur
+    if cur and ns.ClanRoll.IsRaid(cur.race) and not cur.open then ns.ClanRoll.cur = nil end
+    for name in pairs(SimJoined() or {}) do Sim.Leave(name); n.group = n.group + 1 end
+    if Raids.picked and Fake(Raids.picked.who) then Raids.picked = nil end
+    ns.Fire("CALENDAR"); ns.Fire("RAIDS_LOOT"); ns.Fire("RAIDS_LOOTMASTER")
+    if ns.UI and ns.UI.Dirty then ns.UI.Dirty() end
+    ns.Print(string.format("(dev) Fakes cleared: %d sign-ups, %d lineup picks, %d loot, %d raid rolls, %d left your group.",
+        n.rs, n.ln, n.loot, n.rolls, n.group))
 end
 --@end-do-not-package@

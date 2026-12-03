@@ -380,12 +380,13 @@ function Comm.Send(msg, channel, target, prio, fast)
     -- (fakes aren't in their roster), but it shouldn't go out at all. SENT still fires, so the fakes
     -- react as if it had gone. Fake names are taken out of "who helped" lists too.
     if ns.Sim and ns.Sim.IsOn() then
-        if ns.Sim.IsFake(msg.o) or ns.Sim.IsFake(msg.by) or ns.Sim.IsFake(msg.who) or ns.Sim.IsFake(msg.to) then
+        if ns.Sim.IsFake(msg.o) or ns.Sim.IsFake(msg.by) or ns.Sim.IsFake(msg.who) or ns.Sim.IsFake(msg.to)
+            or ns.Sim.IsFake(msg.w) then             -- a raid roll won by a fake, a fake picked as loot master
             ns.Log("(sim) kept on this screen: " .. tostring(msg.t) .. " about " .. tostring(msg.o))
             ns.Fire("SENT", msg, channel, target)
             return true
         end
-        for _, field in ipairs({ "hp", "mk" }) do
+        for _, field in ipairs({ "hp", "mk", "ln" }) do      -- ln: a raid lineup with fakes put In
             if type(msg[field]) == "table" then
                 local real = {}
                 for _, name in ipairs(msg[field]) do if not ns.Sim.IsFake(name) then real[#real + 1] = name end end
