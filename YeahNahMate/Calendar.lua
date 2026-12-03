@@ -54,11 +54,11 @@ local MAX_PLACE = 30
 local MAX_COPIES = 40
 local MAX_OWN = 15              -- upcoming events one guildie can have at once (a weekly one counts once)
 local ASK_WINDOW = 300
-Cal.KINDS = { d = true, l = true, s = true, o = true }    -- accepted from others (older versions too)
+Cal.KINDS = { d = true, l = true, s = true, o = true, r = true }    -- accepted from others (older versions too; r = a raid, Raids.lua)
 Cal.MAX_NOTE = MAX_NOTE
 Cal.MAX_PLACE = MAX_PLACE
 Cal.MAX_OWN = MAX_OWN
-Cal.MAKE = { s = true, d = true }                         -- kinds an event can be made as (raid later)
+Cal.MAKE = { s = true, d = true, r = true }               -- kinds an event can be made as (r: from the Raids tab only)
 Cal.IM_TIMES = { { 1, 15 }, { 2, 30 }, { 4, 60 } }        -- im bit, minutes before
 local IM_MAX = 7
 Cal.ANSWERS = { y = true, m = true, n = true }
@@ -210,6 +210,24 @@ local function EventMessage(e)
              pl = e.pl or "", pm = e.pm or 0, px = e.pm and e.px or nil, py = e.pm and e.py or nil, ev = e.v }
 end
 
+-- An event as its message, raid fields included (Raids.lua: raid, leader, lineup).
+local function FullMessage(e)
+    local m = EventMessage(e)
+    if e.k == "r" then ns.Raids.Pack(e, m) end
+    return m
+end
+
+-- Send my own event again after Raids.lua changed one of its raid fields (a new leader).
+function Cal.Resend(key)
+    local store = Cal.Store()
+    local e = store and store[key]
+    if not e or e.owner ~= ns.me or e.x then return false end
+    e.v = math.max(GetServerTime(), (e.v or 0) + 1)
+    ns.Comm.Send(FullMessage(e), "GUILD")
+    Changed()
+    return true
+end
+
 -- Is this event important, as I see it? Its owner, or the moderator who last edited it, must moderate
 -- the calendar on my own roster (anyone could send the flag; only their rank makes it count).
 function Cal.IsImportant(e)
@@ -260,6 +278,8 @@ function Cal.Save(key, fields)
     local title = Clean(fields.title, MAX_TITLE)
     if title == "" then return nil, "title" end
     if type(fields.at) ~= "number" or not Cal.MAKE[fields.k] then return nil, "kind" end
+    -- A raid is made on the Raids tab, with one of the raids (Raids.Post).
+    if fields.k == "r" and not ns.RaidData.BY_CODE[fields.rd or ""] then return nil, "kind" end
     local now = GetServerTime()
     local e = key and store[key]
     if e and e.rm then return nil, "gone" end              -- removed by a moderator: final
@@ -273,9 +293,10 @@ function Cal.Save(key, fields)
         e.note, e.w = Clean(fields.note, MAX_NOTE), fields.w and true or nil
         TakeImportant(e, fields)
         TakePlace(e, fields)
+        if e.k == "r" then ns.Raids.Take(e, fields, true) end
         e.v, e.direct, e.md = math.max(now, (e.v or 0) + 1), true, ns.me
         if RealMod() then
-            local m = EventMessage(e)
+            local m = FullMessage(e)
             m.t, m.o = "EVM", e.owner
             ns.Comm.Send(m, "GUILD")
         end
@@ -301,10 +322,11 @@ function Cal.Save(key, fields)
     e.mute = fields.mute and true or nil           -- my own switch, never sent (see ToggleMute)
     TakeImportant(e, fields)
     TakePlace(e, fields)
+    if e.k == "r" then ns.Raids.Take(e, fields, true) end
     e.anSeen = true                                -- my own "tell everyone": no pop-up for me
     e.v = math.max(now, (e.v or 0) + 1)
     e.x = nil
-    ns.Comm.Send(EventMessage(e), "GUILD")
+    ns.Comm.Send(FullMessage(e), "GUILD")
     Changed()
     return key
 end
@@ -436,6 +458,7 @@ local function TakeEvent(owner, msg, direct)
             end
             e.im = e.im or 0
             TakePlace(e, msg)
+            if e.k == "r" then ns.Raids.Take(e, msg, true) end
             store[key] = e
             kept = true
         end
@@ -467,7 +490,7 @@ local function TellOwner(owner, e)
     if e.rm then
         m = { t = "EVR", o = owner, id = e.id, ev = e.v }
     else
-        m = EventMessage(e)
+        m = FullMessage(e)
         m.t, m.o = "EVM", owner
     end
     ns.Comm.Send(m, "WHISPER", owner, "BULK")
@@ -543,6 +566,7 @@ ns.Comm.On("EVM", function(msg, from, channel, isSelf)
     if msg.an ~= nil then e.an = msg.an == true or nil end
     e.im = e.im or 0
     TakePlace(e, msg)
+    if e.k == "r" then ns.Raids.Take(e, msg, true) end
     e.v, e.direct, e.md, e.x = msg.ev, true, from, nil
     store[key] = e
     if owner == ns.me then ns.Print(string.format(L.CAL_EDITED_MINE, from, title)) end
@@ -583,7 +607,7 @@ ns.Comm.On("REQ", function(msg, from, channel, isSelf)
     end)
     for i = 1, math.min(#list, MAX_COPIES) do
         local e = list[i]
-        local m = e.x and { t = "EVT", id = e.id, ev = e.v, x = true, rm = e.rm } or EventMessage(e)
+        local m = e.x and { t = "EVT", id = e.id, ev = e.v, x = true, rm = e.rm } or FullMessage(e)
         m.rs = not e.x and PackAnswers(e) or nil
         if e.owner ~= ns.me then m.o = e.owner end         -- my own go as the owner's message
         ns.Comm.Send(m, "WHISPER", from, "BULK")
@@ -618,7 +642,7 @@ local function MyEventMessages()
     if not store then return out end
     for _, e in pairs(store) do
         if e.owner == ns.me then
-            local m = e.x and { t = "EVT", id = e.id, ev = e.v, x = true, rm = e.rm } or EventMessage(e)
+            local m = e.x and { t = "EVT", id = e.id, ev = e.v, x = true, rm = e.rm } or FullMessage(e)
             m.rs = not e.x and PackAnswers(e) or nil
             out[#out + 1] = m
         end

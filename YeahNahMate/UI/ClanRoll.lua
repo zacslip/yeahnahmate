@@ -73,7 +73,7 @@ local function StartTip(f, getRace, tip)
     f:SetScript("OnEnter", function(self)
         if ns.ClanRoll.CanStart(getRace()) and ns.ClanRoll.Busy() then Tip(self, { L.CLANROLL_START_BTN, L.CLANROLL_BUSY_TIP })
         elseif ns.ClanRoll.CanStart(getRace()) then Tip(self, { L.CLANROLL_START_BTN, tip })
-        else Tip(self, { L.CLANROLL_START_BTN, L.CLANROLL_ONLY_LEADERS }) end
+        else Tip(self, { L.CLANROLL_START_BTN, ns.ClanRoll.IsRaid(getRace()) and L.RAIDROLL_ONLY or L.CLANROLL_ONLY_LEADERS }) end
     end)
     f:SetScript("OnLeave", NoTip)
     return f
@@ -121,6 +121,13 @@ end
 -- My closed roll, with something to announce (not one called off).
 local function MineDone(r) return r ~= nil and not r.open and r.by == ns.me and not r.cancelled end
 
+-- The panel's title: "Clan roll: Orc", or "Raid roll".
+function CU.Title(race)
+    if ns.ClanRoll.IsRaid(race) then return L.RAIDROLL_TITLE end
+    return string.format(L.CLANROLL_TITLE, ns.Clans.RaceName(race))
+end
+local function WhoCan(race) return ns.ClanRoll.IsRaid(race) and L.RAIDROLL_WHO_CAN or L.CLANROLL_WHO_CAN end
+
 local function Rows(parent, x, y, w, n)
     local rows = {}
     for i = 1, n do
@@ -147,14 +154,16 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Building
 
-function CU.Build(parent, x, y)
+-- opts.raid: the Raids tab's copy (the raid roll: no clan ticks, no clan help; CU.raidPanel).
+function CU.Build(parent, x, y, opts)
     local R = ns.ClanRoll
     local p = UI.Box(parent, x, y, W, H)
     p.race = nil
+    p.raid = opts and opts.raid or nil
     local prefs = CU.Prefs()
 
     p.title = Text(p, "", "GameFontNormal", 12, -10, 280)
-    CU.panel = p
+    if p.raid then CU.raidPanel = p else CU.panel = p end
     p.histBtn = WithTip(Button(p, L.CLANROLL_HISTORY, 90, W - 100, -6, function()
         p.history = not p.history
         p.histOff = 0
@@ -162,7 +171,7 @@ function CU.Build(parent, x, y)
     end, 22), { L.CLANROLL_HISTORY, L.CLANROLL_HISTORY_TIP })
     p.popBtn = WithTip(Button(p, L.CLANROLL_POP, 90, W - 194, -6, function() CU.OpenPop(false, p.race) end, 22),
         { L.CLANROLL_POP, L.CLANROLL_POP_TIP })
-    ns.ClanRollHelp.AddButton(p, W - 288, ns.ClanRollHelp.BuildLeader)
+    if not p.raid then ns.ClanRollHelp.AddButton(p, W - 288, ns.ClanRollHelp.BuildLeader) end
 
     -- Setup
     local sy = -34
@@ -200,6 +209,9 @@ function CU.Build(parent, x, y)
     sy = sy - 24
     p.skip, p.skipText = Tick(L.CLANROLL_SKIP, "skip", L.CLANROLL_SKIP_TIP, 280, sy + 2)
     p.rw, p.rwText = Tick(L.CLANROLL_RW, "rw", L.CLANROLL_RW_TIP, 440, sy + 2)
+    if p.raid then       -- the raid roll: everyone in the group rolls, the loot master decides (decided 3 Dec)
+        for _, f in ipairs({ p.others, p.othersText, p.skip, p.skipText }) do f:Hide() end
+    end
 
     p.startY = sy - 2
     p.start = StartTip(Button(p, L.CLANROLL_START_BTN, 110, 12, sy - 2, function() CU.Start(p) end, 24),
@@ -330,7 +342,11 @@ end
 
 local function FillHistory(p)
     local R = ns.ClanRoll
-    local h = R.History()
+    -- The raid panel shows raid rolls; the clan panel the clans'.
+    local h = {}
+    for _, e in ipairs(R.History()) do
+        if (R.IsRaid(e.race) and true or false) == (p.raid and true or false) then h[#h + 1] = e end
+    end
     local n = #h
     local off = math.max(0, math.min(p.histOff or 0, n - HIST_ROWS))
     p.histOff = off
@@ -364,7 +380,7 @@ function CU.Refresh(p, race)
     local open = r and r.open
     CU.lastRace = race
     local asked = R.AskedFor(race)
-    p.title:SetText(ns.GOLD .. string.format(L.CLANROLL_TITLE, ns.Clans.RaceName(race)) .. "|r"
+    p.title:SetText(ns.GOLD .. CU.Title(race) .. "|r"
         .. (asked and (ns.GREY .. " " .. string.format(L.CLANROLL_ASKED_BY, asked.from:match("^%S+") or asked.from) .. "|r") or ""))
 
     -- Setup: only before a roll, and only for those who may run one.
@@ -398,7 +414,9 @@ function CU.Refresh(p, race)
 
     p.start:SetText(L.CLANROLL_START_BTN)
     p.start:SetShown(not open)
-    p.start:SetEnabled(can and not R.Busy() or false)     -- my own roll for another clan: Stop it first
+    -- A boss fight locks chat: Start waits till it's down (Start's line couldn't go).
+    local locked = ns.Comm.Locked()
+    p.start:SetEnabled(can and not R.Busy() and not locked or false)     -- my own roll for another clan: Stop it first
     p.stop:SetShown(open and r.by == ns.me or false)
 
     -- Status: time left, unreadable rolls, or who can run it.
@@ -410,7 +428,9 @@ function CU.Refresh(p, race)
     elseif open then
         status = ns.GREEN .. L.CLANROLL_OPEN .. "|r"
     elseif not can then
-        status = ns.GREY .. L.CLANROLL_WHO_CAN .. "|r"
+        status = ns.GREY .. WhoCan(race) .. "|r"
+    elseif locked then
+        status = "|cffff9020" .. L.ROLL_LOCKED .. "|r"
     end
     p.status:SetText(status)
 
@@ -635,7 +655,7 @@ function CU.RefreshPop()
     local open = r and r.open
     local can = race and R.CanStart(race)
     local asked = R.AskedFor(race)
-    f.title:SetText(ns.GOLD .. string.format(L.CLANROLL_TITLE, ns.Clans.RaceName(race)) .. "|r"
+    f.title:SetText(ns.GOLD .. CU.Title(race) .. "|r"
         .. (asked and (ns.GREY .. " " .. string.format(L.CLANROLL_ASKED_BY, asked.from:match("^%S+") or asked.from) .. "|r") or ""))
 
     local setup = can and not open
@@ -654,14 +674,14 @@ function CU.RefreshPop()
         f.timer:SetText(pr.timer > 0 and (pr.timer .. "s") or L.CLANROLL_TIMER_OFF)
         f.down:SetEnabled(not set and pr.timer > 0)
         f.up:SetEnabled(not set and pr.timer < R.TIMERS[#R.TIMERS])
-        f.start:SetEnabled(not R.Busy())
+        f.start:SetEnabled(not R.Busy() and not ns.Comm.Locked())
     end
     f.head:SetShown(not setup)
     f.status:SetShown(not setup)
     if not setup then
         local head = r and R.Head(r) or ""
         if r and r.by ~= ns.me then head = string.format(L.CLANROLL_POP_BY, (r.by:match("^%S+") or r.by), head) end
-        f.head:SetText(r and head or (ns.GREY .. L.CLANROLL_WHO_CAN .. "|r"))
+        f.head:SetText(r and head or (ns.GREY .. WhoCan(race) .. "|r"))
         local status = ""
         if R.unreadable and open then status = "|cffff6060" .. L.CLANROLL_UNREADABLE .. "|r"
         elseif open and r.endsAt then status = string.format(L.CLANROLL_LEFT, math.max(0, math.ceil(r.endsAt - GetTime())))
@@ -730,6 +750,10 @@ function CU.Pop() return pop end
 -- clan's roll (not its History; race nil: any clan).
 function CU.RollVisible(race)
     if pop and pop:IsShown() then return true end
+    -- The raid roll on the Raids tab.
+    local rp = CU.raidPanel
+    if (race == nil or ns.ClanRoll.IsRaid(race)) and rp and rp:IsShown() and not rp.history
+        and UI.Showing and UI.Showing("raids") then return true end
     if not (UI.Showing and UI.Showing("clans") and ns.settings.clanView == "mine") then return false end
     local p = CU.panel
     if not (p and p:IsShown() and not p.history) then return false end
@@ -790,7 +814,7 @@ end)
 ns.Listen("CLANROLL_RESET", function()
     ns.settings.clanRoll, ns.settings.clanRollAll = nil, nil
     local pr = CU.Prefs()
-    for _, f in ipairs({ CU.panel or false, pop or false }) do
+    for _, f in ipairs({ CU.panel or false, CU.raidPanel or false, pop or false }) do
         if f then
             f.msg:SetText(pr.msg or "")
             f.msg:ClearFocus()
@@ -798,7 +822,9 @@ ns.Listen("CLANROLL_RESET", function()
             f.item:ClearFocus()
         end
     end
-    if CU.panel then CU.panel.history, CU.panel.resOff, CU.panel.missOff, CU.panel.histOff = false, 0, 0, 0 end
+    for _, f in ipairs({ CU.panel or false, CU.raidPanel or false }) do
+        if f then f.history, f.resOff, f.missOff, f.histOff = false, 0, 0, 0 end
+    end
     CU.ClosePop()
     if ns.Plates and ns.Plates.ClearRolls then ns.Plates.ClearRolls() end
     if big then big:Hide() end

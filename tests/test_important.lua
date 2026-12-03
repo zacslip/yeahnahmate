@@ -43,8 +43,8 @@ local function Count(kind, title)
     return n
 end
 
--- Kinds: social and dungeon can be made; raid, levelling and other can't (yet / any more).
-check(C.Save(nil, { title = "x", at = now + 7200, k = "r" }) == nil, "a raid event can't be made yet")
+-- Kinds: social and dungeon can be made; raid only from the Raids tab; levelling and other can't any more.
+check(C.Save(nil, { title = "x", at = now + 7200, k = "r" }) == nil, "a raid event can't be made without a raid (the Raids tab makes them)")
 check(C.Save(nil, { title = "x", at = now + 7200, k = "l" }) == nil, "levelling can't be made any more")
 local _, why = C.Save(nil, { title = "", at = now + 7200, k = "s" })
 check(why == "title", "no title: says so")

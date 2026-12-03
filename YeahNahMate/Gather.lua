@@ -36,7 +36,8 @@ end
 
 -- May this guildie gather for this event? Its owner, or an editor rank (Board.lua).
 function G.CanGather(name, e)
-    return e ~= nil and (e.owner == name or ns.Board.CanModerate(name, "cal"))
+    -- A raid's leader (handed over by its poster, Raids.lua) gathers for it too.
+    return e ~= nil and (e.owner == name or (e.k == "r" and e.ld ~= nil and e.ld == name) or ns.Board.CanModerate(name, "cal"))
 end
 
 -- Is this occurrence today (local) and not over?

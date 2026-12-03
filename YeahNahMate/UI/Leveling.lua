@@ -922,15 +922,3 @@ local function Refresh(p)
 end
 
 UI.AddPage("leveling", Build, Refresh, OnEnter)
-
--- The Raids tab: the raid roster, coming soon.
-UI.AddPage("raids", function(p)
-    UI.raidsPage = p
-    p.box = Box(p, 0, 0, LIST_W, 220)
-    p.title = Text(p.box, ns.GOLD .. L.RAID_ROSTER .. "|r", "GameFontNormalLarge", 12, -12, 500)
-    p.soon = Text(p.box, L.COMING_SOON, "GameFontHighlight", 12, -40, 500)
-    p.text = Text(p.box, L.RAID_SOON_TEXT, "GameFontHighlightSmall", 12, -66, 700)
-    p.text:SetWordWrap(true)
-    p.text:SetHeight(110)
-    p.text:SetJustifyV("TOP")
-end)

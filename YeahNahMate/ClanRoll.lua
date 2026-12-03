@@ -143,7 +143,10 @@ local function InGroup(key)
     return ns.Gather.GroupKeys()[key] == true
 end
 
-local function InClan(key, race) return ns.Clans.Race(key) == race end
+-- The raid roll (race Raids.ROLL) has no clan: everyone in the group counts.
+local function IsRaid(race) return race == ns.Raids.ROLL end
+R.IsRaid = IsRaid
+local function InClan(key, race) return IsRaid(race) or ns.Clans.Race(key) == race end
 
 -- Saved history, newest last.
 function R.History()
@@ -174,7 +177,16 @@ end
 ---------------------------------------------------------------------------------------------------
 -- A roll
 
-function R.CanStart(race) return race ~= nil and ns.ClanMeet.ICanRun(race) end
+function R.CanStart(race)
+    if IsRaid(race) then return ns.Raids.ICanRunRoll() end
+    return race ~= nil and ns.ClanMeet.ICanRun(race)
+end
+
+-- May this sender run that clan's (or the raid's) rolls, on my own roster or group?
+function R.CanRun(name, race)
+    if IsRaid(race) then return ns.Raids.CanRunRoll(name) end
+    return ns.ClanMeet.CanRun(name, race)
+end
 
 -- Is a roll of my own open (not one I'm only following)?
 function R.Busy() return R.cur ~= nil and R.cur.open and not R.cur.follower or false end
@@ -200,7 +212,7 @@ function R.Start(opts)
     local r = {
         id = now .. "-" .. math.random(1000, 9999), race = race, by = ns.me, at = now,
         msg = msg, item = R.Item(opts.item), timer = timer, countdown = (opts.countdown and timer > 0) or false,
-        others = opts.others and true or false, skip = opts.skip and true or false,
+        others = (opts.others and not IsRaid(race)) and true or false, skip = (opts.skip and not IsRaid(race)) and true or false,
         rolls = {}, n = 0, open = true, clicked = opts.clicked ~= false, ask = opts.ask,
         round = (opts.parent and (opts.parent.round or 1) + 1) or 1, tied = opts.tied,
         noticed = false, endsAt = timer > 0 and (GetTime() + timer) or nil,
@@ -414,7 +426,9 @@ function R.AnnounceLine(r)
     return string.format(L.CLANROLL_NOBODY, R.Head(r))
 end
 
-function R.WhisperLine(r) return string.format(L.CLANROLL_WHISPER, R.Head(r), r.winRoll or 0) end
+function R.WhisperLine(r)
+    return string.format(IsRaid(r.race) and L.RAIDROLL_WHISPER or L.CLANROLL_WHISPER, R.Head(r), r.winRoll or 0)
+end
 
 local function Channel()
     if IsInRaid and IsInRaid() then return "RAID" end
@@ -479,7 +493,7 @@ function R.AllLines(all)
 end
 
 -- May this screen really send for the roll? In test mode (a rank I don't really have) it stays here.
-local function Real(r) return ns.ClanMeet.CanRun(ns.me, r.race) end
+local function Real(r) return R.CanRun(ns.me, r.race) end
 
 local function Sender()
     if C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown() then return nil end
@@ -572,7 +586,7 @@ ns.Comm.On("CRS", function(msg, from, channel, isSelf)
     if isSelf or channel ~= "GUILD" then return end
     local race = ns.Clans.CleanRace(msg.r)
     if not race or type(msg.id) ~= "string" or #msg.id > 40 then return end
-    if not ns.ClanMeet.CanRun(from, race) then
+    if not R.CanRun(from, race) then
         ns.Log("dropped: a clan roll from " .. from .. ", who can't run the " .. race .. " clan's rolls")
         return
     end
@@ -580,7 +594,8 @@ ns.Comm.On("CRS", function(msg, from, channel, isSelf)
     if R.cur and R.cur.open and R.cur.by == ns.me then return end   -- I'm running one myself
     -- Another clan's roll (several clans in one raid): only if it lets me roll, and not over my own clan's.
     local mine = ns.Clans.MyRace()
-    if race ~= mine then
+    -- The raid roll is everyone's: it's followed like my own clan's.
+    if race ~= mine and not IsRaid(race) then
         if msg.o ~= true then return end
         if R.cur and R.cur.open and R.cur.race == mine then return end
         -- My own roll just ended in a tie: it stays (Reroll ties is still to come), not replaced by another clan's.

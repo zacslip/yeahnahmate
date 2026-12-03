@@ -78,7 +78,7 @@ check(#gth == 1 and gth[1].on, "Bandit (just logged in) hears the gathering's on
 -- The Calendar tab: Gather button on my event, the Gather list, Invite next, Stop.
 ns.UI.Open("calendar")
 local cal
-for _, o in ipairs(CREATED) do if o.gatherFrame then cal = o end end
+for _, o in ipairs(CREATED) do if o.gatherFrame and o.details then cal = o end end   -- the Calendar page (Raids has a Gather list too)
 cal.mode = nil
 ns.UI.Select("calendar")
 Tick(1)

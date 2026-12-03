@@ -236,7 +236,7 @@ function C_ChatInfo.SendAddonMessage(prefix, text, channel, target)
     return Enum.SendAddonMessageResult.Success
 end
 C_ChatInfo.SendAddonMessageLogged = C_ChatInfo.SendAddonMessage
-function C_ChatInfo.InChatMessagingLockdown() return false end
+function C_ChatInfo.InChatMessagingLockdown() return FAKE ~= nil and FAKE.chatLocked or false end
 function C_ChatInfo.SendChatMessage(text, kind, lang, target)
     WHISPERS[#WHISPERS + 1] = { text = text, kind = kind, target = target }
 end
@@ -359,7 +359,14 @@ function GetAddOnMemoryUsage(name) return FAKE.memoryKB or 1234 end
 function IsInInstance() if FAKE.instance then return true, "party" end return false, "none" end
 function IsInGroup() return (FAKE.group or 0) > 0 end
 function IsInRaid() return FAKE.raid or false end
-function UnitIsGroupLeader(u) return u == "player" and (FAKE.leader or false) end
+-- The group leader: me with FAKE.leader, or a party member's key in FAKE.groupLeader.
+function UnitIsGroupLeader(u)
+    if u == "player" then return FAKE.leader or false end
+    local i = type(u) == "string" and tonumber(u:match("^party(%d)$"))
+    return i ~= nil and FAKE.groupLeader ~= nil and FAKE.party[i] == FAKE.groupLeader
+end
+-- Loot method: FAKE.loot = { method, partyIndex, raidIndex } (2 = master loot); nil = group loot.
+C_PartyInfo.GetLootMethod = function() local l = FAKE.loot; if l then return l[1], l[2], l[3] end return 1 end
 RAID_CONVERTS = 0
 C_PartyInfo.ConvertToRaid = function() RAID_CONVERTS = RAID_CONVERTS + 1; FAKE.raid = true end
 function GetNumGroupMembers() return FAKE.group or 0 end

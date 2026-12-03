@@ -41,6 +41,45 @@ function Comm.On(t, fn)
     table.insert(handlers[t], fn)
 end
 
+-- The game's chat lock during a boss fight (C_ChatInfo.InChatMessagingLockdown): no addon messages,
+-- no chat. Messages sent meanwhile wait in Comm.held (oldest dropped past HOLD_MAX) and go, in
+-- order, once the lock is off; checked every HOLD_CHECK seconds while anything waits.
+Comm.HOLD_MAX, Comm.HOLD_CHECK = 60, 2
+Comm.held = {}
+function Comm.Locked()
+    if Comm.devLock then return true end             -- /ynm dev raidlock on: a pretend boss fight
+    local f = C_ChatInfo and C_ChatInfo.InChatMessagingLockdown
+    if not f then return false end
+    local ok, locked = pcall(f)
+    return ok and ns.Public(locked, "boolean") == true
+end
+
+local holdTimer = false
+local function SendHeld()
+    holdTimer = false
+    if #Comm.held == 0 then return end
+    if Comm.Locked() then
+        holdTimer = true
+        C_Timer.After(Comm.HOLD_CHECK, function() ns.Safe(SendHeld) end)
+        return
+    end
+    local list = Comm.held
+    Comm.held = {}
+    ns.Log("boss fight over: sending " .. #list .. " held message(s)")
+    for _, h in ipairs(list) do Comm.Send(h.msg, h.channel, h.target, h.prio) end
+end
+
+function Comm.Hold(msg, channel, target, prio)
+    local list = Comm.held
+    list[#list + 1] = { msg = msg, channel = channel, target = target, prio = prio }
+    while #list > Comm.HOLD_MAX do table.remove(list, 1) end
+    ns.Log("boss fight: holding my " .. tostring(msg.t) .. " until it's over")
+    if not holdTimer then
+        holdTimer = true
+        C_Timer.After(Comm.HOLD_CHECK, function() ns.Safe(SendHeld) end)
+    end
+end
+
 -- Can we send at all? Trial accounts can't, and GUILD needs a guild.
 local trialTold = false
 function Comm.CanSend(channel)
@@ -63,7 +102,9 @@ local NAMES = { HI = { "hello", "hellos" }, ST = { "status", "statuses" }, POS =
     CRA = { "all-clans roll ask", "all-clans roll asks" }, CRK = { "roll ask answer", "roll ask answers" },
     CRP = { "clan roll started report", "clan roll started reports" }, CRW = { "clan roll winner report", "clan roll winner reports" },
     CRX = { "all-clans roll cancel", "all-clans roll cancels" },
-    TRN = { "trainer levels message", "trainer levels messages" } }
+    TRN = { "trainer levels message", "trainer levels messages" },
+    RLM = { "loot master pick", "loot master picks" }, RLU = { "raid lineup", "raid lineups" },
+    RLH = { "raid loot winner", "raid loot winners" }, RLX = { "raid loot removal", "raid loot removals" } }
 
 -- Trainer levels: the log (it's saved) doesn't say which guildie a message was from or to.
 local function NoName(msg) return msg.t == "TRN" or (msg.t == "REQ" and msg.w == "TRN") end
@@ -353,6 +394,13 @@ function Comm.Send(msg, channel, target, prio, fast)
         end
     end
     if not Comm.CanSend(channel) then return false end
+    -- A boss fight: the game drops every addon message until the boss is down (probe, 3 Dec). Hold it
+    -- and send it once the lock is off (positions are only worth sending now, so they're dropped).
+    if Comm.Locked() then
+        if fast then return false end
+        Comm.Hold(msg, channel, target, prio)
+        return true
+    end
     if channel == "WHISPER" and not Comm.Reachable(target) then
         Comm.quiet.skipped = Comm.quiet.skipped + 1
         local who, now = Fold(target), GetTime()

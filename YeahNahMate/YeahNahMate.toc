@@ -38,6 +38,7 @@ Dungeons.lua
 Data\LevelGuide.lua
 Data\LiveQuests.lua
 Data\DungeonBosses.lua
+Data\Raids.lua
 Data\LevelExtras.lua
 Calendar.lua
 Gather.lua
@@ -46,6 +47,7 @@ Milestones.lua
 Clans.lua
 ClanMeet.lua
 ClanChallenge.lua
+Raids.lua
 ClanRoll.lua
 Recruit.lua
 Breakdown.lua
@@ -85,6 +87,7 @@ UI\GMMilestones.lua
 UI\GM.lua
 UI\Settings.lua
 UI\Leveling.lua
+UI\Raids.lua
 UI\Recruit.lua
 UI\GuildButton.lua
 UI\Minimap.lua

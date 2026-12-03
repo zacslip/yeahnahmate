@@ -14,7 +14,7 @@ local KIND = {
 }
 local function KindOf(e) return KIND[ns.Calendar.ShownKind(e.k)] or KIND.s end
 local KIND_ORDER = { "s", "d", "r" }
-local KIND_READY = { s = true, d = true }           -- raid waits for the raid roster
+local KIND_READY = { s = true, d = true }           -- raid: the Raids tab posts them
 local ROLE_ICON = {
     t = "|TInterface\\Icons\\INV_Shield_06:14|t",
     h = "|TInterface\\Icons\\Spell_Holy_Heal:14|t",
@@ -242,6 +242,8 @@ local function BuildDay(p)
             end
         end)
         b.askInv = Button(b, L.ASK_INVITE, 246, 10, -148, function() ns.Gather.AskInvite(b.key, b.at) end)
+        -- A raid is run on the Raids tab: its card only opens it there.
+        b.openRaid = Button(b, L.RAIDS_OPEN, 246, 10, -148, function() if b.key then UI.OpenRaid(b.key) end end)
         p.details[i] = b
     end
     p.empty = Text(p, L.NOTHING_ON, "GameFontDisableSmall", X, -40, 256)
@@ -283,9 +285,9 @@ local function BuildForm(p)
     end)
     for i, k in ipairs(KIND_ORDER) do
         if not KIND_READY[k] then
+            -- Raid: posted on the Raids tab (Raids.lua), so the button takes you there.
             local b = kindButtons[i]
-            b:Disable()
-            b:SetMotionScriptsWhileDisabled(true)
+            b:SetScript("OnClick", function() p.mode = nil; UI.PostRaid() end)
             b:SetScript("OnEnter", function(self)
                 if not GameTooltip then return end
                 GameTooltip:SetOwner(self, "ANCHOR_TOP")
@@ -600,7 +602,18 @@ local function RefreshDetails(p, evs, past)
                     b.gather:SetText(open and L.GATHER_OPEN or L.GATHER)
                 end
             end
-            b.edit:SetShown(own and not over)
+            -- A raid: In / signed up / bench instead of roles and answers; one button to the Raids tab.
+            local raid = e.k == "r"
+            b.openRaid:SetShown(raid)
+            if raid then
+                for _, btn in ipairs({ b.yes, b.maybe, b.no, b.pickT, b.pickH, b.pickD, b.pickBack, b.gather, b.askInv }) do btn:Hide() end
+                local R = ns.Raids
+                local c = R.Counts(e, at)
+                b.roles:SetText(string.format(L.RAIDS_CARD_COUNTS, c.total, R.Size(e), c.signed, c.bench))
+                local s = R.StatusOf(e, ns.me, at)
+                b.going:SetText(s and (L["RAIDS_ME_" .. string.upper(s)]) or (ns.GREY .. L.RAIDS_ME_NONE .. "|r"))
+            end
+            b.edit:SetShown(own and not over and not raid)
             b.remove:SetShown(own)
             if b.sureOwn ~= b.key then b.sureOwn = nil end
             b.remove:SetText(b.sureOwn and L.MS_SURE or L.REMOVE)
@@ -608,7 +621,7 @@ local function RefreshDetails(p, evs, past)
             if b.sure ~= b.key then b.sure = nil end
             b.modRemove:SetShown(mod)
             b.modRemove:SetText(b.sure and L.MS_SURE or L.CAL_REMOVE)
-            b.modEdit:SetShown(mod and not over)
+            b.modEdit:SetShown(mod and not over and not raid)
             b.title:SetWidth(mod and 130 or 242)
             b.mute:SetShown(own)
             b.mute:SetText(e.mute and L.NOTIFY_ON or L.NOTIFY_OFF)
