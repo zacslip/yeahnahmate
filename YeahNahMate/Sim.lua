@@ -56,6 +56,14 @@ local byName = {}
 local FakeSend                  -- below: a fake message into the real receive path
 local PurgeFakeEvents           -- below
 
+-- What the fakes do, each switched on or off in the dev console ("What fakes do"), kept in
+-- ns.db.dev.simDo[kind] (missing = on). The fakes themselves (roster, hellos, clans) are always there.
+Sim.KINDS = { "events", "board", "groups", "requests", "questions", "profs", "move", "answers" }
+function Sim.Wants(kind)
+    local d = ns.db and ns.db.dev and ns.db.dev.simDo
+    return not (type(d) == "table" and d[kind] == false)
+end
+
 -- Fake professions (from the mock-up): profession skill line -> { { guildie, skill }, ... }, and recipes
 -- with made-up IDs (990001 and up) so they can't clash with real ones: name, skill line, crafters, then a
 -- made-up level (true after it: shown as an estimate; none: not known).
@@ -119,12 +127,14 @@ end
 
 -- Fake guildies' events and answers live in the real calendar store while sim mode is on; they go
 -- whenever sim mode starts or stops (so a /reload during sim mode leaves nothing behind).
-function PurgeFakeEvents()
-    local store = ns.Calendar.Store()
-    if not store then return end
+local function FakeSet()
     local fake = {}
     for _, p in ipairs(PEOPLE) do fake[p[1]] = true end
-    -- The board too: fake guild info, fake streamer cards.
+    return fake
+end
+local Purge = {}
+function Purge.board()
+    local fake = FakeSet()
     local b = ns.Board.Store()
     if b then
         if b.info and fake[b.info.by] then b.info = nil end
@@ -132,6 +142,9 @@ function PurgeFakeEvents()
         for name in pairs(fake) do b.streamers[name] = nil end
         ns.Fire("BOARD")
     end
+end
+function Purge.requests()
+    local fake = FakeSet()
     local rq = ns.Requests.Store()
     if rq then
         for key, r in pairs(rq) do
@@ -146,16 +159,38 @@ function PurgeFakeEvents()
         end
         ns.Fire("REQUESTS")
     end
+end
+function Purge.events()
+    local fake = FakeSet()
+    local store = ns.Calendar.Store()
+    if not store then return end
     for key, e in pairs(store) do
         if fake[e.owner] then store[key] = nil
         elseif e.rs then for name in pairs(fake) do e.rs[name] = nil end end
     end
     ns.Fire("CALENDAR")
 end
+function Purge.groups()
+    local fake, D = FakeSet(), ns.Dungeons
+    for key, g in pairs(D.groups) do if fake[g.owner] then D.groups[key] = nil end end
+    for name in pairs(fake) do D.avail[name] = nil end
+    ns.Fire("DUNGEONS")
+end
+function Purge.questions()
+    if ns.Questions then ns.Questions.PurgeFakes(function(name) return FakeSet()[name] == true end) end
+end
+function Purge.profs()
+    simProfs = nil
+    ns.Prof.MarkDirty()
+end
+-- Everything the fakes made that's kept in the real stores (sim on, sim off, /reload in sim mode).
+function PurgeFakeEvents()
+    Purge.board(); Purge.requests(); Purge.events()
+end
 
 -- Fake craft requests: Davo wants bandages, Gazza wants a vest; when I post one, Shazza says she'll make it.
 local function FakeRequests()
-    if not fakes then return end
+    if not fakes or not Sim.Wants("requests") then return end
     local now = GetServerTime()
     ns.Safe(FakeSend, byName["Davo Thongs"], { t = "RQ", id = now, rid = SIM_ID + 19, it = "Heavy Linen Bandage", n = 10,
         note = "Have the linen, will tip", u = now + 86400, ev = now })
@@ -188,7 +223,7 @@ local function FakeRequests()
 end
 
 ns.Listen("SENT", function(msg, channel)
-    if not fakes or msg.t ~= "RQ" or msg.x or channel ~= "GUILD" then return end
+    if not fakes or not Sim.Wants("requests") or msg.t ~= "RQ" or msg.x or channel ~= "GUILD" then return end
     C_Timer.After(5, function()
         if fakes then ns.Safe(FakeSend, byName["Shazza Kettle"], { t = "CL", o = ns.me, id = msg.id }) end
     end)
@@ -197,7 +232,7 @@ end)
 -- Ask the Guild: two open questions (one answered, one not), one answered last week with Davo's
 -- answer ticked, and one of Kezza's that I can answer.
 local function FakeQuestions()
-    if not fakes then return end
+    if not fakes or not Sim.Wants("questions") then return end
     local now = GetServerTime()
     local function Say(name, msg) if byName[name] then ns.Safe(FakeSend, byName[name], msg) end end
     Say("Bazza Stubbs", { t = "QQ", id = now, tx = "What level should I be for Shadowfang Keep? Going with Shazza tonight.",
@@ -232,7 +267,7 @@ end
 
 -- A minute in, Macca asks something new (for the small alert, if it's ticked on the Ask tab).
 local function FakeNewQuestion()
-    if not fakes or not byName["Macca Ute"] then return end
+    if not fakes or not Sim.Wants("questions") or not byName["Macca Ute"] then return end
     local now = GetServerTime()
     ns.Safe(FakeSend, byName["Macca Ute"], { t = "QQ", id = now + 5, tx = "Anyone know where the Ragefire Chasm entrance is?",
         tp = "dungeons", lk = { { k = "d", id = "rfc" } }, u = now + 48 * 3600, at = now, ev = now })
@@ -253,7 +288,7 @@ end
 -- question, they reply.
 local fakeReplies = {}
 ns.Listen("SENT", function(msg, channel)
-    if not fakes or channel ~= "GUILD" then return end
+    if not fakes or not Sim.Wants("questions") or channel ~= "GUILD" then return end
     if msg.t == "QQ" and not msg.x then
         local id = msg.id
         C_Timer.After(6, function()
@@ -284,7 +319,7 @@ end)
 -- Gathering: when I gather, five fake guildies ask for an invite; /ynm dev gather has Bazza (a fake
 -- officer) gather for a "Guild meeting" a few minutes from now so I can try asking.
 ns.Listen("SENT", function(msg, channel)
-    if not fakes or msg.t ~= "GTH" or not msg.on or channel ~= "GUILD" then return end
+    if not fakes or not Sim.Wants("answers") or msg.t ~= "GTH" or not msg.on or channel ~= "GUILD" then return end
     local who = { "Shazza Kettle", "Davo Thongs", "Kezza Galah", "Macca Ute", "Gazza Billabong" }
     for i, name in ipairs(who) do
         C_Timer.After(1 + i * 1.5, function()
@@ -296,7 +331,7 @@ end)
 -- Clan meetings: when I start one, the clan's online fakes ask (one by whispering "inv"), and a fake
 -- from another clan whispers "inv pls" too. /ynm dev clanmeet has my clan's fake leader start one.
 ns.Listen("SENT", function(msg, channel)
-    if not fakes or msg.t ~= "CMT" or not msg.on or channel ~= "GUILD" then return end
+    if not fakes or not Sim.Wants("answers") or msg.t ~= "CMT" or not msg.on or channel ~= "GUILD" then return end
     local delay, whispered = 1, false
     for _, m in ipairs(fakes) do
         if m.online and m.addon and m.race == msg.r then
@@ -395,7 +430,7 @@ end
 
 -- Fake board: Bazza (an officer) writes the Home message and the guild info; two fake streamers.
 local function FakeBoard()
-    if not fakes then return end
+    if not fakes or not Sim.Wants("board") then return end
     local now = GetServerTime()
     ns.Safe(FakeSend, byName["Bazza Stubbs"], { t = "BRD", k = "info", ev = now,
         motd = "Levelling night is Wednesday 7pm. Grab the addon from Discord and say g'day!", dc = "discord.gg/fakeinvite",
@@ -416,7 +451,7 @@ local function LocalTime(daysAhead, hour, min)
 end
 
 local function FakeEvents()
-    if not fakes then return end
+    if not fakes or not Sim.Wants("events") then return end
     local now = GetServerTime()
     local run = LocalTime(0, 20, 30)
     if run < now + 1800 then run = LocalTime(1, 20, 30) end
@@ -445,7 +480,7 @@ end
 
 -- Fake dungeon activity: two groups near my level and two guildies marked available.
 local function FakeDungeons()
-    if not fakes then return end
+    if not fakes or not Sim.Wants("groups") then return end
     local near = ns.Dungeons.ForLevel(UnitLevel("player") or 1)
     local now = GetServerTime()
     local shazza, macca = byName["Shazza Kettle"], byName["Macca Ute"]
@@ -459,7 +494,7 @@ local function FakeDungeons()
     ns.Safe(FakeSend, gazza, { t = "AVL", r = "td", ds = { near[2].key }, u = now + 2400, note = "" })
 end
 function Sim.Profs()
-    if not fakes then return {} end
+    if not fakes or not Sim.Wants("profs") then return {} end
     if not simProfs then
         simProfs = {}
         for line, people in pairs(SIM_PROFS) do
@@ -542,7 +577,7 @@ end
 -- through the real receive path (so the dots, expiry and tooltips are the real code).
 local walkTicks = 0
 local function Walk()
-    if not fakes then return end
+    if not fakes or not Sim.Wants("move") then return end
     walkTicks = walkTicks + 1
     for i, m in ipairs(fakes) do
         if m.online and m.addon and m.pm and not m.running then
@@ -557,7 +592,7 @@ end
 
 -- Every 30 s one fake guildie moves zone, and now and then one levels up.
 local function Drift()
-    if not fakes then return end
+    if not fakes or not Sim.Wants("move") then return end
     local m = fakes[math.random(#fakes)]
     if m.online and not m.running then
         m.zone = ZONES[math.random(#ZONES)]
@@ -629,10 +664,53 @@ function Sim.Stop()
     ns.Log("(sim) fake guildies removed")
 end
 
+-- Reset: everything the fakes ever did goes (events, answers, board, requests, groups, questions,
+-- alts, recruiter claims, clan challenges, raid fakes), then, if they were on, they start fresh. What
+-- they do (simDo) stays as picked. Real guildies' things are never touched.
+function Sim.Reset()
+    local was = fakes ~= nil
+    local fake = FakeSet()
+    local function IsFake(name) return fake[name] == true end
+    -- Raids tab fakes first (that clear-out needs the fakes still on).
+    if was and ns.devCommands and ns.devCommands.raidclear then ns.Safe(ns.devCommands.raidclear) end
+    if was then Sim.Stop() end
+    PurgeFakeEvents()
+    Purge.groups()
+    if ns.Questions then ns.Questions.PurgeFakes(IsFake) end
+    if ns.Alts then ns.Alts.PurgeFakes(IsFake) end
+    if ns.Recruit then ns.Recruit.PurgeFakes(IsFake) end
+    local chal = ns.ClanChallenge and ns.ClanChallenge.Store()
+    if chal then
+        for key, c in pairs(chal) do if IsFake(c.owner) or IsFake(c.sb) then chal[key] = nil end end
+        ns.Fire("CLANS")
+    end
+    wipe(fakeReplies)
+    if was then Sim.Start(true) end
+    ns.Log("(sim) fakes reset" .. (was and ", started fresh" or ""))
+    return was
+end
+
+-- Switch one thing the fakes do. Off: what they made of it goes (where it's kept); on: they do it now.
+local RUN = { events = function() FakeEvents() end, board = function() FakeBoard() end, groups = function() FakeDungeons() end,
+    requests = function() FakeRequests() end, questions = function() FakeQuestions() end, profs = function() Purge.profs() end }
+function Sim.SetWants(kind, on)
+    local ok = false
+    for _, k in ipairs(Sim.KINDS) do if k == kind then ok = true end end
+    if not ok then return false end
+    ns.db.dev.simDo = type(ns.db.dev.simDo) == "table" and ns.db.dev.simDo or {}
+    if on then ns.db.dev.simDo[kind] = nil else ns.db.dev.simDo[kind] = false end
+    if fakes then
+        if not on and Purge[kind] then ns.Safe(Purge[kind])
+        elseif on and RUN[kind] then ns.Safe(RUN[kind]) end
+    end
+    ns.Log("(sim) fakes " .. (on and "do" or "don't do") .. " " .. kind)
+    return true
+end
+
 -- When we say hi to the guild, the fake guildies with the addon whisper theirs back.
 -- When I make an event, two fake guildies say they're going a few seconds later.
 ns.Listen("SENT", function(msg, channel)
-    if not fakes or msg.t ~= "EVT" or msg.x or channel ~= "GUILD" or not msg.at then return end
+    if not fakes or not Sim.Wants("events") or msg.t ~= "EVT" or msg.x or channel ~= "GUILD" or not msg.at then return end
     local at = ns.Calendar.NextAt({ at = msg.at, w = msg.w }, GetServerTime())
     for i, who in ipairs({ { "Shazza Kettle", "h" }, { "Bazza Stubbs", "t" } }) do
         C_Timer.After(3 + i * 3, function()
@@ -646,7 +724,7 @@ end)
 
 -- When I post a group, two fake guildies sign up a few seconds later (by whisper, the real path).
 ns.Listen("SENT", function(msg, channel)
-    if not fakes or msg.t ~= "GRP" or msg.x or channel ~= "GUILD" then return end
+    if not fakes or not Sim.Wants("groups") or msg.t ~= "GRP" or msg.x or channel ~= "GUILD" then return end
     local g = ns.Dungeons.MyGroup()
     if not g or g.simAsked == g.id then return end
     g.simAsked = g.id
@@ -682,6 +760,22 @@ ns.Listen("LOGIN", function()
         C_Timer.After(3, function() ns.Safe(Sim.Start, true) end)
     end
 end)
+
+-- /ynm dev simdo <kind> on|off   what the fakes do (Sim.KINDS).
+ns.devCommands.simdo = function(arg)
+    local kind, onoff = (arg or ""):match("^(%S+)%s+(%S+)$")
+    if not kind or (onoff ~= "on" and onoff ~= "off") or not Sim.SetWants(kind, onoff == "on") then
+        ns.Print("/ynm dev simdo <" .. table.concat(Sim.KINDS, "|") .. "> on|off")
+        return
+    end
+    ns.Print("(dev) Fakes: " .. kind .. " " .. onoff .. ".")
+end
+
+-- /ynm dev simreset   wipe everything the fakes did; start them fresh if they were on.
+ns.devCommands.simreset = function()
+    local was = Sim.Reset()
+    ns.Print("(dev) Fake guildies reset: everything they did is gone" .. (was and "; they're starting fresh." or "."))
+end
 
 ns.devCommands.sim = function(arg)
     if arg == "on" then Sim.Start()

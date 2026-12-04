@@ -104,7 +104,8 @@ local NAMES = { HI = { "hello", "hellos" }, ST = { "status", "statuses" }, POS =
     CRX = { "all-clans roll cancel", "all-clans roll cancels" },
     TRN = { "trainer levels message", "trainer levels messages" },
     RLM = { "loot master pick", "loot master picks" }, RLU = { "raid lineup", "raid lineups" },
-    RLH = { "raid loot winner", "raid loot winners" }, RLX = { "raid loot removal", "raid loot removals" } }
+    RLH = { "raid loot winner", "raid loot winners" }, RLX = { "raid loot removal", "raid loot removals" },
+    RN = { "raid night", "raid nights" }, RST = { "raid status", "raid statuses" }, RNQ = { "raid night catch-up ask", "raid night catch-up asks" } }
 
 -- Trainer levels: the log (it's saved) doesn't say which guildie a message was from or to.
 local function NoName(msg) return msg.t == "TRN" or (msg.t == "REQ" and msg.w == "TRN") end

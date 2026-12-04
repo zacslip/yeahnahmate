@@ -175,4 +175,53 @@ INJECT("YNM", Msg({ t = "RLX", id = "9-1" }), "GUILD", "Bluey Heeler"); Tick(1)
 check(#Raids.Loot() == 1, "a removal from someone who didn't run it does nothing")
 INJECT("YNM", Msg({ t = "RLX", id = "9-1" }), "GUILD", "Bingo Heeler"); Tick(1)
 check(#Raids.Loot() == 0, "from whoever ran it, it goes")
+-- Attendance: raid nights' credit per guildie, sortable, over 4 / 12 / 26 weeks.
+do
+    local RN = ns.RaidNight
+    local now = GetServerTime()
+    local nights = RN.Nights()
+    nights["a@1"] = { k = "a@1", r = "bd", at = now - 2 * 86400, nv = 1, m = { ns.me, "Bluey Heeler", "Bingo Heeler" },
+        c = { "SHAMAN", "WARRIOR", "PRIEST" }, ro = { "h", "t", "h" }, x = {}, l = {}, g = 0,
+        e = { { i = 1, n = "A", s = now - 2 * 86400, f = now - 2 * 86400 + 60, o = 1 },
+              { i = 2, n = "B", s = now - 2 * 86400 + 600, f = now - 2 * 86400 + 700, o = 1, k = { 1, 2 } },
+              { i = 3, n = "C", s = now - 2 * 86400 + 900, f = now - 2 * 86400 + 950, o = 0 } } }
+    nights["b@1"] = { k = "b@1", r = "on", at = now - 50 * 86400, nv = 1, m = { "Bingo Heeler" }, c = { "PRIEST" }, ro = { "h" },
+        x = {}, l = {}, g = 0, e = { { i = 1084, n = "Onyxia", s = now - 50 * 86400, f = now - 50 * 86400 + 300, o = 1 } } }
+    p.viewBtns[5]:Click(); Tick(1)
+    check(p.att:IsShown() and not p.loot:IsShown(), "Attendance view shows")
+    local b = p.att
+    local function Row(name)
+        for _, r in ipairs(b.rows) do if r:IsShown() and r.key == name then return r end end
+    end
+    check(Row(ns.me) and Row("Bluey Heeler") and Row("Bingo Heeler"), "4 weeks: the three of us")
+    check(Row(ns.me).cells[3]:GetText() == "2" and Row("Bingo Heeler").cells[3]:GetText() == "1", "kills: me 2, Bingo 1 (not there at the 2nd); wipes don't count")
+    check(b.rows[1].key ~= "Bingo Heeler", "sorted by boss kills, most first")
+    check(b.me:GetText():find("1 nights, 2 boss kills, 1 of the last 4 weeks", 1, true), "my own line: " .. tostring(b.me:GetText()))
+    b.weekBtns[2]:Click(); Tick(1)
+    check(Row("Bingo Heeler").cells[2]:GetText() == "2" and Row("Bingo Heeler").cells[4]:GetText() == "2 of 12", "12 weeks: Bingo's Onyxia night counts too")
+    b.heads[1]:Click(); Tick(1)
+    check(b.rows[1].key == "Bingo Heeler", "sort by name (A-Z)")
+    local tip = p.AttTip("Bingo Heeler")
+    check(#tip == 3 and tip[2]:find("Onyxia", 1, true) == nil and tip[3]:find("Onyxia's Lair", 1, true), "the tooltip lists their nights")
+    nights["a@1"], nights["b@1"] = nil, nil
+    p.viewBtns[2]:Click(); Tick(1)
+end
+
+-- All raids / My raids while a raid is open: back to the list (even when that view is already picked).
+do
+    local k = ns.Raids.Post({ rd = "bd", at = GetServerTime() + 9000 })
+    p.viewBtns[2]:Click(); Tick(1)
+    p.sel = k; UI.Dirty(); Tick(1)
+    check(p.detail:IsShown() and not p.list:IsShown(), "a raid is open")
+    p.viewBtns[2]:Click(); Tick(1)
+    check(p.sel == nil and p.list:IsShown() and not p.detail:IsShown(), "All raids again: back to the list")
+    p.sel = k; UI.Dirty(); Tick(1)
+    p.viewBtns[1]:Click(); Tick(1)
+    check(p.sel == nil and p.list:IsShown(), "My raids: back to the list too")
+    p.post:Click(); Tick(1)
+    p.viewBtns[1]:Click(); Tick(1)
+    check(not p.formBox:IsShown() and p.list:IsShown(), "and out of the post form")
+    ns.Raids.Cancel(k)
+end
+
 check(#ERRORS == 0, "no errors (" .. (ERRORS[1] or "none") .. ")")

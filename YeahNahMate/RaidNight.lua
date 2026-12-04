@@ -1,0 +1,936 @@
+-- Raid nights: what one group did in one raid, recorded as it happens and shared with the guild, so
+-- attendance and the raid stats count from the first kill.
+--
+-- A night starts when I'm in a group inside one of our raids (Data/Raids.lua; matched loosely by the
+-- instance's name) and goes on while that raid is the same and it's been less than GAP since its last
+-- news. It holds:
+--   members (guildies, credit) with class and role; classes of raiders not in the guild (no names);
+--   every boss pull: id, name, start, end, kill or wipe, who was there at a kill (indexes into members,
+--   none = everyone), the group's meter totals (dd damage, hd healing, td taken, dn deaths,
+--   md the meter's fight length); loot from the loot lines (item, quality, which boss or trash, the looter's class);
+--   gold (about: my share times the group); the raid post it belongs to (its time, In and sign-up counts).
+-- Nothing comes from the combat log (Blizzard's only on Forever). Fight numbers come from the game's own
+-- damage meter (C_DamageMeter, readable: meter probes 4 Dec), read once the fight is over, and kept as
+-- group totals only: damage, healing, damage taken, deaths. No player's own numbers are kept or sent.
+--
+-- Messages:
+--   RN  { n, r, at, p, pa, pi, ps, m, c, ro, x, e, l, g, nv }   the whole night (newer nv wins). GUILD
+--       after each pull ends, from the night's recorder only: the group leader if they have the addon,
+--       else the loot master, else the first addon user in the group. Everyone else in the group sends
+--       their own copy only if nothing came within FALLBACK seconds. Held during a boss fight (Comm).
+--   RNQ { h }   after log-in, to one guildie whose hello says they hold other nights: h = my nights of
+--       the last SYNC_DAYS (key -> nv). The answer: their nights I lack or hold older, as RN whispers.
+-- A night from GUILD counts only from a guildie in its members; one from a whisper only from a guildie.
+-- Kept KEEP_DAYS; older nights are folded into all-time totals first (raidTotals), never just lost.
+local ADDON, ns = ...
+
+local RN = {}
+ns.RaidNight = RN
+
+RN.KEEP_DAYS, RN.SYNC_DAYS = 182, 28
+RN.GAP = 4 * 3600                -- a night goes on while its last news is this recent
+RN.FALLBACK = 30                 -- seconds to wait for the recorder before sending my own copy
+RN.LOOT_WIN = 600                -- loot this soon after a kill (before the next pull) is that boss's
+RN.MAX_M, RN.MAX_E, RN.MAX_L = 40, 60, 150
+RN.cur = nil                     -- the key of the night I'm in
+RN.pretend = nil                 -- dev: a raid code to pretend I'm inside
+
+local DAY = 86400
+local function Now() return GetServerTime() end
+local function Public(v, kind) return ns.Public(v, kind) end
+
+---------------------------------------------------------------------------------------------------
+-- Storage
+
+function RN.Nights()
+    local g = ns.GuildData()
+    if not g then return {} end
+    if type(g.raidNights) ~= "table" then g.raidNights = {} end
+    return g.raidNights
+end
+
+function RN.Totals()
+    local g = ns.GuildData()
+    if not g then return {} end
+    if type(g.raidTotals) ~= "table" then g.raidTotals = {} end
+    return g.raidTotals
+end
+
+-- Nights, newest first, optionally only since a time and/or one raid: { night, ... }.
+function RN.List(since, code)
+    local out = {}
+    for _, n in pairs(RN.Nights()) do
+        if (not since or (n.at or 0) >= since) and (not code or n.r == code) then out[#out + 1] = n end
+    end
+    table.sort(out, function(a, b) if a.at ~= b.at then return a.at > b.at end return a.k < b.k end)
+    return out
+end
+
+---------------------------------------------------------------------------------------------------
+-- Where am I: one of our raids (its code), or nil.
+
+-- "The Barrow Deeps", "Barrow Deeps!" and "barrow deeps" all match.
+local function Loose(s)
+    s = string.lower(s or ""):gsub("^the%s+", ""):gsub("[^%w]", "")
+    return s
+end
+function RN.CodeFor(name)
+    if type(name) ~= "string" or name == "" then return nil end
+    local want = Loose(name)
+    for _, r in ipairs(ns.RaidData.LIST) do
+        if Loose(r.name) == want then return r.code end
+    end
+    return nil
+end
+
+local missLogged = {}
+function RN.Here()
+    if RN.pretend then return RN.pretend end
+    if not GetInstanceInfo then return nil end
+    local ok, name, kind = pcall(GetInstanceInfo)
+    name, kind = ok and Public(name, "string"), ok and Public(kind, "string")
+    if kind ~= "raid" then return nil end
+    local code = RN.CodeFor(name)
+    if not code and name and not missLogged[name] then
+        missLogged[name] = true
+        ns.Log("raid night: a raid we don't know by this name: " .. name)
+    end
+    return code
+end
+
+---------------------------------------------------------------------------------------------------
+-- The group: who's in it now.
+
+local function Raids() return ns.Raids end
+local function Dev() return RN.pretend ~= nil end
+
+-- Everyone in my group now: { { key, unit, class, guild = bool, on = connected } }. Fake guildies who
+-- "joined" (sim) only count while pretending (dev).
+function RN.Group()
+    local out = {}
+    for key, unit in pairs(Raids().Units()) do
+        if unit == "sim" then
+            if Dev() then
+                local m = ns.Guild.Get(key)
+                out[#out + 1] = { key = key, unit = unit, class = m and m.class or "WARRIOR", guild = true, on = true }
+            end
+        else
+            local _, class = UnitClass(unit)
+            local on = true
+            if UnitIsConnected and unit ~= "player" then on = Public(UnitIsConnected(unit), "boolean") ~= false end
+            out[#out + 1] = { key = key, unit = unit, class = Public(class, "string") or "?",
+                guild = key == ns.me or ns.Guild.IsMember(key), on = on }
+        end
+    end
+    table.sort(out, function(a, b) return a.key < b.key end)
+    return out
+end
+
+-- Who records the night: the leader with the addon, else the loot master with it, else the first
+-- addon user (by name). Me counts as an addon user.
+local function HasAddon(key)
+    if not key then return false end
+    if key == ns.me then return true end
+    local u = ns.Comm.users[key]
+    return u ~= nil and (not u.sim or Dev())
+end
+function RN.Recorder()
+    if not Raids().InGroup() then return ns.me end
+    local lead = Raids().Leader()
+    if HasAddon(lead) then return lead end
+    local lm = Raids().GameLootMaster() or Raids().PickedLootMaster()
+    if HasAddon(lm) then return lm end
+    for _, p in ipairs(RN.Group()) do
+        if HasAddon(p.key) then return p.key end
+    end
+    return ns.me
+end
+
+---------------------------------------------------------------------------------------------------
+-- The night I'm in.
+
+-- The raid post this night belongs to: one for the same raid within 3 hours that I posted, lead,
+-- or signed up for. Returns key, event, its time.
+local function FindPost(code)
+    local best, bestE, bestAt, bestD
+    local now = Now()
+    for _, it in ipairs(Raids().List()) do
+        local e = it.e
+        local d = math.abs(it.at - now)
+        if e.rd == code and d <= 3 * 3600 then
+            local mine = e.owner == ns.me or e.ld == ns.me or Raids().StatusOf(e, ns.me, it.at) ~= nil
+            if mine and (not bestD or d < bestD) then best, bestE, bestAt, bestD = it.key, e, it.at, d end
+        end
+    end
+    return best, bestE, bestAt
+end
+
+local function RoleOf(key, post, at)
+    local a = post and post.rs and post.rs[key]
+    if a and a.at == at and (a.r == "t" or a.r == "h" or a.r == "d") then return a.r end
+    return ""
+end
+
+function RN.Current()
+    local n = RN.cur and RN.Nights()[RN.cur]
+    if n and Now() - (n.lt or n.at) > RN.GAP then RN.cur, n = nil, nil end
+    return n
+end
+
+-- Start or carry on my night, if I'm in a group inside one of our raids.
+function RN.Check()
+    local code = RN.Here()
+    if not code or not (Raids().InGroup() or Dev()) then return nil end
+    local n = RN.Current()
+    if n and n.r == code then return n end
+    -- After a /reload: my latest night in this raid, if it's still going.
+    for _, old in ipairs(RN.List(Now() - RN.GAP, code)) do
+        if Now() - (old.lt or old.at) <= RN.GAP and old.mine then RN.cur = old.k; return old end
+    end
+    local now = Now()
+    n = { k = ns.me .. "@" .. now, r = code, at = now, lt = now, by = ns.me, m = {}, c = {}, ro = {}, x = {},
+        e = {}, l = {}, g = 0, nv = 0, mine = true, dev = Dev() or nil }
+    local pk, pe, pat = FindPost(code)
+    if pk then
+        n.p, n.pa = pk, pat
+        local c = Raids().Counts(pe, pat)
+        n.pi, n.ps = c.total, c.total + c.signed
+    end
+    RN.Nights()[n.k] = n
+    RN.cur = n.k
+    ns.Log("raid night: started in " .. (ns.RaidData.BY_CODE[code].name))
+    ns.Fire("RAID_NIGHT")
+    return n
+end
+
+-- Add everyone in my group now to the night: guildies to members (with class and role), others as
+-- classes only. Returns the present-at-a-kill indexes (connected guildies), and whether that's all.
+local function TakeGroup(n)
+    local idx = {}
+    for i, k in ipairs(n.m) do idx[k] = i end
+    local post, at
+    if n.p then post, at = ns.Calendar.Store() and ns.Calendar.Store()[n.p], n.pa end
+    local present, x = {}, {}
+    for _, p in ipairs(RN.Group()) do
+        if p.guild then
+            if not idx[p.key] and #n.m < RN.MAX_M then
+                n.m[#n.m + 1] = p.key
+                n.c[#n.m] = p.class
+                n.ro[#n.m] = RoleOf(p.key, post, at)
+                idx[p.key] = #n.m
+            end
+            if p.on and idx[p.key] then present[#present + 1] = idx[p.key] end
+        else
+            x[#x + 1] = p.class
+        end
+    end
+    if #x > #n.x then n.x = x end            -- the most raiders from outside the guild seen at once
+    table.sort(present)
+    return present, #present == #n.m
+end
+
+local pull = nil                 -- { id, name, s } the boss fight going on now
+local heard = {}                 -- night key -> pulls in the newest copy heard from someone else
+
+local function Packed(n)
+    return { t = "RN", n = n.k, r = n.r, at = n.at, p = n.p, pa = n.pa, pi = n.pi, ps = n.ps, m = n.m, c = n.c,
+        ro = n.ro, x = n.x, e = n.e, l = n.l, g = n.g, nv = n.nv }
+end
+
+function RN.Send(n, channel, target)
+    if not n or n.dev then
+        if n then ns.Log("(dev) raid night kept on this screen") end
+        return false
+    end
+    return ns.Comm.Send(Packed(n), channel or "GUILD", target, channel == "WHISPER" and "BULK" or nil)
+end
+
+-- A pull ended: send it now if I record the night, else only if the recorder stays quiet.
+local function Share(n)
+    if RN.Recorder() == ns.me then RN.Send(n) return end
+    local want = #n.e
+    -- A random extra wait, so several copies don't all go at the same moment (the first one heard stops the rest).
+    C_Timer.After(RN.FALLBACK + math.random() * 20, function()
+        if (heard[n.k] or 0) >= want or not RN.Nights()[n.k] then return end
+        ns.Log("raid night: nothing from the recorder, sending my copy")
+        RN.Send(n)
+    end)
+end
+
+---------------------------------------------------------------------------------------------------
+-- The game's damage meter: group totals for the fight that just ended.
+
+-- Meter types (Enum.DamageMeterType; the numbers the probe saw, if the game doesn't list them).
+local function MeterType(name, fallback)
+    local e = Enum and Enum.DamageMeterType
+    return (type(e) == "table" and type(e[name]) == "number") and e[name] or fallback
+end
+
+-- The newest fight on the meter: { dd, hd, td, dn, md } (md = its length in seconds), or nil.
+function RN.ReadMeter()
+    local dm = C_DamageMeter
+    if type(dm) ~= "table" or not dm.GetAvailableCombatSessions or not dm.GetCombatSessionFromID then return nil end
+    local ok, list = pcall(dm.GetAvailableCombatSessions)
+    if not ok or type(list) ~= "table" or #list == 0 then return nil end
+    local last = list[#list]
+    local id = type(last) == "table" and Public(last.sessionID, "number")
+    if not id then return nil end
+    local function Read(name, fallback)
+        local ok2, r = pcall(dm.GetCombatSessionFromID, id, MeterType(name, fallback))
+        if not ok2 or type(r) ~= "table" then return nil end
+        return r
+    end
+    local function Total(r)
+        local v = r and Public(r.totalAmount, "number")
+        return v and v >= 0 and math.floor(v) or nil
+    end
+    local out = { md = Public(last.durationSeconds, "number") }
+    out.dd, out.hd, out.td = Total(Read("DamageDone", 0)), Total(Read("HealingDone", 2)), Total(Read("DamageTaken", 7))
+    local d = Read("Deaths", 9)                   -- one row per death (its total stays 0)
+    if d and type(d.combatSources) == "table" then out.dn = #d.combatSources end
+    if out.md then out.md = math.floor(out.md + 0.5) end
+    if not out.dd and not out.hd and not out.dn then return nil end
+    return out
+end
+
+-- Put the meter's numbers on a pull, if the meter's newest fight is that pull (about as long).
+function RN.MeterOnPull(e, m)
+    if not e or not m then return false end
+    local secs = e.f - e.s
+    if m.md and math.abs(m.md - secs) > math.max(30, secs * 0.3) then
+        ns.Log("raid night: the meter's last fight (" .. m.md .. " s) isn't this pull (" .. secs .. " s), left out")
+        return false
+    end
+    e.dd, e.hd, e.td, e.dn, e.md = m.dd, m.hd, m.td, m.dn, m.md
+    return true
+end
+
+-- After a pull: wait till I'm out of combat (at most 60 s), read the meter, then go on.
+local function AfterFight(then_)
+    local waited = 0
+    local function Try()
+        if InCombatLockdown and InCombatLockdown() and waited < 60 then
+            waited = waited + 2
+            C_Timer.After(2, Try)
+            return
+        end
+        ns.Safe(then_)
+    end
+    C_Timer.After(1, Try)
+end
+
+function RN.OnPullStart(id, name)
+    local n = RN.Check()
+    if not n then return end
+    pull = { id = Public(id, "number"), name = Public(name, "string"), s = Now() }
+end
+
+function RN.OnPullEnd(id, name, success)
+    local n = RN.Check()
+    if not n then pull = nil return end
+    id, name = Public(id, "number"), Public(name, "string")
+    if not id then pull = nil return end
+    local now = Now()
+    local s = (pull and pull.id == id) and pull.s or now
+    pull = nil
+    local present, all = TakeGroup(n)
+    local ok = Public(success, "number") == 1 or success == true
+    if #n.e >= RN.MAX_E then return end        -- loot points at pulls by place: never shift them
+    local e = { i = id, n = name and ns.CutLetters(name, 40) or "?", s = s, f = now, o = ok and 1 or 0,
+        k = (ok and not all) and present or nil }
+    n.e[#n.e + 1] = e
+    n.lt, n.nv = now, math.max(now, n.nv + 1)
+    ns.Fire("RAID_NIGHT")
+    AfterFight(function()
+        if RN.MeterOnPull(e, RN.ReadMeter()) then
+            n.nv = math.max(Now(), n.nv + 1)
+            ns.Fire("RAID_NIGHT")
+        end
+        Share(n)
+    end)
+end
+
+---------------------------------------------------------------------------------------------------
+-- Loot and gold, from the game's loot lines.
+
+-- Which boss a drop now belongs to: the last kill, if it was recent and no pull has started since.
+local function Source(n)
+    local last = n.e[#n.e]
+    if last and last.o == 1 and not pull and Now() - last.f <= RN.LOOT_WIN then return #n.e end
+    return 0
+end
+
+local function ClassOfLooter(name)
+    if type(name) ~= "string" or name == "" then return "?" end
+    local key = ns.Key(name)
+    local first = name:match("^([^%s%-]+)")
+    for _, p in ipairs(RN.Group()) do
+        if p.key == key or p.key:match("^([^%s]+)") == first then return p.class end
+    end
+    return "?"
+end
+
+-- Uncommon and better from a boss, rare and better from trash (greys and whites aren't worth keeping).
+function RN.OnLoot(link, looter)
+    local n = RN.Check()
+    if not n or type(link) ~= "string" then return false end
+    local id = tonumber(link:match("item:(%d+)"))
+    local q = ns.ItemQuality(link) or 0
+    if not id then return false end
+    local src = Source(n)
+    if q < (src > 0 and 2 or 3) then return false end
+    if #n.l >= RN.MAX_L then return false end
+    n.l[#n.l + 1] = { i = id, e = src, c = ClassOfLooter(looter), q = q }
+    n.lt, n.nv = Now(), math.max(Now(), n.nv + 1)
+    ns.Fire("RAID_NIGHT")
+    return true
+end
+
+-- "1 Gold, 2 Silver, 3 Copper" in the game's own words -> copper.
+local function MoneyWord(fmt, fallback)
+    return (type(fmt) == "string" and fmt:gsub("%%d", "(%%d+)")) or fallback
+end
+function RN.ParseMoney(text)
+    if type(text) ~= "string" then return 0 end
+    local g = tonumber(text:match(MoneyWord(GOLD_AMOUNT, "(%d+) Gold"))) or 0
+    local s = tonumber(text:match(MoneyWord(SILVER_AMOUNT, "(%d+) Silver"))) or 0
+    local c = tonumber(text:match(MoneyWord(COPPER_AMOUNT, "(%d+) Copper"))) or 0
+    return g * 10000 + s * 100 + c
+end
+
+-- My share of looted coin, times everyone in the group: about what the raid looted.
+function RN.OnMoney(text)
+    local n = RN.Check()
+    if not n then return false end
+    local copper = RN.ParseMoney(text)
+    if copper <= 0 then return false end
+    n.g = (n.g or 0) + copper * math.max(1, #RN.Group())
+    return true
+end
+
+-- The game's loot line ("%s receives loot: %s.") as a pattern: each %s captures, %d is a number.
+function RN.LinePattern(g)
+    local pat = g:gsub("([%(%)%.%[%]%*%+%-%?%^%$])", "%%%1")
+    pat = pat:gsub("%%%%", "%%"):gsub("%%s", "(.+)"):gsub("%%d", "%%d+")
+    return "^" .. pat .. "$"
+end
+local LOOT_PATS
+local function LootPatterns()
+    local out = {}
+    for _, g in ipairs({ LOOT_ITEM, LOOT_ITEM_MULTIPLE }) do
+        if type(g) == "string" then out[#out + 1] = { pat = RN.LinePattern(g), other = true } end
+    end
+    for _, g in ipairs({ LOOT_ITEM_SELF, LOOT_ITEM_SELF_MULTIPLE }) do
+        if type(g) == "string" then out[#out + 1] = { pat = RN.LinePattern(g), other = false } end
+    end
+    return out
+end
+
+-- A CHAT_MSG_LOOT line: who looted which item.
+function RN.OnLootLine(text)
+    if type(text) ~= "string" or not Public(text, "string") then return false end
+    LOOT_PATS = LOOT_PATS or LootPatterns()
+    for _, p in ipairs(LOOT_PATS) do
+        local a, b = text:match(p.pat)
+        if a then
+            local who, rest = ns.me, a
+            if p.other then who, rest = a, b end
+            local link = rest and ns.FindItemLink(rest)
+            if link then return RN.OnLoot(link, who) end
+        end
+    end
+    return false
+end
+
+---------------------------------------------------------------------------------------------------
+-- Receiving a night.
+
+local CLASSES = { WARRIOR = 1, PALADIN = 1, HUNTER = 1, ROGUE = 1, PRIEST = 1, SHAMAN = 1, MAGE = 1, WARLOCK = 1,
+    DRUID = 1, DEATHKNIGHT = 1, MONK = 1, DEMONHUNTER = 1, EVOKER = 1, ["?"] = 1 }
+local function Num(v, lo, hi) v = tonumber(v); if not v or v ~= v or v < lo or v > hi then return nil end return math.floor(v) end
+local function Class(v) return (type(v) == "string" and CLASSES[v]) and v or "?" end
+
+-- A message into a clean night, or nil.
+function RN.Clean(msg)
+    local now = Now()
+    if type(msg.n) ~= "string" or #msg.n > 80 or not ns.RaidData.BY_CODE[msg.r or ""] then return nil end
+    local at, nv = Num(msg.at, 0, now + 600), Num(msg.nv, 0, now + 600)
+    if not at or not nv or at < now - RN.KEEP_DAYS * DAY then return nil end
+    local n = { k = msg.n, r = msg.r, at = at, nv = nv, lt = at, m = {}, c = {}, ro = {}, x = {}, e = {}, l = {},
+        g = Num(msg.g, 0, 2 ^ 40) or 0 }
+    if type(msg.p) == "string" and #msg.p <= 80 then n.p = msg.p; n.pa = Num(msg.pa, 0, now + 30 * DAY) end
+    n.pi, n.ps = Num(msg.pi, 0, 200), Num(msg.ps, 0, 200)
+    local seen = {}
+    if type(msg.m) == "table" then
+        for i = 1, math.min(#msg.m, RN.MAX_M) do
+            local k = type(msg.m[i]) == "string" and ns.Key(msg.m[i]) or nil
+            if not k or seen[k] then return nil end              -- indexes must line up
+            seen[k] = true
+            n.m[i] = k
+            n.c[i] = Class(type(msg.c) == "table" and msg.c[i])
+            local r = type(msg.ro) == "table" and msg.ro[i]
+            n.ro[i] = (r == "t" or r == "h" or r == "d") and r or ""
+        end
+    end
+    if type(msg.x) == "table" then
+        for i = 1, math.min(#msg.x, RN.MAX_M) do n.x[i] = Class(msg.x[i]) end
+    end
+    if type(msg.e) == "table" then
+        for i = 1, math.min(#msg.e, RN.MAX_E) do
+            local e = msg.e[i]
+            if type(e) ~= "table" then return nil end
+            local id, s, f = Num(e.i, 0, 2 ^ 31), Num(e.s, 0, now + 600), Num(e.f, 0, now + 600)
+            if not id or not s or not f or f < s then return nil end
+            local k
+            if type(e.k) == "table" then
+                k = {}
+                for j = 1, math.min(#e.k, RN.MAX_M) do
+                    local x = Num(e.k[j], 1, #n.m)
+                    if x then k[#k + 1] = x end
+                end
+            end
+            n.e[i] = { i = id, n = type(e.n) == "string" and ns.CutLetters(e.n, 40) or "?", s = s, f = f,
+                o = e.o == 1 and 1 or 0, k = k, dd = Num(e.dd, 0, 2 ^ 40), hd = Num(e.hd, 0, 2 ^ 40),
+                td = Num(e.td, 0, 2 ^ 40), dn = Num(e.dn, 0, 200), md = Num(e.md, 0, 86400) }
+            n.lt = math.max(n.lt, f)
+        end
+    end
+    if type(msg.l) == "table" then
+        for i = 1, math.min(#msg.l, RN.MAX_L) do
+            local l = msg.l[i]
+            local id = type(l) == "table" and Num(l.i, 1, 2 ^ 31)
+            if id then
+                n.l[#n.l + 1] = { i = id, e = Num(l.e, 0, #n.e) or 0, c = Class(l.c), q = Num(l.q, 0, 7) or 0 }
+            end
+        end
+    end
+    return n
+end
+
+local function InMembers(n, key)
+    for _, k in ipairs(n.m) do if k == key then return true end end
+    return false
+end
+
+-- Take a night we've heard. A newer version replaces the whole night. A night from my own group with
+-- another key is the same night: I take its key (the recorder's) for mine.
+function RN.Take(n, from)
+    local list = RN.Nights()
+    heard[n.k] = math.max(heard[n.k] or 0, #n.e)
+    local cur = RN.Current()
+    if cur and cur.k ~= n.k and cur.r == n.r and InMembers(n, ns.me) and math.abs(cur.at - n.at) <= RN.GAP then
+        list[cur.k] = nil
+        RN.cur = n.k
+        n.mine = true
+        if not list[n.k] or n.nv > list[n.k].nv then list[n.k] = n end
+        ns.Log("raid night: joined " .. from .. "'s record of our night")
+        ns.Fire("RAID_NIGHT")
+        return true
+    end
+    local old = list[n.k]
+    if old and old.nv >= n.nv then return false end
+    n.mine = old and old.mine or nil
+    list[n.k] = n
+    ns.Fire("RAID_NIGHT")
+    return true
+end
+
+ns.Comm.On("RN", function(msg, from, channel, isSelf)
+    if isSelf or (channel ~= "GUILD" and channel ~= "WHISPER") or not ns.Guild.IsMember(from) then return end
+    local n = RN.Clean(msg)
+    if not n then ns.Log("dropped: a raid night from " .. from .. " that doesn't add up") return end
+    if channel == "GUILD" and not InMembers(n, from) then
+        ns.Log("dropped: a raid night from " .. from .. ", who wasn't in it")
+        return
+    end
+    RN.Take(n, from)
+end)
+
+---------------------------------------------------------------------------------------------------
+-- Catching up after log-in.
+
+local function Have()
+    local h = {}
+    for _, n in ipairs(RN.List(Now() - RN.SYNC_DAYS * DAY)) do
+        if not n.dev then h[n.k] = n.nv end
+    end
+    return h
+end
+local SUM_MOD = 2147483647
+function RN.Hash()
+    local s = 0
+    for k, v in pairs(Have()) do s = (s + v * 7 + #k) % SUM_MOD end
+    return s
+end
+
+ns.Listen("HI_OUT", function(msg) msg.rnh = RN.Hash() end)
+
+local loginAt, asked = nil, 0
+ns.Listen("LOGIN", function() loginAt, asked = GetTime(), 0 end)
+ns.Listen("HI_IN", function(msg, from)
+    if type(msg.rnh) ~= "number" or msg.rnh == 0 or (ns.Sim and ns.Sim.IsFake(from)) then return end
+    if not loginAt or GetTime() - loginAt > 180 or asked >= 2 or msg.rnh == RN.Hash() then return end
+    asked = asked + 1
+    C_Timer.After(asked * 6, function()
+        if msg.rnh ~= RN.Hash() then ns.Comm.Send({ t = "RNQ", h = Have() }, "WHISPER", from) end
+    end)
+end)
+
+local answered = {}
+ns.Comm.On("RNQ", function(msg, from, channel, isSelf)
+    if isSelf or channel ~= "WHISPER" or not ns.Guild.IsMember(from) then return end
+    if answered[from] and GetTime() - answered[from] < 60 then return end
+    answered[from] = GetTime()
+    local h = type(msg.h) == "table" and msg.h or {}
+    for _, n in ipairs(RN.List(Now() - RN.SYNC_DAYS * DAY)) do
+        local theirs = tonumber(h[n.k])
+        if not n.dev and (not theirs or theirs < n.nv) then RN.Send(n, "WHISPER", from) end
+    end
+end)
+
+---------------------------------------------------------------------------------------------------
+-- All-time totals: a night about to be pruned is folded in first.
+
+local function Add(t, k, by) t[k] = (t[k] or 0) + (by or 1) end
+local function Sub(T, name) if type(T[name]) ~= "table" then T[name] = {} end return T[name] end
+
+-- Every number the stats pages need for All time, from one night.
+function RN.Fold(n, T)
+    T = T or RN.Totals()
+    Add(Sub(T, "nights"), n.r)
+    Add(Sub(T, "month"), date("%Y-%m", n.at) .. ":" .. n.r)
+    Add(Sub(T, "weekday"), tonumber(date("%w", n.at)))
+    Add(Sub(T, "raiders"), n.r, #n.m + #n.x)
+    Add(Sub(T, "gold"), n.r, n.g or 0)
+    for i, cls in ipairs(n.c) do
+        Add(Sub(T, "class"), cls)
+        Add(Sub(T, "role"), n.ro[i] ~= "" and n.ro[i] or "?")
+    end
+    for _, cls in ipairs(n.x) do Add(Sub(T, "class"), cls) end
+    local first, last
+    for _, e in ipairs(n.e) do
+        local b = n.r .. ":" .. e.i
+        Sub(T, "boss")[b] = e.n
+        if e.dd or e.hd or e.dn then                 -- the meter's group totals (kills and wipes)
+            Add(Sub(T, "meterN"), b)
+            Add(Sub(T, "damage"), b, e.dd or 0)
+            Add(Sub(T, "healing"), b, e.hd or 0)
+            Add(Sub(T, "taken"), b, e.td or 0)
+            Add(Sub(T, "deaths"), b, e.dn or 0)
+        end
+        if e.o == 1 then
+            Add(Sub(T, "kills"), b)
+            local secs = e.f - e.s
+            Add(Sub(T, "fightSum"), b, secs)
+            local best = Sub(T, "fightBest")
+            if not best[b] or secs < best[b] then best[b] = secs end
+            local fk = Sub(T, "firstKill")
+            if not fk[b] or e.f < fk[b] then fk[b] = e.f end
+            last = e.f
+        else
+            Add(Sub(T, "wipes"), b)
+        end
+        first = first or e.s
+    end
+    if first and last and last > first then
+        Add(Sub(T, "lengthSum"), n.r, last - first)
+        Add(Sub(T, "lengthN"), n.r)
+    end
+    for _, l in ipairs(n.l) do
+        Add(Sub(T, "items"), l.i)
+        Add(Sub(T, "quality"), l.q)
+        Add(Sub(T, "lootClass"), l.c)
+    end
+    T.since = math.min(T.since or n.at, n.at)
+end
+
+function RN.Prune()
+    local list, cut, n = RN.Nights(), Now() - RN.KEEP_DAYS * DAY, 0
+    for k, night in pairs(list) do
+        if (night.at or 0) < cut then
+            if not night.dev then RN.Fold(night) end
+            list[k] = nil
+            n = n + 1
+        end
+    end
+    if n > 0 then ns.Log("raid night: " .. n .. " old night(s) folded into the all-time totals") end
+    return n
+end
+
+---------------------------------------------------------------------------------------------------
+-- Attendance: credit = in the group and online at a boss kill (no bench credit).
+
+-- { [key] = { nights, kills, weeks, last } } since a time. weeks = how many different weeks.
+function RN.Attendance(since)
+    local out = {}
+    for _, n in ipairs(RN.List(since)) do
+        local got = {}
+        for _, e in ipairs(n.e) do
+            if e.o == 1 then
+                if e.k then
+                    for _, i in ipairs(e.k) do got[i] = (got[i] or 0) + 1 end
+                else
+                    for i = 1, #n.m do got[i] = (got[i] or 0) + 1 end
+                end
+            end
+        end
+        local week = math.floor((n.at - 4 * DAY) / (7 * DAY))     -- weeks start on Monday (5 Jan 1970 was one)
+        for i, kills in pairs(got) do
+            local key = n.m[i]
+            local a = out[key]
+            if not a then a = { nights = 0, kills = 0, wk = {}, weeks = 0, last = 0 }; out[key] = a end
+            a.nights, a.kills = a.nights + 1, a.kills + kills
+            if not a.wk[week] then a.wk[week] = true; a.weeks = a.weeks + 1 end
+            if n.at > a.last then a.last = n.at end
+        end
+    end
+    return out
+end
+
+---------------------------------------------------------------------------------------------------
+-- Events
+
+ns.OnEvent("ENCOUNTER_START", function(id, name) RN.OnPullStart(id, name) end)
+ns.OnEvent("ENCOUNTER_END", function(id, name, _, _, success) RN.OnPullEnd(id, name, success) end)
+ns.OnEvent("CHAT_MSG_LOOT", function(text) RN.OnLootLine(text) end)
+ns.OnEvent("CHAT_MSG_MONEY", function(text)
+    if type(text) ~= "string" or not Public(text, "string") then return end
+    local split = type(LOOT_MONEY_SPLIT) == "string" and LOOT_MONEY_SPLIT:match("^(.-)%%s")
+    local mine = type(YOU_LOOT_MONEY) == "string" and YOU_LOOT_MONEY:match("^(.-)%%s")
+    if (split and text:find(split, 1, true)) or (mine and text:find(mine, 1, true)) then RN.OnMoney(text) end
+end)
+for _, ev in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "GROUP_ROSTER_UPDATE" }) do
+    ns.OnEvent(ev, function() RN.Check() end)
+end
+ns.Listen("LOGIN", function() C_Timer.After(20, function() ns.Safe(RN.Prune) end) end)
+
+-- Dev only: the CurseForge build leaves this out (BigWigs packager's do-not-package markers).
+--@do-not-package@
+-- Everything made here is a dev night (n.dev): shown on this screen, never sent.
+local function Fakes(n)
+    local out = {}
+    for _, m in ipairs(ns.Guild.list or {}) do
+        if m.sim and #out < n then out[#out + 1] = m end
+    end
+    return out
+end
+
+-- /ynm dev raidpretend bd|hy|on|off   pretend I'm inside that raid (a night starts; fakes in my group count).
+ns.devCommands.raidpretend = function(arg)
+    local code = ns.RaidData.BY_CODE[arg or ""] and arg or nil
+    RN.pretend = code
+    if not code then RN.cur = nil; pull = nil end
+    local n = code and RN.Check()
+    ns.Fire("RAID_NIGHT")
+    ns.Print("(dev) " .. (code and ("Pretending you're inside " .. ns.RaidData.BY_CODE[code].name .. (n and ": the night started." or ".")) or "Pretend raid off."))
+end
+
+-- /ynm dev raidpull [wipe]   a fake boss pull ends in my pretend night: a kill (or a wipe), 1-4 minutes long.
+local fakeBoss = 0
+ns.devCommands.raidpull = function(arg)
+    local n = RN.pretend and RN.Check()
+    if not n then ns.Print("(dev) Pretend you're in a raid first (Pretend raid).") return end
+    local kills = 0
+    for _, e in ipairs(n.e) do if e.o == 1 then kills = kills + 1 end end
+    if arg ~= "wipe" then fakeBoss = kills end
+    -- The meter's newest real fight (kill a mob first) gives the length and the numbers.
+    local m = RN.ReadMeter()
+    local secs = (m and m.md and m.md > 0) and m.md or math.random(60, 240)
+    local now = Now()
+    local present, all = TakeGroup(n)
+    local ok = arg ~= "wipe"
+    local e = { i = 90001 + fakeBoss, n = "Fake boss " .. (fakeBoss + 1), s = now - secs, f = now, o = ok and 1 or 0,
+        k = (ok and not all) and present or nil }
+    n.e[#n.e + 1] = e
+    RN.MeterOnPull(e, m)
+    n.lt, n.nv = now, math.max(now, n.nv + 1)
+    ns.Fire("RAID_NIGHT")
+    ns.Print(string.format("(dev) Fake boss %d %s after %d:%02d. %d in the night. %s Nothing was sent.", fakeBoss + 1,
+        ok and "killed" or "wiped", math.floor(secs / 60), secs % 60, #n.m,
+        e.dd and string.format("Meter (your last real fight): damage %d, healing %d, taken %d, deaths %d.",
+            e.dd or 0, e.hd or 0, e.td or 0, e.dn or 0) or "No meter fight to read (kill a mob first)."))
+end
+
+-- /ynm dev raidlootfake   three fake drops in my pretend night (looters' classes from the group).
+ns.devCommands.raidlootfake = function()
+    local n = RN.pretend and RN.Check()
+    if not n then ns.Print("(dev) Pretend you're in a raid first (Pretend raid).") return end
+    local g = RN.Group()
+    for i, id in ipairs({ 17078, 18205, 17068 }) do
+        local p = g[(i - 1) % math.max(1, #g) + 1]
+        n.l[#n.l + 1] = { i = id, e = (#n.e > 0 and i < 3) and #n.e or 0, c = p and p.class or "?", q = 4 }
+    end
+    n.nv = math.max(Now(), n.nv + 1)
+    ns.Fire("RAID_NIGHT")
+    ns.Print("(dev) Three fake drops added to your pretend night.")
+end
+
+-- /ynm dev raidhistory   8 weeks of fake nights (fakes and me), for Attendance and the stats.
+ns.devCommands.raidhistory = function()
+    local fakes = Fakes(30)
+    if #fakes < 5 then ns.Print("(dev) This needs fake guildies: /ynm dev sim on") return end
+    local now, made = Now(), 0
+    local list = RN.Nights()
+    for w = 0, 7 do
+        for _, code in ipairs({ "bd", "hy", "on" }) do
+            local r = ns.RaidData.BY_CODE[code]
+            local at = now - w * 7 * DAY - ({ bd = 1, hy = 3, on = 5 })[code] * DAY
+            local n = { k = "dev:" .. code .. ":" .. w, r = code, at = at, lt = at, by = ns.me, m = { ns.me }, c = { "SHAMAN" },
+                ro = { "h" }, x = {}, e = {}, l = {}, g = math.random(50, 400) * 10000, nv = at, dev = true }
+            for i = 1, math.min(r.size, #fakes) - 1 do
+                local f = fakes[(i + w * 3) % #fakes + 1]
+                local dupe = false
+                for _, k in ipairs(n.m) do if k == f.name then dupe = true end end
+                if not dupe and math.random() < 0.85 then
+                    n.m[#n.m + 1] = f.name; n.c[#n.m] = f.class or "WARRIOR"; n.ro[#n.m] = ({ "t", "h", "d", "d" })[math.random(4)]
+                end
+            end
+            local t = at
+            local bosses = ({ bd = 8, hy = 13, on = 1 })[code]
+            local reached = math.min(bosses, math.random(math.max(1, bosses - 3), bosses))
+            for b = 1, reached do
+                t = t + math.random(300, 900)
+                for _ = 1, (math.random() < 0.3) and 1 or 0 do
+                    n.e[#n.e + 1] = { i = 90000 + b, n = "Fake boss " .. b, s = t, f = t + math.random(40, 150), o = 0 }
+                    t = t + 400
+                end
+                local secs = math.random(70, 300)
+                local k
+                if math.random() < 0.3 then k = {}; for i = 1, #n.m - 1 do k[i] = i end end
+                n.e[#n.e + 1] = { i = 90000 + b, n = "Fake boss " .. b, s = t, f = t + secs, o = 1, k = k, md = secs,
+                    dd = secs * #n.m * math.random(250, 450), hd = secs * #n.m * math.random(60, 120),
+                    td = secs * #n.m * math.random(80, 160), dn = math.random(0, 3) }
+                t = t + secs
+                for _ = 1, math.random(1, 3) do
+                    n.l[#n.l + 1] = { i = 17000 + math.random(1, 200), e = #n.e, c = n.c[math.random(#n.c)], q = math.random(3, 4) }
+                end
+            end
+            n.lt = t
+            list[n.k] = n
+            made = made + 1
+        end
+    end
+    ns.Fire("RAID_NIGHT")
+    ns.Print("(dev) " .. made .. " fake raid nights over 8 weeks (this screen only).")
+end
+
+-- Clear fakes (Raids.lua's raidclear calls this): every dev night goes, pretend off.
+function RN.ClearDev()
+    local n = 0
+    for k, night in pairs(RN.Nights()) do
+        if night.dev then RN.Nights()[k] = nil; n = n + 1 end
+    end
+    RN.pretend, pull = nil, nil
+    if RN.cur and not RN.Nights()[RN.cur] then RN.cur = nil end
+    ns.Fire("RAID_NIGHT")
+    return n
+end
+
+-- /ynm dev meterprobe   can an addon read Blizzard's damage meter (C_DamageMeter), and who's dead?
+-- Reads only: Get/Is/Has/Can functions, never Reset/Set. Samples now, then 5 and 10 s later (click,
+-- then hit a target dummy or a mob: the later samples are in combat). Saved in ideaprobe.meter.
+local function Shape(v, depth, max)
+    if v == nil then return "nil" end
+    if issecretvalue and issecretvalue(v) then return "SECRET" end
+    if type(v) ~= "table" then return type(v) .. ":" .. tostring(v):sub(1, 40) end
+    if (depth or 0) >= (max or 2) then return "table" end
+    local parts, n = {}, 0
+    for k, x in pairs(v) do
+        n = n + 1
+        if n <= 12 then parts[#parts + 1] = tostring(k) .. "=" .. Shape(x, (depth or 0) + 1, max) end
+    end
+    return "{" .. table.concat(parts, ", ") .. (n > 6 and (", ... " .. n .. " keys") or "") .. "}"
+end
+-- Round 2 (4 Dec: the plain calls need arguments): every meter type and session type the game lists,
+-- and the real reads with them, for the newest fight. Shapes show whether the numbers are secret.
+local function Enums(name)
+    local out = {}
+    local e = Enum and Enum[name]
+    if type(e) == "table" then for k, v in pairs(e) do out[#out + 1] = { k, v } end end
+    table.sort(out, function(a, b) return tostring(a[2]) < tostring(b[2]) end)
+    return out
+end
+local function MeterReads(s, dm)
+    s.types, s.sessionTypes, s.reads = {}, {}, {}
+    local types, stypes = Enums("DamageMeterType"), Enums("DamageMeterSessionType")
+    for _, t in ipairs(types) do s.types[#s.types + 1] = t[1] .. "=" .. tostring(t[2]) end
+    for _, t in ipairs(stypes) do s.sessionTypes[#s.sessionTypes + 1] = t[1] .. "=" .. tostring(t[2]) end
+    local okL, list = pcall(dm.GetAvailableCombatSessions)
+    local last = okL and type(list) == "table" and list[#list]
+    local id = last and last.sessionID
+    s.newest = last and (tostring(last.name) .. ", " .. tostring(last.durationSeconds) .. " s, id " .. tostring(id)) or "none"
+    for _, t in ipairs(types) do
+        if id and dm.GetCombatSessionFromID then
+            local ok, r = pcall(dm.GetCombatSessionFromID, id, t[2])
+            s.reads["ID " .. t[1]] = ok and Shape(r, 0, 4) or ("error: " .. tostring(r):sub(1, 100))
+        end
+        for _, st in ipairs(stypes) do
+            if dm.GetCombatSessionFromType then
+                local ok, r = pcall(dm.GetCombatSessionFromType, st[2], t[2])
+                s.reads[st[1] .. " " .. t[1]] = ok and Shape(r, 0, 4) or ("error: " .. tostring(r):sub(1, 100))
+            end
+        end
+    end
+    for _, st in ipairs(stypes) do
+        if dm.GetSessionDurationSeconds then
+            local ok, r = pcall(dm.GetSessionDurationSeconds, st[2])
+            s.reads["duration " .. st[1]] = ok and Shape(r) or ("error: " .. tostring(r):sub(1, 100))
+        end
+    end
+end
+local function MeterSample(tag)
+    local s = { tag = tag, combat = InCombatLockdown and InCombatLockdown() or false, calls = {} }
+    local dm = C_DamageMeter
+    s.has = type(dm) == "table"
+    if s.has then ns.Safe(MeterReads, s, dm) end
+    if s.has then
+        local names = {}
+        for name, fn in pairs(dm) do if type(fn) == "function" then names[#names + 1] = name end end
+        table.sort(names)
+        s.fns = table.concat(names, ", ")
+        for _, name in ipairs(names) do
+            if name:match("^Get") or name:match("^Is") or name:match("^Has") or name:match("^Can") then
+                local ok, a, b = pcall(dm[name])
+                s.calls[name] = ok and (Shape(a) .. (b ~= nil and (" / " .. Shape(b)) or "")) or ("error: " .. tostring(a):sub(1, 80))
+            end
+        end
+    end
+    local ok, dead = pcall(UnitIsDeadOrGhost, "player")
+    s.dead = ok and Shape(dead) or "error"
+    local ok2, hp = pcall(UnitHealth, "player")
+    s.health = ok2 and Shape(hp) or "error"
+    return s
+end
+ns.devCommands.meterprobe = function()
+    local db = YeahNahMateDB
+    db.ideaprobe = db.ideaprobe or {}
+    local out = { at = Now(), samples = { MeterSample("now") } }
+    db.ideaprobe.meter = out
+    local first = out.samples[1]
+    ns.Print("(dev) Meter probe: C_DamageMeter " .. (first.has and "IS there" or "is NOT there") .. "; dead check " .. first.dead
+        .. ". Hit a target now (kill it): samples at 5, 10 and 25 s. /reload after 25 s saves.")
+    -- 4 Dec: also a sample each time a fight ends (out of combat again), up to 4 in the next 10 minutes,
+    -- so a group test can fight, wait, and /reload any time after the "saved" line.
+    local ends, f = 0, CreateFrame("Frame")
+    f:RegisterEvent("PLAYER_REGEN_ENABLED")
+    f:SetScript("OnEvent", function(self)
+        if Now() - out.at > 600 or ends >= 4 then self:UnregisterAllEvents() return end
+        ends = ends + 1
+        C_Timer.After(1, function()
+            local s = MeterSample("fight end " .. ends)
+            out.samples[#out.samples + 1] = s
+            local n = 0
+            for k, v in pairs(s.reads or {}) do if k:match("^Current ") then n = n + select(2, v:gsub("name=", "")) end end
+            ns.Print("(dev) Meter probe: fight " .. ends .. " ended, saved (" .. n .. " meter rows). You can /reload now.")
+        end)
+    end)
+    for _, t in ipairs({ 5, 10, 25 }) do
+        C_Timer.After(t, function()
+            local s = MeterSample(t .. " s")
+            out.samples[#out.samples + 1] = s
+            ns.Print("(dev) Meter probe " .. t .. " s" .. (s.combat and " (in combat)" or " (not in combat)") .. ": dead check " .. s.dead
+                .. (s.has and (", " .. (function() local n = 0 for _ in pairs(s.calls) do n = n + 1 end return n end)() .. " meter reads saved") or ""))
+        end)
+    end
+end
+--@end-do-not-package@

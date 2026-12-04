@@ -48,6 +48,7 @@ Clans.lua
 ClanMeet.lua
 ClanChallenge.lua
 Raids.lua
+RaidNight.lua
 ClanRoll.lua
 Recruit.lua
 Breakdown.lua

@@ -1,0 +1,226 @@
+-- Raid nights (RaidNight.lua): a night starts inside one of our raids in a group, every pull is kept
+-- (kill or wipe, fight times, who was there at a kill), loot lines and coin are kept, only the recorder
+-- sends (others after a wait), nothing goes during a boss fight, nights from others are checked and the
+-- newer one wins, my night takes the recorder's key, log-in catch-up, attendance, and old nights fold
+-- into all-time totals.
+math.randomseed(21)
+YeahNahMateDB = nil
+FAKE.myRank = 4
+local ns = LoadAddon("YeahNahMate", "YeahNahMate")
+LOGGED_IN = true
+FireEvent("PLAYER_LOGIN")
+local Ser = LibStub("AceSerializer-3.0")
+local function Msg(t) t.v = 1; return Ser:Serialize(t) end
+-- Every message we sent (a raid night is long: AceComm splits it, so SENT's pieces don't parse alone).
+local OUT = {}
+local function Sent(t, from)
+    local list = {}
+    for i = (from or 1), #OUT do
+        if OUT[i].t == t then list[#list + 1] = OUT[i] end
+    end
+    return list
+end
+local RN = ns.RaidNight
+ns.Listen("SENT", function(m) OUT[#OUT + 1] = m end)
+ns.settings.sharePosition, ns.settings.shareProfessions = false, false
+INJECT("YNM", Msg({ t = "HI", ver = ns.VERSION }), "GUILD", "Bluey Heeler")
+INJECT("YNM", Msg({ t = "HI", ver = ns.VERSION }), "GUILD", "Chilli Heeler")
+Tick(15)
+
+-- The game: where I am, classes, who's online.
+local INST = { "Kalimdor", "none" }
+function GetInstanceInfo() return INST[1], INST[2], 0, "", 10, 0, false, 1 end
+local CLASS = { player = "SHAMAN" }
+function UnitClass(u)
+    local name = u == "player" and ns.me or (FAKE.party and FAKE.party[tonumber(u:match("(%d+)$") or 0)])
+    local c = CLASS[u] or (name == "Bluey Heeler" and "WARRIOR") or (name == "Chilli Heeler" and "PRIEST") or "MAGE"
+    return c, c, 1
+end
+local OFFLINE = {}
+function UnitIsConnected(u) return not OFFLINE[u] end
+LOOT_ITEM, LOOT_ITEM_SELF = "%s receives loot: %s.", "You receive loot: %s."
+LOOT_ITEM_MULTIPLE, LOOT_ITEM_SELF_MULTIPLE = "%s receives loot: %sx%d.", "You receive loot: %sx%d."
+LOOT_MONEY_SPLIT, YOU_LOOT_MONEY = "Your share of the loot is %s.", "You loot %s"
+GOLD_AMOUNT, SILVER_AMOUNT, COPPER_AMOUNT = "%d Gold", "%d Silver", "%d Copper"
+local function Link(id, q)
+    local hex = ({ [2] = "1eff00", [3] = "0070dd", [4] = "a335ee" })[q] or "ffffff"
+    return "|cff" .. hex .. "|Hitem:" .. id .. "::::::::60:::::|h[Item " .. id .. "]|h|r"
+end
+
+-- Not in a raid: no night.
+check(RN.Check() == nil, "outside a raid: no night")
+INST = { "Barrow Deeps", "raid" }
+check(RN.Check() == nil, "inside a raid but alone: no night")
+check(RN.CodeFor("The Barrow Deeps") == "bd" and RN.CodeFor("onyxia's lair") == "on" and RN.CodeFor("Hyjal") == nil,
+    "raid names match loosely (case, 'The', punctuation)")
+
+-- A party inside Barrow Deeps, Bluey leads (has the addon): Bluey records, not me.
+FAKE.group, FAKE.party = 3, { "Bluey Heeler", "Chilli Heeler" }
+FAKE.groupLeader, FAKE.leader = "Bluey Heeler", false
+FireEvent("GROUP_ROSTER_UPDATE")
+local n = RN.Current()
+check(n and n.r == "bd" and n.mine, "in a group inside Barrow Deeps: my night starts")
+check(RN.Recorder() == "Bluey Heeler", "the leader with the addon records")
+
+-- A wipe, then a kill. Fight times kept; nothing sent by me during or right after (not the recorder).
+local before = #OUT
+FireEvent("ENCOUNTER_START", 3001, "Gravelord", 1, 10)
+FAKE.chatLocked = true
+Tick(40)
+FireEvent("ENCOUNTER_END", 3001, "Gravelord", 1, 10, 0)
+FAKE.chatLocked = false
+check(#n.e == 1 and n.e[1].o == 0 and n.e[1].f - n.e[1].s == 40, "a wipe is kept with its fight time (40 s)")
+check(#Sent("RN", before + 1) == 0, "not the recorder: nothing sent straight away")
+Tick(RN.FALLBACK + 25)
+local fb = Sent("RN", before + 1)
+check(#fb == 1 and #fb[1].e == 1, "the recorder stayed quiet: my copy goes after the wait")
+before = #OUT
+FireEvent("ENCOUNTER_START", 3001, "Gravelord", 1, 10)
+Tick(90)
+OFFLINE.party2 = true
+FireEvent("ENCOUNTER_END", 3001, "Gravelord", 1, 10, 1)
+check(#n.e == 2 and n.e[2].o == 1 and n.e[2].f - n.e[2].s == 90, "the kill is kept (90 s)")
+check(#n.m == 3 and n.c[1] ~= nil, "members kept with their classes (" .. #n.m .. ")")
+local chilli
+for i, k in ipairs(n.m) do if k == "Chilli Heeler" then chilli = i end end
+local k = n.e[2].k
+local present = {}
+for _, i in ipairs(k or {}) do present[i] = true end
+check(k and #k == 2 and not present[chilli], "offline Chilli wasn't there at the kill")
+
+-- The recorder's copy arrives: no copy of mine; my night takes Bluey's key.
+local theirs = { t = "RN", n = "Bluey Heeler@" .. n.at, r = "bd", at = n.at, m = n.m, c = n.c, ro = n.ro, x = {},
+    e = n.e, l = {}, g = 0, nv = GetServerTime() }
+Tick(5)
+INJECT("YNM", Msg(theirs), "GUILD", "Bluey Heeler")
+Tick(RN.FALLBACK + 25)
+check(#Sent("RN", before + 1) == 0, "the recorder's copy came: I send nothing")
+check(RN.cur == theirs.n and RN.Current().mine, "my night now has the recorder's key")
+n = RN.Current()
+
+-- Loot: a boss drop (just after the kill), a trash rare, a trash uncommon (not kept), coin.
+FireEvent("CHAT_MSG_LOOT", "Bluey Heeler receives loot: " .. Link(5001, 4) .. ".")
+FireEvent("CHAT_MSG_LOOT", "You receive loot: " .. Link(5002, 2) .. "x2.")
+check(#n.l == 2 and n.l[1].e == 2 and n.l[1].c == "WARRIOR" and n.l[1].q == 4, "a boss epic: from the kill, Bluey's class")
+check(n.l[2].c == "SHAMAN" and n.l[2].e == 2, "my own uncommon right after the kill counts (boss)")
+Tick(RN.LOOT_WIN + 10)
+FireEvent("CHAT_MSG_LOOT", "Chilli Heeler receives loot: " .. Link(5003, 2) .. ".")
+FireEvent("CHAT_MSG_LOOT", "Chilli Heeler receives loot: " .. Link(5004, 3) .. ".")
+check(#n.l == 3 and n.l[3].e == 0 and n.l[3].c == "PRIEST", "later: trash rare kept, trash uncommon not")
+FireEvent("CHAT_MSG_MONEY", "Your share of the loot is 1 Gold, 20 Silver.")
+check(n.g == 12000 * 3, "coin: my share times the group (" .. tostring(n.g) .. ")")
+
+-- Now I lead: I record and send at once; held during a boss fight, sent after.
+FAKE.groupLeader, FAKE.leader = nil, true
+OFFLINE.party2 = nil                -- Chilli is back
+check(RN.Recorder() == ns.me, "leading: I record")
+before = #OUT
+FireEvent("ENCOUNTER_START", 3002, "Lady Vesh", 1, 10)
+FAKE.chatLocked = true
+Tick(60)
+FireEvent("ENCOUNTER_END", 3002, "Lady Vesh", 1, 10, 1)
+Tick(1)
+check(#Sent("RN", before + 1) == 0, "the boss lock is on: held")
+FAKE.chatLocked = false
+Tick(5)
+local out = Sent("RN", before + 1)
+check(#out == 1 and #out[1].e == 3 and #out[1].l == 3 and out[1].n == theirs.n, "sent once the lock lifts: the whole night")
+check(out[1].nv > theirs.nv, "with a newer version")
+
+-- Someone else's night: must be in it; newer wins; junk dropped.
+local other = { t = "RN", n = "Bingo Heeler@100", r = "on", at = GetServerTime() - 86400, m = { "Bingo Heeler" },
+    c = { "DRUID" }, ro = { "h" }, x = { "MAGE" }, e = { { i = 1084, n = "Onyxia", s = GetServerTime() - 86000, f = GetServerTime() - 85700, o = 1 } },
+    l = { { i = 17078, e = 1, c = "DRUID", q = 4 } }, g = 500, nv = GetServerTime() - 85000 }
+INJECT("YNM", Msg(other), "GUILD", "Chilli Heeler"); Tick(1)
+check(RN.Nights()[other.n] == nil, "a night from someone who wasn't in it is dropped")
+INJECT("YNM", Msg(other), "GUILD", "Bingo Heeler"); Tick(1)
+local got = RN.Nights()[other.n]
+check(got and got.e[1].n == "Onyxia" and got.l[1].i == 17078 and not got.mine, "Bingo's Onyxia night is kept")
+local older = {}
+for kk, v in pairs(other) do older[kk] = v end
+older.nv, older.g = other.nv - 10, 1
+INJECT("YNM", Msg(older), "GUILD", "Bingo Heeler"); Tick(1)
+check(RN.Nights()[other.n].g == 500, "an older copy doesn't replace it")
+local bad = { t = "RN", n = "x@1", r = "zz", at = GetServerTime(), nv = GetServerTime() }
+INJECT("YNM", Msg(bad), "GUILD", "Bingo Heeler"); Tick(1)
+check(RN.Nights()["x@1"] == nil, "an unknown raid is dropped")
+local dup = { t = "RN", n = "y@1", r = "bd", at = GetServerTime(), nv = GetServerTime(), m = { "Bingo Heeler", "Bingo Heeler" } }
+INJECT("YNM", Msg(dup), "GUILD", "Bingo Heeler"); Tick(1)
+check(RN.Nights()["y@1"] == nil, "a night with a name twice is dropped (indexes wouldn't line up)")
+
+-- Attendance: credit only at kills, offline not counted, no bench credit.
+local att = RN.Attendance(GetServerTime() - 28 * 86400)
+check(att[ns.me] and att[ns.me].nights == 1 and att[ns.me].kills == 2, "me: 1 night, 2 kills")
+check(att["Chilli Heeler"] and att["Chilli Heeler"].kills == 1, "Chilli: offline at the first kill, 1 kill")
+check(att["Bingo Heeler"] and att["Bingo Heeler"].kills == 1 and att["Bingo Heeler"].weeks == 1, "Bingo: Onyxia, 1 week")
+
+-- Log-in catch-up: Bluey holds other nights and gets asked; answers carry only what I lack.
+before = #OUT
+ns.Fire("LOGIN")
+INJECT("YNM", Msg({ t = "HI", ver = ns.VERSION, ask = true, rnh = 12345 }), "GUILD", "Bluey Heeler")
+Tick(10)
+local ask = Sent("RNQ", before + 1)
+check(#ask == 1 and ask[1].h[theirs.n] ~= nil, "after log-in I ask Bluey, saying what I hold")
+before = #OUT
+INJECT("YNM", Msg({ t = "RNQ", h = { [theirs.n] = RN.Nights()[theirs.n].nv } }), "WHISPER", "Chilli Heeler"); Tick(30)
+local ans = Sent("RN", before + 1)
+check(#ans == 1 and ans[1].n == other.n, "Chilli asks: only the night they lack goes (" .. #ans .. ")")
+
+-- Fold: a night older than the keep time is folded into all-time totals, then gone.
+local old = RN.Nights()[other.n]
+old.at = GetServerTime() - (RN.KEEP_DAYS + 1) * 86400
+check(RN.Prune() == 1 and RN.Nights()[other.n] == nil, "an old night is pruned")
+local T = RN.Totals()
+check(T.nights.on == 1 and T.kills["on:1084"] == 1 and T.items[17078] == 1 and T.fightBest["on:1084"] == 300,
+    "and folded into all-time: night, kill, item, best fight")
+check(T.class.DRUID == 1 and T.class.MAGE == 1 and T.gold.on == 500, "classes (guild and not) and coin too")
+
+-- Dev nights never leave this screen.
+local devN = { k = "dev@1", r = "hy", at = GetServerTime(), dev = true, m = {}, c = {}, ro = {}, x = {}, e = {}, l = {}, nv = 1 }
+before = #OUT
+check(RN.Send(devN) == false and #Sent("RN", before + 1) == 0, "a dev night is never sent")
+-- The game's damage meter (C_DamageMeter): group totals go on a pull once the fight is over.
+local SESS = { { sessionID = 7, name = "Gravelord", durationSeconds = 88 } }
+local function Src(t) local out = {} for i, v in ipairs(t) do out[i] = { name = "x" .. i, totalAmount = v } end return out end
+local READ = { [0] = { totalAmount = 50000, combatSources = Src({ 30000, 20000 }) }, [2] = { totalAmount = 9000 },
+    [7] = { totalAmount = 12000 }, [9] = { totalAmount = 0, combatSources = Src({ 0, 0 }) } }
+C_DamageMeter = { GetAvailableCombatSessions = function() return SESS end,
+    GetCombatSessionFromID = function(id, kind) return id == 7 and READ[kind] or nil end }
+local m = RN.ReadMeter()
+check(m and m.dd == 50000 and m.hd == 9000 and m.td == 12000 and m.dn == 2 and m.md == 88,
+    "the meter's newest fight: damage, healing, taken, deaths (rows), length")
+local e1 = { s = 100, f = 190 }
+check(RN.MeterOnPull(e1, m) and e1.dd == 50000 and e1.dn == 2, "a pull about as long as the meter's fight takes its numbers")
+local e2 = { s = 100, f = 400 }
+check(not RN.MeterOnPull(e2, m) and e2.dd == nil, "a 300 s pull doesn't take an 88 s meter fight")
+READ[0] = {}; READ[2], READ[9] = nil, nil
+check(RN.ReadMeter() == nil, "nothing readable: no numbers")
+READ[0] = { totalAmount = 50000 }; READ[2] = { totalAmount = 9000 }; READ[9] = { combatSources = Src({ 0 }) }
+
+-- A real pull: the numbers are read after combat ends, then the night goes (from the recorder).
+INST[1], INST[2] = "Onyxia's Lair", "raid"
+local cur = RN.Check()
+FAKE.combat = true
+FireEvent("ENCOUNTER_START", 1084, "Onyxia", 1, 40)
+Tick(88)
+FireEvent("ENCOUNTER_END", 1084, "Onyxia", 1, 40, 1)
+local pe = cur and cur.e[#cur.e]
+Tick(5)
+check(pe and pe.dd == nil, "still in combat: not read yet")
+FAKE.combat = false
+Tick(5)
+check(pe and pe.dd == 50000 and pe.hd == 9000 and pe.dn == 1, "out of combat: the pull has the meter's numbers")
+local packed = { t = "RN", n = cur.k, r = cur.r, at = cur.at, nv = cur.nv, m = cur.m, c = cur.c, ro = cur.ro, x = {}, e = cur.e, l = {} }
+local back = RN.Clean(packed)
+local be = back and back.e[#back.e]
+check(be and be.dd == 50000 and be.hd == 9000 and be.td == 12000 and be.dn == 1 and be.md == 88, "the numbers survive the trip")
+packed.e[#packed.e].dd = "lots"
+be = RN.Clean(packed).e[#packed.e]
+check(be.dd == nil and be.hd == 9000, "a bad number is dropped, the rest kept")
+packed.e[#packed.e].dd = 50000
+local T2 = {}
+RN.Fold(back, T2)
+check(T2.damage["on:1084"] == 50000 and T2.deaths["on:1084"] == 1 and T2.meterN["on:1084"] == 1,
+    "all-time totals add up the meter's numbers")
+C_DamageMeter = nil
+check(#ERRORS == 0, "no errors (" .. tostring(ERRORS[1]) .. ")")

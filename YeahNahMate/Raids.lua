@@ -394,6 +394,143 @@ ns.Comm.On("RLX", function(msg, from, channel, isSelf)
     if i then table.remove(Raids.Loot(), i); ns.Fire("RAIDS_LOOT") end
 end)
 
+---------------------------------------------------------------------------------------------------
+-- Ready for the raid: the Drakefire Amulet (Onyxia) and raid lockouts, each addon about its own
+-- character, shown on sign-ups and the lineup.
+--   RST { am, lk }   my status, GUILD: am = 1/0 (the amulet, in the bags or worn), lk = { [raid code]
+--                    = { k = bosses down, n = bosses, r = reset (server time) } } for the raids I'm saved
+--                    to. Sent when it changes (at most every STATUS_GAP s), only while I'm signed up for
+--                    a raid to come. My hello carries it too (rst), so guildies who log in later see it.
+-- Kept per guild (raidStatus), by sender. A lockout past its reset time is ignored.
+Raids.AMULET = 16309
+Raids.STATUS_GAP = 30
+
+function Raids.Statuses()
+    local g = ns.GuildData()
+    if not g then return {} end
+    if type(g.raidStatus) ~= "table" then g.raidStatus = {} end
+    return g.raidStatus
+end
+
+-- My own status now.
+function Raids.MyStatus()
+    local st = { am = 0, lk = {} }
+    local count = (C_Item and C_Item.GetItemCount) or GetItemCount
+    if count then
+        local ok, n = pcall(count, Raids.AMULET)
+        n = ok and ns.Public(n, "number") or 0
+        st.am = n > 0 and 1 or 0
+    end
+    local num = GetNumSavedInstances and select(2, pcall(GetNumSavedInstances))
+    num = ns.Public(num, "number") or 0
+    local now = GetServerTime()
+    for i = 1, num do
+        local ok, name, _, reset, _, locked, _, _, isRaid, _, _, numEnc, progress = pcall(GetSavedInstanceInfo, i)
+        name, reset = ok and ns.Public(name, "string"), ok and ns.Public(reset, "number")
+        local code = name and ns.RaidNight and ns.RaidNight.CodeFor(name)
+        if code and ns.Public(locked, "boolean") and ns.Public(isRaid, "boolean") ~= false and reset and reset > 0 then
+            st.lk[code] = { k = ns.Public(progress, "number") or 0, n = ns.Public(numEnc, "number") or 0, r = now + reset }
+        end
+    end
+    return st
+end
+
+local function SameStatus(a, b)
+    if not a or not b or a.am ~= b.am then return false end
+    for code, x in pairs(a.lk or {}) do
+        local y = b.lk and b.lk[code]
+        if not y or y.k ~= x.k or y.n ~= x.n then return false end
+    end
+    for code in pairs(b.lk or {}) do if not (a.lk and a.lk[code]) then return false end end
+    return true
+end
+
+-- Am I signed up (or benched, or In) for a raid to come?
+function Raids.SignedUpAny()
+    for _, it in ipairs(Raids.List()) do
+        if Raids.StatusOf(it.e, ns.me, it.at) then return true end
+    end
+    return false
+end
+
+local function Clean(st)
+    if type(st) ~= "table" then return nil end
+    local out = { am = st.am == 1 and 1 or 0, lk = {}, t = GetServerTime() }
+    if type(st.lk) == "table" then
+        for code, x in pairs(st.lk) do
+            if ns.RaidData.BY_CODE[code] and type(x) == "table" then
+                local k, n, r = tonumber(x.k), tonumber(x.n), tonumber(x.r)
+                if k and n and r and k >= 0 and n >= k and n <= 40 and r > 0 then
+                    out.lk[code] = { k = math.floor(k), n = math.floor(n), r = r }
+                end
+            end
+        end
+    end
+    return out
+end
+
+local lastSent, lastAt, pendingSend = nil, 0, false
+-- Send my status if it changed (or force), throttled, only while I'm signed up for a raid.
+function Raids.SendStatus(force)
+    local mine = Raids.MyStatus()
+    Raids.Statuses()[ns.me] = Clean(mine)
+    if not Raids.SignedUpAny() then return false end
+    if not force and SameStatus(mine, lastSent) then return false end
+    local wait = Raids.STATUS_GAP - (GetTime() - lastAt)
+    if wait > 0 then
+        if not pendingSend then
+            pendingSend = true
+            C_Timer.After(wait, function() pendingSend = false; ns.Safe(Raids.SendStatus, force) end)
+        end
+        return false
+    end
+    lastSent, lastAt = mine, GetTime()
+    ns.Comm.Send({ t = "RST", am = mine.am, lk = mine.lk }, "GUILD")
+    ns.Fire("RAIDS_STATUS")
+    return true
+end
+
+ns.Comm.On("RST", function(msg, from, channel, isSelf)
+    if isSelf or channel ~= "GUILD" or not ns.Guild.IsMember(from) then return end
+    local st = Clean(msg)
+    if st then Raids.Statuses()[from] = st; ns.Fire("RAIDS_STATUS") end
+end)
+
+ns.Listen("HI_OUT", function(msg)
+    if Raids.SignedUpAny() then
+        local mine = Raids.MyStatus()
+        msg.rst = { am = mine.am, lk = mine.lk }
+    end
+end)
+ns.Listen("HI_IN", function(msg, from)
+    if ns.Sim and ns.Sim.IsFake(from) then return end
+    local st = Clean(msg.rst)
+    if st then Raids.Statuses()[from] = st; ns.Fire("RAIDS_STATUS") end
+end)
+
+-- What I know of a guildie: has = amulet true/false/nil (unknown), lock = { k, n, r } for this raid or nil.
+function Raids.StatusFor(name, code)
+    local st = Raids.Statuses()[name]
+    if name == ns.me then st = Clean(Raids.MyStatus()) end
+    if not st then return nil end
+    local lock = code and st.lk and st.lk[code]
+    if lock and lock.r <= GetServerTime() then lock = nil end
+    return { has = st.am == 1, lock = lock }
+end
+
+-- Sign up / bench sends my status straight after (the leader sees it with my answer).
+ns.Listen("CALENDAR", function()
+    if not pendingSend and Raids.SignedUpAny() and not SameStatus(Raids.MyStatus(), lastSent) then
+        C_Timer.After(2, function() ns.Safe(Raids.SendStatus) end)
+    end
+end)
+for _, ev in ipairs({ "BAG_UPDATE_DELAYED", "UPDATE_INSTANCE_INFO", "PLAYER_EQUIPMENT_CHANGED" }) do
+    pcall(ns.OnEvent, ev, function() ns.Safe(Raids.SendStatus) end)
+end
+ns.Listen("LOGIN", function()
+    if RequestRaidInfo then pcall(RequestRaidInfo) end
+end)
+
 -- Dev only: the CurseForge build leaves this out (BigWigs packager's do-not-package markers).
 --@do-not-package@
 local function Fakes(n)
@@ -412,17 +549,34 @@ end
 -- /ynm dev raidfakes   fake guildies sign up (and some bench) for my next raid, with roles.
 ns.devCommands.raidfakes = function()
     if not NeedSim() then return end
+    -- The raid open on the Raids tab, else my soonest one.
     local mine
-    for _, it in ipairs(Raids.List()) do if it.e.owner == ns.me and not mine then mine = it end end
-    if not mine then ns.Print("(dev) Post a raid first (Raids > Post a raid).") return end
+    local open = ns.UI and ns.UI.raidsPage and ns.UI.raidsPage.sel
+    for _, it in ipairs(Raids.List()) do if it.key == open then mine = it end end
+    if not mine then
+        for _, it in ipairs(Raids.List()) do if it.e.owner == ns.me and not mine then mine = it end end
+    end
+    if not mine then ns.Print("(dev) Post a raid first (Raids > Post a raid), or open one on the Raids tab.") return end
     local roles = { "t", "h", "h", "d", "d", "d", "d", "d", "t", "d", "h", "d" }
     local now = GetServerTime()
     mine.e.rs = mine.e.rs or {}
     for i, name in ipairs(Fakes(12)) do
         mine.e.rs[name] = { a = (i % 4 == 0) and "m" or "y", r = roles[i], at = mine.at, v = now + i }
     end
+    -- Their amulets and lockouts (this screen only): most have the amulet, a few are saved, one unknown.
+    local st = Raids.Statuses()
+    for i, name in ipairs(Fakes(12)) do
+        if i % 6 ~= 0 then
+            local lk = {}
+            if i % 5 == 0 then lk[mine.e.rd] = { k = 3, n = 8, r = now + 3 * 86400 } end
+            st[name] = { am = (i % 4 == 3) and 0 or 1, lk = lk, t = now }
+        else
+            st[name] = nil
+        end
+    end
     ns.Fire("CALENDAR")
-    ns.Print("(dev) Fake guildies signed up (every 4th on the bench) for your " .. Raids.Name(mine.e) .. ". Nothing was sent.")
+    ns.Print("(dev) " .. #Fakes(12) .. " fake guildies signed up (every 4th on the bench) for " .. Raids.Name(mine.e) .. ", "
+        .. date("%a %d %b %H:%M", mine.at) .. ", with amulets and lockouts. Nothing was sent.")
 end
 
 -- /ynm dev raidgroup   fake guildies "join" my group (for the Raid roll view and fake rolls).
@@ -507,9 +661,11 @@ ns.devCommands.raidclear = function()
     if cur and ns.ClanRoll.IsRaid(cur.race) and not cur.open then ns.ClanRoll.cur = nil end
     for name in pairs(SimJoined() or {}) do Sim.Leave(name); n.group = n.group + 1 end
     if Raids.picked and Fake(Raids.picked.who) then Raids.picked = nil end
+    n.nights = ns.RaidNight and ns.RaidNight.ClearDev and ns.RaidNight.ClearDev() or 0
+    for name in pairs(Raids.Statuses()) do if Fake(name) then Raids.Statuses()[name] = nil end end
     ns.Fire("CALENDAR"); ns.Fire("RAIDS_LOOT"); ns.Fire("RAIDS_LOOTMASTER")
     if ns.UI and ns.UI.Dirty then ns.UI.Dirty() end
-    ns.Print(string.format("(dev) Fakes cleared: %d sign-ups, %d lineup picks, %d loot, %d raid rolls, %d left your group.",
-        n.rs, n.ln, n.loot, n.rolls, n.group))
+    ns.Print(string.format("(dev) Fakes cleared: %d sign-ups, %d lineup picks, %d loot, %d raid rolls, %d left your group, %d raid nights.",
+        n.rs, n.ln, n.loot, n.rolls, n.group, n.nights))
 end
 --@end-do-not-package@
