@@ -1,0 +1,650 @@
+-- Raid stats: every number on the Raids tab's Stats pages and the You page, one small function each.
+-- Read only: everything comes from the raid records (RaidNight.lua) and the all-time totals folded
+-- from records too old to keep. The guild pages never show a player's name: they count by class or
+-- role. Damage and healing are class averages, every class shown. Loot shows the class it went to (Zacslip:
+-- fine as it is). The You page is the player's own numbers, kept on their PC only (RN.Mine).
+local ADDON, ns = ...
+
+local RS = {}
+ns.RaidStats = RS
+
+local DAY, WEEK = 86400, 7 * 86400
+RS.ON_TIME = 15 * 60             -- a raid is on time if its record starts this soon after the posted time
+RS.PERIODS = { "reset", "4", "12", "all" }
+
+local function Now() return GetServerTime() end
+local function RN() return ns.RaidNight end
+
+---------------------------------------------------------------------------------------------------
+-- Periods
+
+-- When this raid week began: the game's weekly reset, else 7 days ago.
+function RS.ResetStart()
+    local now = Now()
+    local f = C_DateAndTime and C_DateAndTime.GetSecondsUntilWeeklyReset
+    if f then
+        local ok, s = pcall(f)
+        s = ok and ns.Public(s, "number")
+        if s and s > 0 and s <= WEEK then return now + s - WEEK end
+    end
+    return now - WEEK
+end
+
+-- since, and the period before it (prevFrom, prevTo), for a period name. All time: nil, nil, nil.
+function RS.Range(period)
+    local now = Now()
+    if period == "reset" then
+        local s = RS.ResetStart()
+        return s, s - WEEK, s
+    end
+    local weeks = tonumber(period)
+    if weeks then
+        local s = now - weeks * WEEK
+        return s, s - weeks * WEEK, s
+    end
+    return nil, nil, nil
+end
+
+-- The week a time is in (weeks start on Monday; 5 Jan 1970 was one).
+function RS.Week(at) return math.floor((at - 4 * DAY) / WEEK) end
+
+-- Nights from since up to (not including) untilT, optionally one raid; newest first.
+function RS.Nights(since, untilT, code)
+    local out = {}
+    for _, n in ipairs(RN().List(since, code)) do
+        if not untilT or n.at < untilT then out[#out + 1] = n end
+    end
+    return out
+end
+
+---------------------------------------------------------------------------------------------------
+-- One night
+
+-- The key a boss is counted under (the same as the all-time totals').
+function RS.BossKey(n, e) return (n.r == RN().OTHER and ("xx/" .. (n.zn or "?")) or n.r) .. ":" .. e.i end
+
+-- Guildies with credit (in the group and online at a kill) against the raid post's In list: 0..1, or nil.
+function RS.NightAttendance(n)
+    if not n.pi or n.pi <= 0 then return nil end
+    local got, any = {}, false
+    for _, e in ipairs(n.e) do
+        if e.o == 1 then
+            any = true
+            if e.k then for _, i in ipairs(e.k) do got[i] = true end
+            else for i = 1, #n.m do got[i] = true end end
+        end
+    end
+    if not any then return nil end
+    local c = 0
+    for _ in pairs(got) do c = c + 1 end
+    return math.min(1, c / n.pi)
+end
+
+-- Did the raid start on time (the record began by the posted time + 15 min)? nil without a post.
+function RS.OnTime(n)
+    if not n.pa then return nil end
+    return n.at <= n.pa + RS.ON_TIME
+end
+
+-- Everything one night's row needs.
+function RS.Night(n)
+    local s = { kills = 0, wipes = 0, epics = 0, deaths = 0, bossSecs = 0, dd = 0, ddSecs = 0, items = #n.l,
+        players = #n.m + #n.x, gold = n.g or 0 }
+    local first, last, killed = nil, nil, {}
+    for _, e in ipairs(n.e) do
+        first = first and math.min(first, e.s) or e.s
+        last = last and math.max(last, e.f) or e.f
+        s.bossSecs = s.bossSecs + (e.f - e.s)
+        s.deaths = s.deaths + (e.dn or 0)
+        if e.o == 1 then
+            if not killed[e.i] then killed[e.i] = true; s.kills = s.kills + 1 end
+            if e.dd and e.f > e.s then s.dd, s.ddSecs = s.dd + e.dd, s.ddSecs + (e.md or (e.f - e.s)) end
+        else
+            s.wipes = s.wipes + 1
+        end
+    end
+    for _, l in ipairs(n.l) do if l.q >= 4 then s.epics = s.epics + 1 end end
+    s.from, s.to = first, last
+    s.length = (first and last and last > first) and (last - first) or nil
+    s.bossPct = s.length and s.length > 0 and math.min(1, s.bossSecs / s.length) or nil
+    s.dps = s.ddSecs > 0 and (s.dd / s.ddSecs) or nil
+    s.hasMeter = s.ddSecs > 0
+    return s
+end
+
+-- The night of the same raid before this one (for "vs last time"), or nil.
+function RS.Before(n)
+    local best
+    for _, o in ipairs(RN().List(nil, n.r)) do
+        if o.at < n.at and (n.r ~= RN().OTHER or o.zn == n.zn) and (not best or o.at > best.at) then best = o end
+    end
+    return best
+end
+
+---------------------------------------------------------------------------------------------------
+-- The overview tiles
+
+local function Sum(nights)
+    local t = { nights = #nights, kills = 0, wipes = 0, epics = 0, gold = 0, attSum = 0, attN = 0 }
+    for _, n in ipairs(nights) do
+        local s = RS.Night(n)
+        t.kills, t.wipes, t.epics, t.gold = t.kills + s.kills, t.wipes + s.wipes, t.epics + s.epics, t.gold + s.gold
+        local a = RS.NightAttendance(n)
+        if a then t.attSum, t.attN = t.attSum + a, t.attN + 1 end
+    end
+    return t
+end
+
+-- The all-time totals (nights too old to keep) added on.
+local function AddTotals(t)
+    local T = RN().Totals()
+    for _, v in pairs(T.nights or {}) do t.nights = t.nights + v end
+    for _, v in pairs(T.kills or {}) do t.kills = t.kills + v end
+    for _, v in pairs(T.wipes or {}) do t.wipes = t.wipes + v end
+    for q, v in pairs(T.quality or {}) do if q >= 4 then t.epics = t.epics + v end end
+    for _, v in pairs(T.gold or {}) do t.gold = t.gold + v end
+    t.attSum, t.attN = t.attSum + (T.attSum or 0), t.attN + (T.attN or 0)
+    return t
+end
+
+-- { cur = {nights, kills, att, wipes, epics, gold}, prev = same or nil }
+function RS.Overview(period)
+    local since, pf, pt = RS.Range(period)
+    local cur = Sum(RS.Nights(since))
+    if not since then AddTotals(cur) end
+    cur.att = cur.attN > 0 and cur.attSum / cur.attN or nil
+    local prev
+    if since then
+        prev = Sum(RS.Nights(pf, pt))
+        prev.att = prev.attN > 0 and prev.attSum / prev.attN or nil
+    end
+    return { cur = cur, prev = prev }
+end
+
+-- How many raids are logged in the period (all time: with the folded ones).
+function RS.Logged(period)
+    local since = RS.Range(period)
+    local n = #RS.Nights(since)
+    if not since then for _, v in pairs(RN().Totals().nights or {}) do n = n + v end end
+    return n
+end
+
+---------------------------------------------------------------------------------------------------
+-- Raid cards: progression per raid
+
+-- Bosses of a raid the guild has killed (ever): { [boss key] = name }, and how many.
+function RS.Learned(code)
+    local out, n = {}, 0
+    for _, night in ipairs(RN().List(nil, code)) do
+        for _, e in ipairs(night.e) do
+            local k = RS.BossKey(night, e)
+            if e.o == 1 and not out[k] then out[k] = e.n; n = n + 1 end
+        end
+    end
+    local T = RN().Totals()
+    for k in pairs(T.kills or {}) do
+        if k:match("^" .. code .. ":") and not out[k] then out[k] = (T.boss or {})[k] or "?"; n = n + 1 end
+    end
+    return out, n
+end
+
+-- { code, name, size, down = bosses killed this reset, of = bosses known, status, best = full clear secs,
+--   runs = nights in the period, latest = newest night or nil }
+function RS.Card(code, period)
+    local r = ns.RaidData.BY_CODE[code]
+    local learned, of = RS.Learned(code)
+    local resetFrom = RS.ResetStart()
+    local down, newThisReset = {}, false
+    local best, latest
+    for _, n in ipairs(RN().List(nil, code)) do
+        latest = latest or n
+        local s = RS.Night(n)
+        if n.at >= resetFrom then
+            for _, e in ipairs(n.e) do if e.o == 1 then down[RS.BossKey(n, e)] = true end end
+        end
+        if of > 0 and s.kills >= of and s.length and (not best or s.length < best) then best = s.length end
+    end
+    -- A boss first killed this reset: still progressing.
+    local T = RN().Totals()
+    for k in pairs(learned) do
+        local first = (T.firstKill or {})[k]
+        if not first then
+            for _, n in ipairs(RN().List(nil, code)) do
+                for _, e in ipairs(n.e) do
+                    if e.o == 1 and RS.BossKey(n, e) == k and (not first or e.f < first) then first = e.f end
+                end
+            end
+        end
+        if first and first >= resetFrom then newThisReset = true end
+    end
+    local d = 0
+    for _ in pairs(down) do d = d + 1 end
+    local status = "none"
+    if latest then status = (of > 0 and d >= of and not newThisReset) and "farm" or "prog" end
+    return { code = code, name = r and r.name or code, size = r and r.size or 0, down = d, of = of, status = status,
+        best = best, runs = #RS.Nights((RS.Range(period)), nil, code), latest = latest }
+end
+
+---------------------------------------------------------------------------------------------------
+-- The overview's lower panel
+
+-- Clear-time trend: the last `weeks` weeks of one raid, oldest first: { week, at, secs, full }.
+-- secs = the week's shortest raid (first pull to last pull), full = it killed every known boss.
+function RS.Trend(code, weeks)
+    local _, of = RS.Learned(code)
+    local now = RS.Week(Now())
+    local out = {}
+    for w = now - weeks + 1, now do out[#out + 1] = { week = w, at = (w * WEEK) + 4 * DAY } end
+    for _, n in ipairs(RN().List(nil, code)) do
+        local slot = out[RS.Week(n.at) - (now - weeks + 1) + 1]
+        local s = RS.Night(n)
+        if slot and s.length then
+            local full = of > 0 and s.kills >= of
+            if (full and not slot.full) or ((full == (slot.full or false)) and (not slot.secs or s.length < slot.secs)) then
+                slot.secs, slot.full = s.length, full
+            end
+        end
+    end
+    return out
+end
+
+-- Guild health: attendance, on-time starts, roster depth (sign-ups against spots), players per raid.
+function RS.Health(period)
+    local since = RS.Range(period)
+    local h = { attSum = 0, attN = 0, onN = 0, onYes = 0, depthSum = 0, depthN = 0, players = 0, nights = 0 }
+    for _, n in ipairs(RS.Nights(since)) do
+        h.nights = h.nights + 1
+        h.players = h.players + #n.m + #n.x
+        local a = RS.NightAttendance(n)
+        if a then h.attSum, h.attN = h.attSum + a, h.attN + 1 end
+        local on = RS.OnTime(n)
+        if on ~= nil then h.onN, h.onYes = h.onN + 1, h.onYes + (on and 1 or 0) end
+        local r = ns.RaidData.BY_CODE[n.r]
+        if n.ps and r and r.size > 0 then h.depthSum, h.depthN = h.depthSum + n.ps / r.size, h.depthN + 1 end
+    end
+    if not since then
+        local T = RN().Totals()
+        h.attSum, h.attN = h.attSum + (T.attSum or 0), h.attN + (T.attN or 0)
+        h.onN, h.onYes = h.onN + (T.onTimeN or 0), h.onYes + (T.onTimeYes or 0)
+    end
+    return {
+        att = h.attN > 0 and h.attSum / h.attN or nil,
+        onTime = h.onN > 0 and h.onYes / h.onN or nil,
+        depth = h.depthN > 0 and h.depthSum / h.depthN or nil,
+        players = h.nights > 0 and h.players / h.nights or nil,
+        onN = h.onN,
+    }
+end
+
+-- Biggest walls: bosses by wipes, most first: { key, name, raid, wipes, kills }.
+function RS.Walls(period)
+    local since = RS.Range(period)
+    local by = {}
+    local function Get(k, name, raid)
+        local w = by[k]
+        if not w then w = { key = k, name = name, raid = raid, wipes = 0, kills = 0 }; by[k] = w end
+        return w
+    end
+    for _, n in ipairs(RS.Nights(since)) do
+        for _, e in ipairs(n.e) do
+            local w = Get(RS.BossKey(n, e), e.n, RN().RaidName(n))
+            if e.o == 1 then w.kills = w.kills + 1 else w.wipes = w.wipes + 1 end
+        end
+    end
+    if not since then
+        local T = RN().Totals()
+        for k, v in pairs(T.wipes or {}) do
+            local code = k:match("^([^:]+)")
+            local r = ns.RaidData.BY_CODE[code or ""]
+            local w = Get(k, (T.boss or {})[k] or "?", r and r.name or "?")
+            w.wipes = w.wipes + v
+        end
+        for k, v in pairs(T.kills or {}) do if by[k] then by[k].kills = by[k].kills + v end end
+    end
+    local out = {}
+    for _, w in pairs(by) do if w.wipes > 0 then out[#out + 1] = w end end
+    table.sort(out, function(a, b) if a.wipes ~= b.wipes then return a.wipes > b.wipes end return a.name < b.name end)
+    return out
+end
+
+-- Loot by class: each class's share of the epics against its share of raid spots.
+-- { class, epics, epicShare, spots, spotShare }, most epics first.
+function RS.LootByClass(period)
+    local since = RS.Range(period)
+    local epics, spots, eAll, sAll = {}, {}, 0, 0
+    for _, n in ipairs(RS.Nights(since)) do
+        for _, c in ipairs(n.c) do spots[c] = (spots[c] or 0) + 1; sAll = sAll + 1 end
+        for _, c in ipairs(n.x) do spots[c] = (spots[c] or 0) + 1; sAll = sAll + 1 end
+        for _, l in ipairs(n.l) do
+            if l.q >= 4 then epics[l.c] = (epics[l.c] or 0) + 1; eAll = eAll + 1 end
+        end
+    end
+    if not since then
+        local T = RN().Totals()
+        for c, v in pairs(T.class or {}) do spots[c] = (spots[c] or 0) + v; sAll = sAll + v end
+        for c, v in pairs(T.epicClass or {}) do epics[c] = (epics[c] or 0) + v; eAll = eAll + v end
+    end
+    local out = {}
+    for c, s in pairs(spots) do
+        if c ~= "?" then
+            out[#out + 1] = { class = c, epics = epics[c] or 0, epicShare = eAll > 0 and (epics[c] or 0) / eAll or 0,
+                spots = s, spotShare = sAll > 0 and s / sAll or 0 }
+        end
+    end
+    for c, e in pairs(epics) do
+        if not spots[c] and c ~= "?" then out[#out + 1] = { class = c, epics = e, epicShare = e / eAll, spots = 0, spotShare = 0 } end
+    end
+    table.sort(out, function(a, b) if a.epics ~= b.epics then return a.epics > b.epics end return a.class < b.class end)
+    return out, eAll
+end
+
+---------------------------------------------------------------------------------------------------
+-- One raid's report
+
+-- The guild's best kill time of a boss (kept nights and the all-time totals), or nil.
+function RS.BestKill(key)
+    local best = (RN().Totals().fightBest or {})[key]
+    for _, n in pairs(RN().Nights()) do
+        for _, e in ipairs(n.e) do
+            if e.o == 1 and e.f > e.s and RS.BossKey(n, e) == key and (not best or e.f - e.s < best) then best = e.f - e.s end
+        end
+    end
+    return best
+end
+
+-- Bosses in the order first pulled: { key, name, kill = secs or nil (0 = a backup kill, no time), wipes,
+-- deaths, vsLast = secs faster(-) / slower(+) than the raid before, best }.
+function RS.NightBosses(n)
+    local out, by = {}, {}
+    for _, e in ipairs(n.e) do
+        local k = RS.BossKey(n, e)
+        local b = by[k]
+        if not b then b = { key = k, name = e.n, wipes = 0, deaths = 0 }; by[k] = b; out[#out + 1] = b end
+        b.deaths = b.deaths + (e.dn or 0)
+        b.hasDeaths = b.hasDeaths or e.dn ~= nil
+        if e.o == 1 then b.kill = e.f - e.s else b.wipes = b.wipes + 1 end
+    end
+    local before = RS.Before(n)
+    local last = {}
+    if before then
+        for _, e in ipairs(before.e) do if e.o == 1 and e.f > e.s then last[RS.BossKey(before, e)] = e.f - e.s end end
+    end
+    for _, b in ipairs(out) do
+        if b.kill and b.kill > 0 and last[b.key] then b.vsLast = b.kill - last[b.key] end
+        b.best = RS.BestKill(b.key)
+    end
+    return out
+end
+
+-- The group: classes { class, n } most first, roles counts, and the post's numbers.
+function RS.NightGroup(n)
+    local cls, roles = {}, { t = 0, h = 0, d = 0, ["?"] = 0 }
+    for i, c in ipairs(n.c) do
+        cls[c] = (cls[c] or 0) + 1
+        local r = n.ro[i]
+        roles[(r == "t" or r == "h" or r == "d") and r or "?"] = roles[(r == "t" or r == "h" or r == "d") and r or "?"] + 1
+    end
+    for _, c in ipairs(n.x) do cls[c] = (cls[c] or 0) + 1 end
+    local list = {}
+    for c, v in pairs(cls) do list[#list + 1] = { class = c, n = v } end
+    table.sort(list, function(a, b) if a.n ~= b.n then return a.n > b.n end return a.class < b.class end)
+    local att = RS.NightAttendance(n)
+    local credited
+    if att and n.pi then credited = math.floor(att * n.pi + 0.5) end
+    return { classes = list, roles = roles, total = #n.m + #n.x, guild = #n.m, outside = #n.x,
+        postIn = n.pi, postSigned = n.ps and n.pi and math.max(0, n.ps - n.pi) or nil, credited = credited }
+end
+
+-- Damage and healing by class, averaged per player per second over the kills that have meter numbers.
+-- Every class is shown, however few players it had (Zacslip, 4 Dec: no "Other", show the classes).
+-- Returns rows { class, players, dps, hps }, best damage first.
+function RS.ClassMeter(nights)
+    local by, out = {}, {}
+    for _, n in ipairs(nights) do
+        for _, e in ipairs(n.e) do
+            if e.o == 1 and e.cm then
+                local secs = math.max(1, e.md or (e.f - e.s))
+                for _, c in ipairs(e.cm) do
+                    local b = by[c[1]]
+                    if not b then b = { class = c[1], players = 0, dd = 0, hd = 0, ps = 0 }; by[c[1]] = b; out[#out + 1] = b end
+                    b.players = math.max(b.players, c[2])
+                    b.dd, b.hd, b.ps = b.dd + c[3], b.hd + c[4], b.ps + c[2] * secs    -- ps = player-seconds
+                end
+            end
+        end
+    end
+    for _, b in ipairs(out) do b.dps, b.hps = b.dd / math.max(1, b.ps), b.hd / math.max(1, b.ps) end
+    table.sort(out, function(a, b) if a.dps ~= b.dps then return a.dps > b.dps end return a.class < b.class end)
+    return out
+end
+
+---------------------------------------------------------------------------------------------------
+-- Loot
+
+-- What kind of item: { slot = text, mat = bool, boe = bool, set = bool }. From the game's own item data.
+local kinds = {}
+function RS.ItemKind(id)
+    local k = kinds[id]
+    if k and k.done then return k end
+    k = { slot = "", mat = false, boe = false, set = false }
+    local f = C_Item and C_Item.GetItemInfoInstant
+    if f then
+        local ok, _, itype, sub, loc, _, classID = pcall(f, id)
+        if ok then
+            loc = ns.Public(loc, "string")
+            classID = ns.Public(classID, "number")
+            local slot = loc and loc ~= "" and _G[loc]
+            k.slot = (type(slot) == "string" and slot) or ns.Public(sub, "string") or ns.Public(itype, "string") or ""
+            k.mat = classID == 7 or classID == 5        -- trade goods, reagents
+        end
+    end
+    local info = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    if info then
+        local ok, name, _, _, _, _, _, _, _, _, _, _, _, _, bind, _, setID = pcall(info, id)
+        if ok and name then
+            k.boe = ns.Public(bind, "number") == 2
+            k.set = (ns.Public(setID, "number") or 0) > 0
+            k.done = true
+        end
+    end
+    kinds[id] = k
+    return k
+end
+
+-- Loot rows from some nights: { i, q, src (boss name or nil = trash), c (class), at, n (night) },
+-- filtered by "all" / "boss" / "trash" / "epic" / "mat"; plus counts of everything (unfiltered).
+function RS.Loot(nights, filter)
+    local rows, counts = {}, { total = 0, epic = 0, set = 0, boe = 0, mat = 0, gold = 0 }
+    for _, n in ipairs(nights) do
+        counts.gold = counts.gold + (n.g or 0)
+        for _, l in ipairs(n.l) do
+            local src = l.e > 0 and n.e[l.e] and n.e[l.e].n or nil
+            local k = RS.ItemKind(l.i)
+            counts.total = counts.total + 1
+            if l.q >= 4 then counts.epic = counts.epic + 1 end
+            if k.set then counts.set = counts.set + 1 end
+            if k.boe then counts.boe = counts.boe + 1 end
+            if k.mat then counts.mat = counts.mat + 1 end
+            local keep = filter == nil or filter == "all" or (filter == "boss" and src ~= nil) or (filter == "trash" and src == nil)
+                or (filter == "epic" and l.q >= 4) or (filter == "mat" and k.mat)
+            if keep then rows[#rows + 1] = { i = l.i, q = l.q, src = src, c = l.c, at = n.at, n = n } end
+        end
+    end
+    return rows, counts
+end
+
+---------------------------------------------------------------------------------------------------
+-- The You page: my own numbers (this character, this PC only)
+
+-- My records in the period, newest first.
+function RS.MeList(since)
+    local out = {}
+    for k, me in pairs(RN().Mine()) do
+        if (not since or (me.at or 0) >= since) and #me.p + #me.l > 0 then
+            me.k = k
+            out[#out + 1] = me
+        end
+    end
+    table.sort(out, function(a, b) if a.at ~= b.at then return a.at > b.at end return a.k < b.k end)
+    return out
+end
+
+-- Weeks in a row (up to this week, or last week if this one hasn't had a raid yet) with raid credit.
+function RS.Streak(weeks)
+    local w = RS.Week(Now())
+    if not weeks[w] then w = w - 1 end
+    local n = 0
+    while weeks[w] do n, w = n + 1, w - 1 end
+    return n
+end
+
+-- { nights, kills, weeks, streak, last, deaths, items } for me.
+function RS.MeSummary(period)
+    local since = RS.Range(period)
+    local a = RN().Attendance(since)[ns.me]
+    local all = RN().Attendance(nil)[ns.me]
+    local s = { nights = a and a.nights or 0, kills = a and a.kills or 0, weeks = a and a.weeks or 0,
+        streak = all and RS.Streak(all.wk) or 0, last = all and all.last or nil, deaths = 0, items = 0 }
+    for _, me in ipairs(RS.MeList(since)) do
+        for _, p in ipairs(me.p) do s.deaths = s.deaths + (p.dead or 0) end
+        s.items = s.items + #me.l
+    end
+    if not since then
+        local T = RN().MineTotals()
+        s.nights = s.nights + (T.nights or 0)
+        for _, v in pairs(T.kills or {}) do s.kills = s.kills + v end
+        for _, v in pairs(T.dead or {}) do s.deaths = s.deaths + v end
+        s.items = s.items + (T.items or 0)
+    end
+    -- Out of how many weeks: every week the period touches (4 weeks back can touch 5).
+    s.weeksOf = since and (RS.Week(Now()) - RS.Week(since) + 1) or nil
+    return s
+end
+
+-- Per boss: { key, name, raid, kills, wipes, dps (avg on kills), best, hps, taken (per sec), deaths,
+-- lastDps, vsAvg (last kill's dps against the average, 1 = the same) }, raid by raid in boss order.
+function RS.MeBosses(period)
+    local since = RS.Range(period)
+    local by, order = {}, {}
+    local list = RS.MeList(since)
+    for i = #list, 1, -1 do                       -- oldest first, so the last kill seen is the newest
+        local me = list[i]
+        local raid = RN().RaidName(me)
+        for _, p in ipairs(me.p) do
+            local k = (me.r == RN().OTHER and ("xx/" .. (me.zn or "?")) or me.r) .. ":" .. p.i
+            local b = by[k]
+            if not b then
+                b = { key = k, name = p.n, raid = raid, kills = 0, wipes = 0, deaths = 0, dd = 0, hd = 0, td = 0, secs = 0, n = 0 }
+                by[k] = b; order[#order + 1] = b
+            end
+            b.first = math.min(b.first or math.huge, p.s - me.at)   -- how far into a raid it is reached
+            b.deaths = b.deaths + (p.dead or 0)
+            if p.o == 1 then
+                b.kills = b.kills + 1
+                if p.dd and p.f > p.s then
+                    local secs = p.f - p.s
+                    b.dd, b.hd, b.td, b.secs, b.n = b.dd + p.dd, b.hd + (p.hd or 0), b.td + (p.td or 0), b.secs + secs, b.n + 1
+                    local dps = p.dd / secs
+                    if not b.best or dps > b.best then b.best = dps end
+                    b.lastDps = dps
+                end
+            else
+                b.wipes = b.wipes + 1
+            end
+        end
+    end
+    if not since then
+        local T = RN().MineTotals()
+        for k, name in pairs(T.boss or {}) do
+            local b = by[k]
+            if not b then
+                local r = ns.RaidData.BY_CODE[k:match("^([^:]+)") or ""]
+                b = { key = k, name = name, raid = r and r.name or "?", kills = 0, wipes = 0, deaths = 0, dd = 0, hd = 0, td = 0, secs = 0, n = 0 }
+                by[k] = b; order[#order + 1] = b
+            end
+            b.kills, b.wipes, b.deaths = b.kills + ((T.kills or {})[k] or 0), b.wipes + ((T.wipes or {})[k] or 0), b.deaths + ((T.dead or {})[k] or 0)
+            b.dd, b.hd, b.td, b.secs = b.dd + ((T.dd or {})[k] or 0), b.hd + ((T.hd or {})[k] or 0), b.td + ((T.td or {})[k] or 0), b.secs + ((T.secs or {})[k] or 0)
+            local best = (T.bestDps or {})[k]
+            if best and (not b.best or best > b.best) then b.best = best end
+        end
+    end
+    for _, b in ipairs(order) do
+        if b.secs > 0 then b.dps, b.hps, b.taken = b.dd / b.secs, b.hd / b.secs, b.td / b.secs end
+        if b.lastDps and b.dps and b.dps > 0 then b.vsAvg = b.lastDps / b.dps end
+    end
+    -- Raid by raid, each raid's bosses in the order they're reached.
+    table.sort(order, function(a, b)
+        if a.raid ~= b.raid then return a.raid < b.raid end
+        if (a.first or 1e12) ~= (b.first or 1e12) then return (a.first or 1e12) < (b.first or 1e12) end
+        return a.name < b.name
+    end)
+    return order
+end
+
+-- One row per raid: { at, raid, kills, wipes, deaths, dd, hd, secs }.
+function RS.MeNights(period)
+    local out = {}
+    for _, me in ipairs(RS.MeList((RS.Range(period)))) do
+        local row = { at = me.at, raid = RN().RaidName(me), kills = 0, wipes = 0, deaths = 0, dd = 0, hd = 0, secs = 0, items = #me.l }
+        local killed = {}
+        for _, p in ipairs(me.p) do
+            row.deaths = row.deaths + (p.dead or 0)
+            if p.o == 1 then
+                if not killed[p.i] then killed[p.i] = true; row.kills = row.kills + 1 end
+            else
+                row.wipes = row.wipes + 1
+            end
+            if p.dd then row.dd, row.hd, row.secs = row.dd + p.dd, row.hd + (p.hd or 0), row.secs + math.max(1, p.f - p.s) end
+        end
+        out[#out + 1] = row
+    end
+    return out
+end
+
+-- My items: { i, q, src (boss or nil = trash), at, raid }, newest first.
+function RS.MeLoot(period)
+    local out = {}
+    for _, me in ipairs(RS.MeList((RS.Range(period)))) do
+        for j = #me.l, 1, -1 do
+            local l = me.l[j]
+            out[#out + 1] = { i = l.i, q = l.q, src = l.b, at = me.at, raid = RN().RaidName(me) }
+        end
+    end
+    return out
+end
+
+---------------------------------------------------------------------------------------------------
+-- Text
+
+-- 1:05:09 or 4:07.
+function RS.Dur(secs)
+    if not secs then return "-" end
+    secs = math.floor(secs + 0.5)
+    local h, m, s = math.floor(secs / 3600), math.floor(secs % 3600 / 60), secs % 60
+    if h > 0 then return string.format("%d:%02d:%02d", h, m, s) end
+    return string.format("%d:%02d", m, s)
+end
+
+-- 1.2M, 34.5k, 812.
+function RS.Big(v)
+    if not v then return "-" end
+    if v >= 1e6 then return string.format("%.1fM", v / 1e6) end
+    if v >= 1e4 then return string.format("%.0fk", v / 1e3) end
+    if v >= 1e3 then return string.format("%.1fk", v / 1e3) end
+    return tostring(math.floor(v + 0.5))
+end
+
+function RS.Pct(v) return v and (math.floor(v * 100 + 0.5) .. "%") or "-" end
+
+-- 2900 -> "2,900".
+function RS.Comma(v)
+    local s = tostring(math.floor((v or 0) + 0.5))
+    while true do
+        local n
+        s, n = s:gsub("^(%d+)(%d%d%d)", "%1,%2")
+        if n == 0 then break end
+    end
+    return s
+end
+-- Copper to "2,900g" (about).
+function RS.Gold(copper) return RS.Comma(math.floor((copper or 0) / 10000)) .. "g" end

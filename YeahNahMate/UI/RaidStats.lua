@@ -1,0 +1,781 @@
+-- The Raids tab's Stats and You views (numbers from RaidStats.lua). Both fit the 736 x 372 page under
+-- the bar and share the same pieces: a range switch, a row of tiles, sub-tab buttons, and tables that
+-- scroll with the mouse wheel.
+--   Stats, overview: range (This reset / 4 wk / 12 wk / All time); 6 tiles with a change against the
+--          period before; a card per raid (bosses down this reset of those known, Farm / Progressing,
+--          best clear, raids run; click = its latest raid); under them Recent raids (click one to
+--          open it), Clear time (a bar a week), Guild health, Biggest walls, Loot by class.
+--   Stats, one raid: < Overview, the raid, < date > through that raid's records; 6 tiles against the
+--          raid before; the timeline of pulls (green kill, red wipe; hover one); Bosses, Group,
+--          Damage & healing (class averages, every class), Loot.
+--   You:   only you see it (never sent): your raids, kills, weeks raided and streak, deaths, items;
+--          Bosses (your damage and healing per boss), Raids, Loot.
+-- No player names on the Stats pages: classes and roles only.
+local ADDON, ns = ...
+local L = ns.L
+local UI = ns.UI
+local Text, Button, Row, Box = UI.Text, UI.Button, UI.Row, UI.Box
+
+local PAGE_W, BAR_H, H = 736, 32, 372
+local ROW_H = 17
+local RAIDS = { "bd", "hy", "on" }
+local PERIOD_LABELS = { "reset", "4", "12", "all" }
+local GOOD, BAD = "|cff6fc08a", "|cffe07a66"
+
+local RS = function() return ns.RaidStats end
+
+local function Tip(owner, lines)
+    if not GameTooltip then return end
+    GameTooltip:SetOwner(owner, "ANCHOR_TOP")
+    for i, line in ipairs(lines) do
+        if i == 1 then GameTooltip:AddLine(line) else GameTooltip:AddLine(line, 1, 1, 1, true) end
+    end
+    GameTooltip:Show()
+end
+local function NoTip() if GameTooltip then GameTooltip:Hide() end end
+local function WithTip(f, lines)
+    f:SetScript("OnEnter", function(self) Tip(self, type(lines) == "function" and lines() or lines) end)
+    f:SetScript("OnLeave", NoTip)
+    return f
+end
+
+local function ItemTip(owner, id)
+    if not GameTooltip or not id then return end
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    local ok = GameTooltip.SetItemByID and pcall(GameTooltip.SetItemByID, GameTooltip, id)
+    if not ok then pcall(GameTooltip.SetHyperlink, GameTooltip, "item:" .. id) end
+    GameTooltip:Show()
+end
+
+local function ClassRGB(c)
+    local col = c and RAID_CLASS_COLORS and RAID_CLASS_COLORS[c]
+    if not col or c == "?" then return 0.6, 0.6, 0.6 end
+    return col.r, col.g, col.b
+end
+local function ClassText(c)
+    if c == "?" or not c then return ns.GREY .. L.RSTATS_CLASS_UNKNOWN .. "|r" end
+    return "|c" .. ns.ClassHex(c) .. ns.ClassName(c) .. "|r"
+end
+
+local function ItemText(id, q)
+    local name = ns.Prof and ns.Prof.ItemName(id) or nil
+    local c = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q or 1]
+    local hex = c and ns.Public(c.hex, "string")
+    return (hex or "") .. "[" .. (name or string.format(L.RSTATS_ITEM, id)) .. "]" .. (hex and "|r" or "")
+end
+
+-- A change against before: "+3 vs before" in green when better, red when worse.
+local function Delta(cur, prev, lowerBetter, fmt)
+    if cur == nil or prev == nil then return "" end
+    local d = cur - prev
+    if math.abs(d) < 1e-9 then return ns.GREY .. L.RSTATS_SAME .. "|r" end
+    local good = (d > 0) ~= (lowerBetter and true or false)
+    local s = (d > 0 and "+" or "-") .. (fmt and fmt(math.abs(d)) or tostring(math.floor(math.abs(d) + 0.5)))
+    return (good and GOOD or BAD) .. string.format(L.RSTATS_VS, s) .. "|r"
+end
+
+---------------------------------------------------------------------------------------------------
+-- Pieces
+
+local function Tile(parent, x, y, w, h)
+    local t = Box(parent, x, y, w, h)
+    t.label = Text(t, "", "GameFontNormalSmall", 8, -6, w - 16)
+    t.value = Text(t, "", "GameFontHighlightLarge", 8, -19, w - 16)
+    t.delta = Text(t, "", "GameFontDisableSmall", 8, -37, w - 16)
+    t:EnableMouse(true)
+    t:SetScript("OnEnter", function(self) if self.tip then Tip(self, self.tip) end end)
+    t:SetScript("OnLeave", NoTip)
+    function t.Set(label, value, delta, tip)
+        t.label:SetText(label)
+        t.value:SetText(value)
+        t.delta:SetText(delta or "")
+        t.tip = tip
+    end
+    return t
+end
+
+local function Tiles(parent, y, count, h)
+    local gap = 4
+    local w = math.floor((PAGE_W - 20 - gap * (count - 1)) / count)
+    local out = {}
+    for i = 1, count do out[i] = Tile(parent, 10 + (i - 1) * (w + gap), y, w, h or 52) end
+    return out
+end
+
+-- A table: its own frame (so the wheel scrolls it alone), gold headings, rows of cells.
+-- cols = { { heading, x, w, justify, bar = true } }; a bar column draws a bar with its text after it.
+-- t.Set(list): list = { { cells = { text or { text, bar = 0..1, rgb = {r,g,b}, tick = 0..1 } },
+--   tip = function() return lines end, item = id, click = function() end, mine = bool } }.
+local function Table(parent, x, y, w, nrows, cols)
+    local f = CreateFrame("Frame", nil, parent)
+    f:SetPoint("TOPLEFT", x, y)
+    f:SetSize(w, 18 + nrows * ROW_H + 16)
+    local t = { frame = f, rows = {}, offset = 0, cols = cols, nrows = nrows }
+    t.heads = {}
+    for i, c in ipairs(cols) do t.heads[i] = Text(f, "", "GameFontNormalSmall", c[2] + 4, 0, c[3] - 4, c[4]) end
+    local line = f:CreateTexture(nil, "ARTWORK")
+    line:SetColorTexture(0.9, 0.76, 0.36, 0.5)
+    line:SetPoint("TOPLEFT", 0, -13)
+    line:SetSize(w, 1)
+    for i = 1, nrows do
+        local r = Row(f, 0, -16 - (i - 1) * ROW_H, w, ROW_H - 1)
+        r.cells, r.bars, r.ticks = {}, {}, {}
+        for j, c in ipairs(cols) do
+            if c.bar then
+                local b = r:CreateTexture(nil, "ARTWORK")
+                b:SetPoint("TOPLEFT", c[2] + 4, -4)
+                b:SetSize(1, 8)
+                r.bars[j] = b
+                local tk = r:CreateTexture(nil, "OVERLAY")
+                tk:SetPoint("TOPLEFT", c[2] + 4, -2)
+                tk:SetSize(2, 12)
+                tk:SetColorTexture(1, 1, 1, 0.9)
+                r.ticks[j] = tk
+                r.cells[j] = Text(r, "", "GameFontHighlightSmall", c[2] + c[3] - 52, -2, 50, "RIGHT")
+            else
+                r.cells[j] = Text(r, "", "GameFontHighlightSmall", c[2] + 4, -2, c[3] - 6, c[4])
+            end
+        end
+        r:SetScript("OnClick", function(self) if self.data and self.data.click then self.data.click() end end)
+        r:SetScript("OnEnter", function(self)
+            self.hl:Show()
+            local d = self.data
+            if d and d.item then ItemTip(self, d.item)
+            elseif d and d.tip then Tip(self, d.tip()) end
+        end)
+        r:SetScript("OnLeave", function(self) self.hl:Hide(); NoTip() end)
+        t.rows[i] = r
+    end
+    t.empty = Text(f, "", "GameFontDisable", 8, -22, w - 16)
+    t.empty:SetWordWrap(true)
+    t.empty:SetHeight(60)
+    t.empty:SetJustifyV("TOP")
+    t.shown = Text(f, "", "GameFontDisableSmall", w - 200, -16 - nrows * ROW_H - 1, 200, "RIGHT")
+    f:EnableMouseWheel(true)
+    f:SetScript("OnMouseWheel", function(_, d) t.offset = math.max(0, t.offset - d * 3); UI.Dirty() end)
+    function t.Heads(list)
+        for i, h in ipairs(t.heads) do h:SetText(ns.GOLD .. (list and list[i] or cols[i][1]) .. "|r") end
+    end
+    t.Heads()
+    function t.Set(list, emptyText)
+        local n = #list
+        local off = math.min(t.offset, math.max(0, n - nrows))
+        t.offset = off
+        t.empty:SetText(emptyText or "")
+        t.empty:SetShown(n == 0)
+        for i, r in ipairs(t.rows) do
+            local d = list[off + i]
+            r.data = d
+            if d then
+                for j, c in ipairs(cols) do
+                    local v = d.cells[j]
+                    if c.bar then
+                        local bw = c[3] - 58
+                        local frac = type(v) == "table" and v.bar or 0
+                        r.bars[j]:SetWidth(math.max(1, bw * math.max(0, math.min(1, frac or 0))))
+                        local rgb = type(v) == "table" and v.rgb or { 0.9, 0.76, 0.36 }
+                        r.bars[j]:SetColorTexture(rgb[1], rgb[2], rgb[3], 0.85)
+                        local tk = type(v) == "table" and v.tick
+                        r.ticks[j]:SetShown(tk ~= nil)
+                        if tk then r.ticks[j]:SetPoint("TOPLEFT", c[2] + 4 + math.floor(bw * math.max(0, math.min(1, tk))), -2) end
+                    end
+                    r.cells[j]:SetText(type(v) == "table" and (v.text or "") or (v or ""))
+                end
+                r.stripe:SetColorTexture(1, 0.82, 0.2, d.mine and 0.13 or 0)
+                if not d.mine then r.stripe:SetColorTexture(1, 1, 1, (i % 2 == 0) and 0.04 or 0) end
+                r:Show()
+            else
+                r:Hide()
+            end
+        end
+        t.shown:SetText(n > nrows and string.format(L.SHOWN, off + 1, math.min(n, off + nrows), n) or "")
+    end
+    return t
+end
+
+local function Lit(btns, i)
+    for j, b in ipairs(btns) do
+        if j == i then b:LockHighlight(); b.sel:Show() else b:UnlockHighlight(); b.sel:Hide() end
+    end
+end
+
+local function Period() return ns.settings.raidStatsPeriod or "4" end
+local function PeriodIndex(v) for i, p in ipairs(PERIOD_LABELS) do if p == v then return i end end return 2 end
+
+-- The range switch (shared by Stats and You).
+local function RangeSwitch(parent)
+    local labels = { L.RSTATS_RESET, string.format(L.RSTATS_WEEKS, 4), string.format(L.RSTATS_WEEKS, 12), L.RSTATS_ALL }
+    local widths = { 80, 50, 54, 64 }
+    local x = PAGE_W - (80 + 50 + 54 + 64 + 12) - 8
+    local _, btns = UI.Choice(parent, labels, x, -4, widths, function(i)
+        ns.settings.raidStatsPeriod = PERIOD_LABELS[i]
+        UI.Dirty()
+    end)
+    for _, b in ipairs(btns) do WithTip(b, { L.RSTATS_RANGE, L.RSTATS_RANGE_TIP }) end
+    return btns
+end
+
+---------------------------------------------------------------------------------------------------
+-- Stats: the overview
+
+local function BuildOverview(s)
+    local o = CreateFrame("Frame", nil, s)
+    o:SetPoint("TOPLEFT", 0, 0)
+    o:SetSize(PAGE_W, H)
+    s.ov = o
+    o.title = Text(o, ns.GOLD .. L.RSTATS_TITLE .. "|r", "GameFontNormal", 10, -8, 150)
+    o.sub = Text(o, "", "GameFontDisableSmall", 150, -10, 300)
+    o.range = RangeSwitch(o)
+    o.tiles = Tiles(o, -30, 6)
+    -- The raid cards.
+    o.cards = {}
+    local cw = math.floor((PAGE_W - 20 - 8) / 3)
+    for i, code in ipairs(RAIDS) do
+        local c = CreateFrame("Button", nil, o)
+        c:SetPoint("TOPLEFT", 10 + (i - 1) * (cw + 4), -86)
+        c:SetSize(cw, 70)
+        local box = Box(c, 0, 0, cw, 70)
+        box:EnableMouse(false)
+        c.name = Text(box, "", "GameFontNormal", 8, -6, cw - 100)
+        c.status = Text(box, "", "GameFontHighlightSmall", cw - 98, -7, 90, "RIGHT")
+        c.bosses = Text(box, "", "GameFontHighlightSmall", 8, -24, cw - 16)
+        c.barBg = box:CreateTexture(nil, "ARTWORK")
+        c.barBg:SetColorTexture(1, 1, 1, 0.1)
+        c.barBg:SetPoint("TOPLEFT", 8, -40)
+        c.barBg:SetSize(cw - 16, 6)
+        c.barW = cw - 16
+        c.bar = box:CreateTexture(nil, "OVERLAY")
+        c.bar:SetPoint("TOPLEFT", 8, -40)
+        c.bar:SetSize(1, 6)
+        c.best = Text(box, "", "GameFontDisableSmall", 8, -52, cw - 16)
+        c.hl = c:CreateTexture(nil, "HIGHLIGHT")
+        c.hl:SetAllPoints()
+        c.hl:SetColorTexture(1, 0.82, 0, 0.08)
+        c.code = code
+        c:SetScript("OnClick", function(self) if self.latest then s.OpenNight(self.latest) end end)
+        WithTip(c, function()
+            return { ns.RaidData.BY_CODE[code].name, c.latest and L.RSTATS_CARD_TIP or L.RSTATS_CARD_NONE }
+        end)
+        o.cards[i] = c
+    end
+    -- The lower panel.
+    local tabs = { L.RSTATS_TAB_RECENT, L.RSTATS_TAB_TREND, L.RSTATS_TAB_HEALTH, L.RSTATS_TAB_WALLS, L.RSTATS_TAB_LOOTCLASS }
+    o.TABS = { "recent", "trend", "health", "walls", "lootclass" }
+    local _, tb = UI.Choice(o, tabs, 10, -160, { 96, 80, 96, 96, 104 }, function(i)
+        ns.settings.raidStatsTab = o.TABS[i]
+        UI.Dirty()
+    end)
+    o.tabBtns = tb
+    local PY = -188
+    o.recent = Table(o, 10, PY, PAGE_W - 20, 9, {
+        { L.RSTATS_COL_DATE, 0, 110 }, { L.RSTATS_COL_RAID, 112, 150 }, { L.RSTATS_COL_BOSSES, 264, 70 },
+        { L.RSTATS_COL_LENGTH, 336, 80 }, { L.RSTATS_COL_WIPES, 418, 60 }, { L.RSTATS_COL_DEATHS, 480, 60 },
+        { L.RSTATS_COL_EPICS, 542, 60 }, { L.RSTATS_COL_PLAYERS, 604, 110 } })
+    o.health = Table(o, 10, PY, PAGE_W - 20, 4, {
+        { L.RSTATS_COL_WHAT, 0, 170 }, { "", 172, 320, bar = true }, { L.RSTATS_COL_MEANS, 494, 222 } })
+    o.walls = Table(o, 10, PY, PAGE_W - 20, 9, {
+        { L.RSTATS_COL_BOSS, 0, 220 }, { L.RSTATS_COL_RAID, 222, 150 }, { L.RSTATS_COL_WIPES, 374, 240, bar = true },
+        { L.RSTATS_COL_KILLS, 616, 80 } })
+    o.lootclass = Table(o, 10, PY, PAGE_W - 20, 9, {
+        { L.RSTATS_COL_CLASS, 0, 150 }, { L.RSTATS_COL_EPIC_SHARE, 152, 340, bar = true }, { L.RSTATS_COL_EPICS, 494, 70 },
+        { L.RSTATS_COL_SPOT_SHARE, 566, 150 } })
+    -- Clear time: a bar a week.
+    local tr = CreateFrame("Frame", nil, o)
+    tr:SetPoint("TOPLEFT", 10, PY)
+    tr:SetSize(PAGE_W - 20, 180)
+    o.trend = tr
+    tr.head = Text(tr, "", "GameFontHighlightSmall", 0, 0, 420)
+    local _, rb = UI.Choice(tr, { "Barrow", "Hyjal", "Onyxia" }, PAGE_W - 20 - 3 * 70 - 8, 4, 70, function(i)
+        ns.settings.raidStatsTrend = RAIDS[i]
+        UI.Dirty()
+    end)
+    tr.raidBtns = rb
+    tr.cols = {}
+    for i = 1, 12 do
+        local col = CreateFrame("Frame", nil, tr)
+        col:SetSize(50, 150)
+        col.bar = col:CreateTexture(nil, "ARTWORK")
+        col.bar:SetPoint("BOTTOMLEFT", 6, 14)
+        col.bar:SetSize(38, 1)
+        col.value = Text(col, "", "GameFontHighlightSmall", 0, 0, 50, "CENTER")
+        col.week = Text(col, "", "GameFontDisableSmall", 0, -138, 50, "CENTER")
+        col:EnableMouse(true)
+        col:SetScript("OnEnter", function(self) if self.tip then Tip(self, self.tip) end end)
+        col:SetScript("OnLeave", NoTip)
+        tr.cols[i] = col
+    end
+    tr.empty = Text(tr, "", "GameFontDisable", 8, -26, PAGE_W - 36)
+end
+
+local function RefreshTrend(o, period)
+    local tr = o.trend
+    local code = ns.settings.raidStatsTrend or "bd"
+    local ri = 1
+    for i, c in ipairs(RAIDS) do if c == code then ri = i end end
+    Lit(tr.raidBtns, ri)
+    local weeks = period == "12" and 12 or 8
+    local list = RS().Trend(code, weeks)
+    local most, any = 1, false
+    for _, w in ipairs(list) do if w.secs then most = math.max(most, w.secs); any = true end end
+    local name = ns.RaidData.BY_CODE[code].name
+    tr.head:SetText(string.format(L.RSTATS_TREND_HEAD, name))
+    tr.empty:SetText(any and "" or string.format(L.RSTATS_TREND_EMPTY, name))
+    local cw = math.floor((PAGE_W - 20) / weeks)
+    for i, col in ipairs(tr.cols) do
+        local w = list[i]
+        col:SetShown(w ~= nil and any)
+        if w then
+            col:ClearAllPoints()
+            col:SetPoint("TOPLEFT", (i - 1) * cw, -22)
+            col:SetSize(cw, 150)
+            local hgt = w.secs and math.max(2, math.floor(104 * w.secs / most)) or 1
+            col.bar:SetSize(cw - 12, hgt)
+            local latest = i == #list
+            if not w.secs then col.bar:SetColorTexture(1, 1, 1, 0.05)
+            elseif w.full then col.bar:SetColorTexture(0.44, 0.75, 0.54, latest and 1 or 0.6)
+            else col.bar:SetColorTexture(0.9, 0.76, 0.36, latest and 1 or 0.5) end
+            col.value:ClearAllPoints()
+            col.value:SetPoint("BOTTOMLEFT", col, "BOTTOMLEFT", 0, 16 + hgt)
+            col.value:SetWidth(cw)
+            col.value:SetText(w.secs and RS().Dur(w.secs) or "")
+            col.week:SetWidth(cw)
+            col.week:SetText((latest and ns.GOLD or "") .. date("%d %b", w.at) .. (latest and "|r" or ""))
+            col.tip = w.secs and { string.format(L.RSTATS_TREND_WEEK, date("%d %b", w.at)), RS().Dur(w.secs),
+                w.full and L.RSTATS_TREND_FULL or L.RSTATS_TREND_PART } or { string.format(L.RSTATS_TREND_WEEK, date("%d %b", w.at)), L.RSTATS_TREND_NONE }
+        end
+    end
+end
+
+local function RefreshOverview(s, period)
+    local o = s.ov
+    Lit(o.range, PeriodIndex(period))
+    local R = RS()
+    o.sub:SetText(string.format(L.RSTATS_LOGGED, R.Logged(period)) .. "   " .. ns.GREY .. L.RSTATS_NO_NAMES .. "|r")
+    local ov = R.Overview(period)
+    local c, p = ov.cur, ov.prev or {}
+    local pct = function(v) return math.floor(v * 100 + 0.5) .. " pts" end
+    o.tiles[1].Set(L.RSTATS_T_NIGHTS, tostring(c.nights), Delta(c.nights, p.nights), { L.RSTATS_T_NIGHTS, L.RSTATS_T_NIGHTS_TIP })
+    o.tiles[2].Set(L.RSTATS_T_KILLS, tostring(c.kills), Delta(c.kills, p.kills), { L.RSTATS_T_KILLS, L.RSTATS_T_KILLS_TIP })
+    o.tiles[3].Set(L.RSTATS_T_ATT, R.Pct(c.att), Delta(c.att, p.att, false, pct), { L.RSTATS_T_ATT, L.RSTATS_T_ATT_TIP })
+    o.tiles[4].Set(L.RSTATS_T_WIPES, tostring(c.wipes), Delta(c.wipes, p.wipes, true), { L.RSTATS_T_WIPES, L.RSTATS_T_WIPES_TIP })
+    o.tiles[5].Set(L.RSTATS_T_EPICS, tostring(c.epics), Delta(c.epics, p.epics), { L.RSTATS_T_EPICS, L.RSTATS_T_EPICS_TIP })
+    o.tiles[6].Set(L.RSTATS_T_GOLD, R.Gold(c.gold), Delta(c.gold and c.gold / 10000, p.gold and p.gold / 10000, false,
+        function(v) return R.Comma(v) .. "g" end), { L.RSTATS_T_GOLD, L.RSTATS_T_GOLD_TIP })
+    for _, card in ipairs(o.cards) do
+        local d = R.Card(card.code, period)
+        card.latest = d.latest and d.latest.k or nil
+        card.name:SetText(ns.GOLD .. d.name .. "|r " .. ns.GREY .. "(" .. d.size .. ")|r")
+        local st = d.status == "farm" and (GOOD .. L.RSTATS_FARM .. "|r") or (d.status == "prog" and (ns.GOLD .. L.RSTATS_PROG .. "|r"))
+            or (ns.GREY .. L.RSTATS_NOT_YET .. "|r")
+        card.status:SetText(st)
+        card.bosses:SetText(d.of > 0 and string.format(L.RSTATS_CARD_BOSSES, d.down, d.of) or (ns.GREY .. L.RSTATS_CARD_NO_KILLS .. "|r"))
+        local full = d.of > 0 and d.down >= d.of
+        card.bar:SetWidth(math.max(1, card.barW * (d.of > 0 and d.down / d.of or 0)))
+        if full then card.bar:SetColorTexture(0.44, 0.75, 0.54, 1) else card.bar:SetColorTexture(0.91, 0.72, 0.35, 1) end
+        card.bar:SetShown(d.down > 0)
+        card.best:SetText(string.format(L.RSTATS_CARD_BEST, d.best and R.Dur(d.best) or "-", d.runs))
+    end
+    local tab = ns.settings.raidStatsTab or "recent"
+    local ti = 1
+    for i, t in ipairs(o.TABS) do if t == tab then ti = i end end
+    tab = o.TABS[ti]
+    Lit(o.tabBtns, ti)
+    for _, t in ipairs(o.TABS) do
+        local f = o[t]
+        if f.frame then f.frame:SetShown(t == tab) else f:SetShown(t == tab) end
+    end
+    local since = R.Range(period)
+    if tab == "recent" then
+        local rows = {}
+        for _, n in ipairs(R.Nights(since)) do
+            local ns_ = R.Night(n)
+            local _, of = R.Learned(n.r)
+            local key = n.k
+            rows[#rows + 1] = { cells = { UI.DayText(n.at), ns.GOLD .. ns.RaidNight.RaidName(n) .. "|r",
+                n.r == ns.RaidNight.OTHER and tostring(ns_.kills) or (ns_.kills .. "/" .. math.max(of, ns_.kills)),
+                R.Dur(ns_.length), ns_.wipes > 0 and (BAD .. ns_.wipes .. "|r") or "0",
+                ns_.hasMeter and tostring(ns_.deaths) or "-", tostring(ns_.epics), tostring(ns_.players) },
+                tip = function() return { ns.RaidNight.RaidName(n) .. ", " .. UI.DayText(n.at), L.RSTATS_OPEN_TIP } end,
+                click = function() s.OpenNight(key) end }
+        end
+        o.recent.Set(rows, L.RSTATS_EMPTY)
+    elseif tab == "trend" then
+        RefreshTrend(o, period)
+    elseif tab == "health" then
+        local h = R.Health(period)
+        local function Row_(label, v, frac, means, tip)
+            return { cells = { label, { text = v, bar = frac or 0, rgb = { 0.44, 0.75, 0.54 } }, ns.GREY .. means .. "|r" },
+                tip = function() return { label, tip } end }
+        end
+        o.health.Set({
+            Row_(L.RSTATS_H_ATT, R.Pct(h.att), h.att, L.RSTATS_H_ATT_MEANS, L.RSTATS_T_ATT_TIP),
+            Row_(L.RSTATS_H_ONTIME, R.Pct(h.onTime), h.onTime, L.RSTATS_H_ONTIME_MEANS, L.RSTATS_H_ONTIME_TIP),
+            Row_(L.RSTATS_H_DEPTH, R.Pct(h.depth), h.depth and math.min(1, h.depth / 1.5), L.RSTATS_H_DEPTH_MEANS, L.RSTATS_H_DEPTH_TIP),
+            Row_(L.RSTATS_H_PLAYERS, h.players and string.format("%.1f", h.players) or "-", h.players and math.min(1, h.players / 40),
+                L.RSTATS_H_PLAYERS_MEANS, L.RSTATS_H_PLAYERS_TIP),
+        }, L.RSTATS_EMPTY)
+    elseif tab == "walls" then
+        local list = R.Walls(period)
+        local most = list[1] and list[1].wipes or 1
+        local rows = {}
+        for _, w in ipairs(list) do
+            rows[#rows + 1] = { cells = { w.name, ns.GREY .. w.raid .. "|r", { text = BAD .. w.wipes .. "|r", bar = w.wipes / most, rgb = { 0.88, 0.48, 0.4 } },
+                tostring(w.kills) }, tip = function() return { w.name, string.format(L.RSTATS_WALL_TIP, w.wipes, w.kills) } end }
+        end
+        o.walls.Set(rows, L.RSTATS_WALLS_EMPTY)
+    elseif tab == "lootclass" then
+        local list, total = R.LootByClass(period)
+        local rows = {}
+        for _, lc in ipairs(list) do
+            local r, g, b = ClassRGB(lc.class)
+            rows[#rows + 1] = { cells = { ClassText(lc.class), { text = R.Pct(lc.epicShare), bar = lc.epicShare, tick = lc.spotShare, rgb = { r, g, b } },
+                tostring(lc.epics), R.Pct(lc.spotShare) },
+                tip = function() return { ClassText(lc.class), string.format(L.RSTATS_LOOTCLASS_TIP, R.Pct(lc.epicShare), lc.epics, total, R.Pct(lc.spotShare)) } end }
+        end
+        o.lootclass.Set(rows, L.RSTATS_EMPTY)
+    end
+end
+
+---------------------------------------------------------------------------------------------------
+-- Stats: one raid
+
+local LOOT_FILTERS = { "all", "boss", "trash", "epic", "mat" }
+
+local function BuildReport(s)
+    local r = CreateFrame("Frame", nil, s)
+    r:SetPoint("TOPLEFT", 0, 0)
+    r:SetSize(PAGE_W, H)
+    s.rp = r
+    r.back = WithTip(Button(r, L.RSTATS_BACK, 92, 8, -6, function() s.night = nil; UI.Dirty() end, 22), { L.RSTATS_BACK, L.RSTATS_BACK_TIP })
+    r.title = Text(r, "", "GameFontNormalLarge", 108, -9, 230)
+    r.prev = WithTip(Button(r, "<", 24, 470, -6, function() s.Step(1) end, 22), { L.RSTATS_PREV })
+    r.date = Text(r, "", "GameFontHighlight", 496, -10, 150, "CENTER")
+    r.next = WithTip(Button(r, ">", 24, 648, -6, function() s.Step(-1) end, 22), { L.RSTATS_NEXT })
+    r.badge = Text(r, ns.GREY .. L.RSTATS_NO_NAMES .. "|r", "GameFontDisableSmall", 108, -30)
+    r.meta = Text(r, "", "GameFontHighlightSmall", 10, -30, PAGE_W - 20, "RIGHT")
+    r.tiles = Tiles(r, -46, 6)
+    -- The timeline.
+    local tl = CreateFrame("Frame", nil, r)
+    tl:SetPoint("TOPLEFT", 10, -102)
+    tl:SetSize(PAGE_W - 20, 14)
+    r.tl = tl
+    tl.bg = tl:CreateTexture(nil, "BACKGROUND")
+    tl.bg:SetAllPoints()
+    tl.bg:SetColorTexture(1, 1, 1, 0.08)
+    tl.segs = {}
+    tl.from = Text(r, "", "GameFontDisableSmall", 10, -118, 120)
+    tl.mid = Text(r, "", "GameFontDisableSmall", PAGE_W / 2 - 60, -118, 120, "CENTER")
+    tl.to = Text(r, "", "GameFontDisableSmall", PAGE_W - 130, -118, 120, "RIGHT")
+    tl.none = Text(r, "", "GameFontDisableSmall", 14, -103, 400)
+    function tl.Seg(i)
+        local g = tl.segs[i]
+        if g then return g end
+        g = CreateFrame("Frame", nil, tl)
+        g.tex = g:CreateTexture(nil, "ARTWORK")
+        g.tex:SetAllPoints()
+        g:EnableMouse(true)
+        g:SetScript("OnEnter", function(self) if self.tip then Tip(self, self.tip) end end)
+        g:SetScript("OnLeave", NoTip)
+        tl.segs[i] = g
+        return g
+    end
+    -- Sub-tabs.
+    r.TABS = { "bosses", "group", "meter", "loot" }
+    local _, tb = UI.Choice(r, { L.RSTATS_TAB_BOSSES, L.RSTATS_TAB_GROUP, L.RSTATS_TAB_METER, L.RSTATS_TAB_LOOT }, 10, -132,
+        { 70, 64, 124, 56 }, function(i) ns.settings.raidReportTab = r.TABS[i]; UI.Dirty() end)
+    r.tabBtns = tb
+    -- Loot filters and which raids.
+    local fl = { L.RSTATS_F_ALL, L.RSTATS_F_BOSS, L.RSTATS_F_TRASH, L.RSTATS_F_EPIC, L.RSTATS_F_MAT }
+    local _, fb = UI.Choice(r, fl, 340, -132, { 40, 60, 52, 46, 74 }, function(i) ns.settings.raidLootFilter = LOOT_FILTERS[i]; UI.Dirty() end)
+    r.filterBtns = fb
+    r.scope, r.scopeText = UI.Check(r, L.RSTATS_SCOPE_ALL, 632, -131, false, function(on)
+        ns.settings.raidLootAll = on
+        UI.Dirty()
+    end)
+    WithTip(r.scope, { L.RSTATS_SCOPE_ALL, L.RSTATS_SCOPE_ALL_TIP })
+    local PY = -160
+    r.bosses = Table(r, 10, PY, PAGE_W - 20, 10, {
+        { L.RSTATS_COL_BOSS, 0, 220 }, { L.RSTATS_COL_KILLTIME, 222, 90 }, { L.RSTATS_COL_WIPES, 314, 60 },
+        { L.RSTATS_COL_DEATHS, 376, 60 }, { L.RSTATS_COL_VSLAST, 438, 140 }, { L.RSTATS_COL_BEST, 580, 136 } })
+    r.meter = Table(r, 10, PY, PAGE_W - 20, 9, {
+        { L.RSTATS_COL_CLASS, 0, 140 }, { L.RSTATS_COL_PLAYERS, 142, 70 }, { L.RSTATS_COL_DPS, 214, 250, bar = true },
+        { L.RSTATS_COL_HPS, 466, 250, bar = true } })
+    r.loot = Table(r, 10, PY, PAGE_W - 20, 10, {
+        { L.RSTATS_COL_ITEM, 0, 250 }, { L.RSTATS_COL_SLOT, 252, 150 }, { L.RSTATS_COL_SOURCE, 404, 160 },
+        { L.RSTATS_COL_WENT, 566, 150 } })
+    r.lootCounts = Text(r, "", "GameFontHighlightSmall", 10, -352, 520)
+    -- The group.
+    local g = CreateFrame("Frame", nil, r)
+    g:SetPoint("TOPLEFT", 10, PY)
+    g:SetSize(PAGE_W - 20, 200)
+    r.group = g
+    g.roles = Text(g, "", "GameFontHighlightSmall", 0, 0, PAGE_W - 20)
+    g.post = Text(g, "", "GameFontHighlightSmall", 0, -16, PAGE_W - 20)
+    g.barBg = g:CreateTexture(nil, "BACKGROUND")
+    g.barBg:SetColorTexture(1, 1, 1, 0.08)
+    g.barBg:SetPoint("TOPLEFT", 0, -36)
+    g.barBg:SetSize(PAGE_W - 20, 12)
+    g.segs = {}
+    for i = 1, 14 do
+        local t = g:CreateTexture(nil, "ARTWORK")
+        t:SetHeight(12)
+        g.segs[i] = t
+    end
+    g.classes = Table(g, 0, -56, PAGE_W - 20, 7, {
+        { L.RSTATS_COL_CLASS, 0, 180 }, { L.RSTATS_COL_PLAYERS, 182, 90 }, { L.RSTATS_COL_SHARE, 274, 442, bar = true } })
+
+    -- Step through this raid's records: +1 = older, -1 = newer.
+    function s.Step(d)
+        local n = s.night and ns.RaidNight.Nights()[s.night]
+        if not n then return end
+        local list = ns.RaidNight.List(nil, n.r)
+        for i, x in ipairs(list) do
+            if x.k == n.k and list[i + d] then s.night = list[i + d].k; break end
+        end
+        UI.Dirty()
+    end
+end
+
+local function RefreshReport(s, n)
+    local r = s.rp
+    local R, RN = RS(), ns.RaidNight
+    local st = R.Night(n)
+    local before = R.Before(n)
+    local sb = before and R.Night(before) or {}
+    local _, of = R.Learned(n.r)
+    r.title:SetText(ns.GOLD .. RN.RaidName(n) .. "|r")
+    r.date:SetText(date("%a %d %b", n.at))
+    local list = RN.List(nil, n.r)
+    local idx = 1
+    for i, x in ipairs(list) do if x.k == n.k then idx = i end end
+    r.prev:SetEnabled(idx < #list)
+    r.next:SetEnabled(idx > 1)
+    local when = st.from and (UI.TimeText(st.from) .. " - " .. UI.TimeText(st.to)) or UI.TimeText(n.at)
+    r.meta:SetText(string.format(L.RSTATS_META, when, st.players,
+        n.r == RN.OTHER and tostring(st.kills) or (st.kills .. "/" .. math.max(of, st.kills))))
+    local T = r.tiles
+    local vs = before and string.format(L.RSTATS_VS_DATE, date("%d %b", before.at)) or L.RSTATS_NO_BEFORE
+    T[1].Set(L.RSTATS_T_CLEAR, R.Dur(st.length), Delta(st.length, sb.length, true, R.Dur), { L.RSTATS_T_CLEAR, L.RSTATS_T_CLEAR_TIP, vs })
+    T[2].Set(L.RSTATS_T_BOSSPCT, R.Pct(st.bossPct), Delta(st.bossPct, sb.bossPct, false, function(v) return math.floor(v * 100 + 0.5) .. " pts" end),
+        { L.RSTATS_T_BOSSPCT, L.RSTATS_T_BOSSPCT_TIP, vs })
+    T[3].Set(L.RSTATS_T_WIPES, tostring(st.wipes), Delta(st.wipes, sb.wipes, true), { L.RSTATS_T_WIPES, L.RSTATS_T_WIPES_ONE_TIP, vs })
+    T[4].Set(L.RSTATS_T_DEATHS, st.hasMeter and tostring(st.deaths) or "-",
+        st.hasMeter and sb.hasMeter and Delta(st.deaths, sb.deaths, true) or "", { L.RSTATS_T_DEATHS, L.RSTATS_T_DEATHS_TIP, vs })
+    T[5].Set(L.RSTATS_T_DPS, R.Big(st.dps), Delta(st.dps, sb.dps, false, R.Big), { L.RSTATS_T_DPS, L.RSTATS_T_DPS_TIP, vs })
+    T[6].Set(L.RSTATS_T_EPICS, tostring(st.epics), Delta(st.epics, sb.epics), { L.RSTATS_T_EPICS, L.RSTATS_T_EPICS_ONE_TIP, vs })
+    -- The timeline.
+    local tl = r.tl
+    local span = (st.from and st.to and st.to > st.from) and (st.to - st.from) or nil
+    local W = PAGE_W - 20
+    for i, e in ipairs(n.e) do
+        local g = tl.Seg(i)
+        if span then
+            local x = math.floor((e.s - st.from) / span * W)
+            local w = math.max(3, math.floor((e.f - e.s) / span * W))
+            g:ClearAllPoints()
+            g:SetPoint("TOPLEFT", math.min(x, W - 3), 0)
+            g:SetSize(w, 14)
+            if e.o == 1 then g.tex:SetColorTexture(0.44, 0.75, 0.54, 0.95) else g.tex:SetColorTexture(0.88, 0.48, 0.4, 0.95) end
+            g.tip = { e.n, (e.o == 1 and (GOOD .. L.RSTATS_KILL .. "|r") or (BAD .. L.RSTATS_WIPE .. "|r"))
+                .. "  " .. UI.TimeText(e.s) .. (e.f > e.s and ("  (" .. R.Dur(e.f - e.s) .. ")") or "") }
+            g:Show()
+        else
+            g:Hide()
+        end
+    end
+    for i = #n.e + 1, #tl.segs do tl.segs[i]:Hide() end
+    tl.none:SetText(span and "" or L.RSTATS_TL_NONE)
+    tl.from:SetText(span and UI.TimeText(st.from) or "")
+    tl.mid:SetText(span and UI.TimeText(st.from + span / 2) or "")
+    tl.to:SetText(span and UI.TimeText(st.to) or "")
+    -- Sub-tabs.
+    local tab = ns.settings.raidReportTab or "bosses"
+    local ti = 1
+    for i, t in ipairs(r.TABS) do if t == tab then ti = i end end
+    tab = r.TABS[ti]
+    Lit(r.tabBtns, ti)
+    r.bosses.frame:SetShown(tab == "bosses")
+    r.meter.frame:SetShown(tab == "meter")
+    r.loot.frame:SetShown(tab == "loot")
+    r.lootCounts:SetShown(tab == "loot")
+    r.group:SetShown(tab == "group")
+    for _, b in ipairs(r.filterBtns) do b:SetShown(tab == "loot") end
+    r.scope:SetShown(tab == "loot")
+    r.scopeText:SetShown(tab == "loot")
+    if tab == "bosses" then
+        local rows = {}
+        for _, b in ipairs(R.NightBosses(n)) do
+            local vsl = ""
+            if b.vsLast then
+                vsl = (b.vsLast <= 0 and (GOOD .. "-" .. R.Dur(-b.vsLast)) or (BAD .. "+" .. R.Dur(b.vsLast))) .. "|r"
+            end
+            rows[#rows + 1] = { cells = { b.name,
+                b.kill and (b.kill > 0 and (GOOD .. R.Dur(b.kill) .. "|r") or (GOOD .. L.RSTATS_KILLED .. "|r")) or (BAD .. L.RSTATS_NOT_KILLED .. "|r"),
+                b.wipes > 0 and (BAD .. b.wipes .. "|r") or "0", b.hasDeaths and tostring(b.deaths) or "-", vsl,
+                b.best and R.Dur(b.best) or "-" },
+                tip = function() return { b.name, L.RSTATS_BOSS_TIP } end }
+        end
+        r.bosses.Set(rows, L.RSTATS_NO_PULLS)
+    elseif tab == "meter" then
+        local cls = R.ClassMeter({ n })
+        local mostD, mostH = 1, 1
+        for _, c in ipairs(cls) do mostD, mostH = math.max(mostD, c.dps), math.max(mostH, c.hps) end
+        local rows = {}
+        for _, c in ipairs(cls) do
+            local cr, cg, cb = ClassRGB(c.class)
+            rows[#rows + 1] = { cells = { ClassText(c.class), tostring(c.players),
+                { text = R.Big(c.dps), bar = c.dps / mostD, rgb = { cr, cg, cb } }, { text = R.Big(c.hps), bar = c.hps / mostH, rgb = { cr, cg, cb } } },
+                tip = function() return { ClassText(c.class), L.RSTATS_METER_TIP } end }
+        end
+        r.meter.Set(rows, L.RSTATS_METER_EMPTY)
+    elseif tab == "loot" then
+        local filter = ns.settings.raidLootFilter or "all"
+        local fi = 1
+        for i, f in ipairs(LOOT_FILTERS) do if f == filter then fi = i end end
+        Lit(r.filterBtns, fi)
+        local all = ns.settings.raidLootAll and true or false
+        r.scope:SetChecked(all)
+        local nights = all and R.Nights((R.Range(Period())), nil, n.r) or { n }
+        local rows_, counts = R.Loot(nights, LOOT_FILTERS[fi])
+        local rows = {}
+        for _, l in ipairs(rows_) do
+            rows[#rows + 1] = { cells = { ItemText(l.i, l.q), ns.GREY .. R.ItemKind(l.i).slot .. "|r",
+                l.src or (ns.GREY .. L.RSTATS_TRASH .. "|r") .. (all and (ns.GREY .. "  " .. date("%d %b", l.at) .. "|r") or ""),
+                ClassText(l.c) }, item = l.i }
+        end
+        r.loot.Set(rows, L.RSTATS_LOOT_EMPTY)
+        r.lootCounts:SetText(string.format(L.RSTATS_LOOT_COUNTS, counts.total, counts.epic, counts.set, counts.boe, counts.mat, R.Gold(counts.gold)))
+    elseif tab == "group" then
+        local g = r.group
+        local d = R.NightGroup(n)
+        g.roles:SetText(string.format(L.RSTATS_ROLES, d.total, UI.ROLE_ICON.t, d.roles.t, UI.ROLE_ICON.h, d.roles.h, UI.ROLE_ICON.d, d.roles.d,
+            d.roles["?"], d.outside))
+        g.post:SetText(d.postIn and string.format(L.RSTATS_POST_LINE, d.postIn, d.postSigned or 0, d.credited or 0) or (ns.GREY .. L.RSTATS_NO_POST .. "|r"))
+        local x, W2 = 0, PAGE_W - 20
+        for i, t in ipairs(g.segs) do
+            local c = d.classes[i]
+            if c and d.total > 0 then
+                local w = math.max(1, math.floor(W2 * c.n / d.total))
+                t:ClearAllPoints()
+                t:SetPoint("TOPLEFT", x, -36)
+                t:SetWidth(w)
+                t:SetColorTexture(ClassRGB(c.class))
+                t:Show()
+                x = x + w
+            else
+                t:Hide()
+            end
+        end
+        local rows = {}
+        for _, c in ipairs(d.classes) do
+            local cr, cg, cb = ClassRGB(c.class)
+            local share = c.n / math.max(1, d.total)
+            rows[#rows + 1] = { cells = { ClassText(c.class), tostring(c.n), { text = R.Pct(share), bar = share, rgb = { cr, cg, cb } } } }
+        end
+        g.classes.Set(rows, L.RSTATS_NO_PULLS)
+    end
+end
+
+function UI.RaidStatsBuild(p)
+    local s = Box(p, 0, -BAR_H, PAGE_W, H)
+    p.stats = s
+    BuildOverview(s)
+    BuildReport(s)
+    function s.OpenNight(key)
+        s.night = key
+        UI.Dirty()
+    end
+    p.you = UI.RaidYouBuild(p)
+end
+
+function UI.RaidStatsRefresh(p)
+    local s = p.stats
+    local n = s.night and ns.RaidNight.Nights()[s.night]
+    if not n then s.night = nil end
+    s.ov:SetShown(n == nil)
+    s.rp:SetShown(n ~= nil)
+    if n then RefreshReport(s, n) else RefreshOverview(s, Period()) end
+end
+
+---------------------------------------------------------------------------------------------------
+-- You
+
+function UI.RaidYouBuild(p)
+    local y = Box(p, 0, -BAR_H, PAGE_W, H)
+    y.title = Text(y, "", "GameFontNormal", 10, -8, 200)
+    y.note = Text(y, ns.GREY .. L.RYOU_NOTE .. "|r", "GameFontDisableSmall", 10, -24, 440)
+    y.range = RangeSwitch(y)
+    y.tiles = Tiles(y, -40, 5)
+    y.TABS = { "bosses", "nights", "loot" }
+    local _, tb = UI.Choice(y, { L.RYOU_TAB_BOSSES, L.RYOU_TAB_NIGHTS, L.RYOU_TAB_LOOT }, 10, -98, { 76, 70, 56 }, function(i)
+        ns.settings.raidYouTab = y.TABS[i]
+        UI.Dirty()
+    end)
+    y.tabBtns = tb
+    local PY = -126
+    y.bosses = Table(y, 10, PY, PAGE_W - 20, 12, {
+        { L.RSTATS_COL_BOSS, 0, 170 }, { L.RSTATS_COL_RAID, 172, 110 }, { L.RSTATS_COL_KILLS, 284, 46 },
+        { L.RYOU_COL_DPS, 332, 66 }, { L.RYOU_COL_BEST, 400, 66 }, { L.RYOU_COL_HPS, 468, 66 },
+        { L.RSTATS_COL_DEATHS, 536, 52 }, { L.RYOU_COL_LAST, 590, 126 } })
+    y.nights = Table(y, 10, PY, PAGE_W - 20, 12, {
+        { L.RSTATS_COL_DATE, 0, 110 }, { L.RSTATS_COL_RAID, 112, 150 }, { L.RSTATS_COL_KILLS, 264, 50 },
+        { L.RSTATS_COL_WIPES, 316, 50 }, { L.RSTATS_COL_DEATHS, 368, 56 }, { L.RYOU_COL_DAMAGE, 426, 90 },
+        { L.RYOU_COL_HEALING, 518, 90 }, { L.RYOU_COL_ITEMS, 610, 106 } })
+    y.loot = Table(y, 10, PY, PAGE_W - 20, 12, {
+        { L.RSTATS_COL_ITEM, 0, 280 }, { L.RSTATS_COL_SLOT, 282, 150 }, { L.RSTATS_COL_SOURCE, 434, 150 },
+        { L.RSTATS_COL_RAID, 586, 130 } })
+    return y
+end
+
+function UI.RaidYouRefresh(p)
+    local y = p.you
+    local R = RS()
+    local period = Period()
+    Lit(y.range, PeriodIndex(period))
+    y.title:SetText(ns.GOLD .. string.format(L.RYOU_TITLE, ns.me or "?") .. "|r")
+    local s = R.MeSummary(period)
+    y.tiles[1].Set(L.RSTATS_T_NIGHTS, tostring(s.nights), "", { L.RSTATS_T_NIGHTS, L.RYOU_T_NIGHTS_TIP })
+    y.tiles[2].Set(L.RSTATS_T_KILLS, tostring(s.kills), "", { L.RSTATS_T_KILLS, L.RYOU_T_KILLS_TIP })
+    y.tiles[3].Set(L.RYOU_T_WEEKS, s.weeksOf and string.format(L.RYOU_OF, s.weeks, s.weeksOf) or tostring(s.weeks),
+        s.streak > 0 and (GOOD .. string.format(L.RYOU_STREAK, s.streak) .. "|r") or "", { L.RYOU_T_WEEKS, L.RYOU_T_WEEKS_TIP })
+    y.tiles[4].Set(L.RSTATS_T_DEATHS, tostring(s.deaths), "", { L.RSTATS_T_DEATHS, L.RYOU_T_DEATHS_TIP })
+    y.tiles[5].Set(L.RYOU_T_ITEMS, tostring(s.items), s.last and (ns.GREY .. string.format(L.RYOU_LAST, UI.DayText(s.last)) .. "|r") or "",
+        { L.RYOU_T_ITEMS, L.RYOU_T_ITEMS_TIP })
+    local tab = ns.settings.raidYouTab or "bosses"
+    local ti = 1
+    for i, t in ipairs(y.TABS) do if t == tab then ti = i end end
+    tab = y.TABS[ti]
+    Lit(y.tabBtns, ti)
+    for _, t in ipairs(y.TABS) do y[t].frame:SetShown(t == tab) end
+    if tab == "bosses" then
+        local rows = {}
+        for _, b in ipairs(R.MeBosses(period)) do
+            local last = ""
+            if b.vsAvg then
+                local pc = math.floor((b.vsAvg - 1) * 100 + 0.5)
+                last = (pc >= 0 and GOOD or BAD) .. string.format(L.RYOU_VS_AVG, (pc >= 0 and "+" or "") .. pc) .. "|r"
+            end
+            rows[#rows + 1] = { cells = { b.name, ns.GREY .. b.raid .. "|r", tostring(b.kills), R.Big(b.dps), R.Big(b.best), R.Big(b.hps),
+                tostring(b.deaths), last },
+                tip = function() return { b.name, string.format(L.RYOU_BOSS_TIP, b.kills, b.wipes, R.Big(b.taken)) } end }
+        end
+        y.bosses.Set(rows, L.RYOU_EMPTY)
+    elseif tab == "nights" then
+        local rows = {}
+        for _, row in ipairs(R.MeNights(period)) do
+            rows[#rows + 1] = { cells = { UI.DayText(row.at), ns.GOLD .. row.raid .. "|r", tostring(row.kills),
+                row.wipes > 0 and (BAD .. row.wipes .. "|r") or "0", tostring(row.deaths),
+                row.secs > 0 and R.Big(row.dd) or "-", row.secs > 0 and R.Big(row.hd) or "-", tostring(row.items) } }
+        end
+        y.nights.Set(rows, L.RYOU_EMPTY)
+    else
+        local rows = {}
+        for _, l in ipairs(R.MeLoot(period)) do
+            rows[#rows + 1] = { cells = { ItemText(l.i, l.q), ns.GREY .. R.ItemKind(l.i).slot .. "|r", l.src or (ns.GREY .. L.RSTATS_TRASH .. "|r"),
+                ns.GREY .. l.raid .. ", " .. date("%d %b", l.at) .. "|r" }, item = l.i }
+        end
+        y.loot.Set(rows, L.RYOU_LOOT_EMPTY)
+    end
+end
+
+ns.Listen("ITEM_LOADED", function() if UI.Showing("raids") then UI.Dirty() end end)

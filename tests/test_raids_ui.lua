@@ -78,7 +78,7 @@ check(Raids.StatusOf(e, "Bluey Heeler") == "signed", "a second click takes Bluey
 p.detail.back:Click(); Tick(1)
 check(p.list:IsShown() and p.list.rows[1]:IsShown() and p.list.rows[1].cells[3]:GetText():find("Onyxia", 1, true), "Raids lists it")
 check(p.list.rows[1].mine and p.list.rows[1].edge:IsShown() and p.list.hint:IsShown(), "it's mine: a gold row with the gold edge, and the hint says so")
-check(#p.viewBtns == 4 and p.viewBtns[1]:GetText() == L.RAIDS_VIEW_ALL, "one Raids button (no My raids)")
+check(#p.viewBtns == 5 and p.viewBtns[1]:GetText() == L.RAIDS_VIEW_ALL, "one Raids button (no My raids)")
 p.list.rows[1]:Click(); Tick(1)
 check(p.detail:IsShown() and p.sel == key, "clicking the row opens it")
 
@@ -175,35 +175,118 @@ INJECT("YNM", Msg({ t = "RLX", id = "9-1" }), "GUILD", "Bluey Heeler"); Tick(1)
 check(#Raids.Loot() == 1, "a removal from someone who didn't run it does nothing")
 INJECT("YNM", Msg({ t = "RLX", id = "9-1" }), "GUILD", "Bingo Heeler"); Tick(1)
 check(#Raids.Loot() == 0, "from whoever ran it, it goes")
--- Attendance: raid nights' credit per guildie, sortable, over 4 / 12 / 26 weeks.
+-- Stats (the guild's raid stats, no player names) and You (my own numbers): click through both.
 do
     local RN = ns.RaidNight
     local now = GetServerTime()
     local nights = RN.Nights()
-    nights["a@1"] = { k = "a@1", r = "bd", at = now - 2 * 86400, nv = 1, m = { ns.me, "Bluey Heeler", "Bingo Heeler" },
-        c = { "SHAMAN", "WARRIOR", "PRIEST" }, ro = { "h", "t", "h" }, x = {}, l = {}, g = 0,
-        e = { { i = 1, n = "A", s = now - 2 * 86400, f = now - 2 * 86400 + 60, o = 1 },
-              { i = 2, n = "B", s = now - 2 * 86400 + 600, f = now - 2 * 86400 + 700, o = 1, k = { 1, 2 } },
-              { i = 3, n = "C", s = now - 2 * 86400 + 900, f = now - 2 * 86400 + 950, o = 0 } } }
-    nights["b@1"] = { k = "b@1", r = "on", at = now - 50 * 86400, nv = 1, m = { "Bingo Heeler" }, c = { "PRIEST" }, ro = { "h" },
-        x = {}, l = {}, g = 0, e = { { i = 1084, n = "Onyxia", s = now - 50 * 86400, f = now - 50 * 86400 + 300, o = 1 } } }
-    p.viewBtns[4]:Click(); Tick(1)
-    check(p.att:IsShown() and not p.loot:IsShown(), "Attendance view shows")
-    local b = p.att
-    local function Row(name)
-        for _, r in ipairs(b.rows) do if r:IsShown() and r.key == name then return r end end
+    -- Every text under a frame that's showing (to look for names).
+    local function Texts(root)
+        local out = {}
+        for _, o in ipairs(CREATED) do
+            if o._kind == "FontString" and type(o._text) == "string" and o._text ~= "" then
+                local f, shown, inside = o, true, false
+                while f do
+                    if f._shown == false then shown = false end
+                    if f == root then inside = true; break end
+                    f = f._parent
+                end
+                if inside and shown then out[#out + 1] = o._text end
+            end
+        end
+        return table.concat(out, "\n")
     end
-    check(Row(ns.me) and Row("Bluey Heeler") and Row("Bingo Heeler"), "4 weeks: the three of us")
-    check(Row(ns.me).cells[3]:GetText() == "2" and Row("Bingo Heeler").cells[3]:GetText() == "1", "kills: me 2, Bingo 1 (not there at the 2nd); wipes don't count")
-    check(b.rows[1].key ~= "Bingo Heeler", "sorted by boss kills, most first")
-    check(b.me:GetText():find("1 raids, 2 boss kills, 1 of the last 4 weeks", 1, true), "my own line: " .. tostring(b.me:GetText()))
-    b.weekBtns[2]:Click(); Tick(1)
-    check(Row("Bingo Heeler").cells[2]:GetText() == "2" and Row("Bingo Heeler").cells[4]:GetText() == "2 of 12", "12 weeks: Bingo's Onyxia night counts too")
-    b.heads[1]:Click(); Tick(1)
-    check(b.rows[1].key == "Bingo Heeler", "sort by name (A-Z)")
-    local tip = p.AttTip("Bingo Heeler")
-    check(#tip == 3 and tip[2]:find("Onyxia", 1, true) == nil and tip[3]:find("Onyxia's Lair", 1, true), "the tooltip lists their nights")
-    nights["a@1"], nights["b@1"] = nil, nil
+    local at = now - 2 * 86400
+    nights["a@1"] = { k = "a@1", r = "bd", at = at, nv = 1, m = { ns.me, "Bluey Heeler", "Bingo Heeler" },
+        c = { "SHAMAN", "WARRIOR", "PRIEST" }, ro = { "h", "t", "h" }, x = {}, g = 300000, pa = at, pi = 3, ps = 4, p = "x",
+        l = { { i = 5001, e = 2, c = "WARRIOR", q = 4 }, { i = 5002, e = 0, c = "PRIEST", q = 3 } },
+        e = { { i = 1, n = "Boss one", s = at + 60, f = at + 120, o = 0, dn = 3 },
+              { i = 1, n = "Boss one", s = at + 600, f = at + 700, o = 1, md = 100, dd = 90000, hd = 20000, dn = 1,
+                cm = { { "WARRIOR", 3, 60000, 0 }, { "PRIEST", 1, 1000, 20000 } } } } }
+    nights["b@1"] = { k = "b@1", r = "bd", at = at - 7 * 86400, nv = 1, m = { "Bingo Heeler" }, c = { "PRIEST" }, ro = { "h" },
+        x = {}, l = {}, g = 0, e = { { i = 1, n = "Boss one", s = at - 7 * 86400, f = at - 7 * 86400 + 150, o = 1 } } }
+    RN.Mine()["a@1"] = { r = "bd", at = at, p = { { i = 1, n = "Boss one", o = 1, s = at + 600, f = at + 700, dd = 30000, hd = 100, td = 500, dead = 1 } },
+        l = { { i = 5003, q = 4, b = "Boss one" } } }
+    check(#p.viewBtns == 5 and p.viewBtns[4]:GetText() == L.RAIDS_VIEW_STATS and p.viewBtns[5]:GetText() == L.RAIDS_VIEW_YOU,
+        "the bar: Raids, Raid roll, Loot, Stats, You")
+    p.viewBtns[4]:Click(); Tick(1)
+    local st = p.stats
+    check(st:IsShown() and st.ov:IsShown() and not st.rp:IsShown() and not p.loot:IsShown() and not p.you:IsShown(), "Stats opens on the overview")
+    local o = st.ov
+    o.range[2]:Click(); Tick(1)
+    check(o.tiles[1].value:GetText() == "2" and o.tiles[2].value:GetText() == "2" and o.tiles[4].value:GetText() == "1",
+        "4 weeks: 2 raids, 2 kills, 1 wipe")
+    check(o.tiles[3].value:GetText() == "100%" and o.tiles[5].value:GetText() == "1", "attendance 100%, 1 epic")
+    o.range[1]:Click(); Tick(1)
+    check(o.tiles[1].value:GetText() == "1" and o.tiles[1].delta:GetText():find(L.RSTATS_SAME, 1, true), "This reset: 1 raid, same as the reset before")
+    check(o.cards[1].bosses:GetText():find("1 / 1", 1, true) and o.cards[2].status:GetText():find(L.RSTATS_NOT_YET, 1, true),
+        "cards: Barrow 1/1 this reset, Hyjal not raided yet")
+    -- Every lower panel.
+    for i = 1, #o.tabBtns do
+        o.tabBtns[i]:Click(); Tick(1)
+        local name = o.TABS[i]
+        local f = o[name].frame or o[name]
+        check(f:IsShown(), "overview panel " .. name .. " shows")
+    end
+    o.tabBtns[1]:Click(); Tick(1)
+    check(o.recent.rows[1]:IsShown() and o.recent.rows[1].cells[2]:GetText():find("Barrow Deeps", 1, true), "Recent raids lists Barrow")
+    local text = Texts(st)
+    check(not text:find("Heeler", 1, true) and not text:find(ns.me, 1, true), "no player names on the overview")
+    -- Open the raid.
+    o.recent.rows[1]:Click(); Tick(1)
+    local r = st.rp
+    check(r:IsShown() and not o:IsShown() and r.title:GetText():find("Barrow Deeps", 1, true), "a row opens that raid")
+    check(r.tiles[3].value:GetText() == "1" and r.tiles[4].value:GetText() == "4" and r.tiles[6].value:GetText() == "1", "its tiles: 1 wipe, 4 deaths, 1 epic")
+    check(r.tl.segs[1]:IsShown() and r.tl.segs[2]:IsShown(), "the timeline has the wipe and the kill")
+    check(r.prev:IsEnabled() and not r.next:IsEnabled(), "an older raid to step back to, nothing newer")
+    for i = 1, #r.tabBtns do
+        r.tabBtns[i]:Click(); Tick(1)
+        check(#ERRORS == 0, "report tab " .. r.TABS[i] .. " shows (" .. tostring(ERRORS[1]) .. ")")
+    end
+    r.tabBtns[3]:Click(); Tick(1)
+    check(r.meter.rows[1]:IsShown() and r.meter.rows[1].cells[1]:GetText():find("WARRIOR", 1, true)
+        and r.meter.rows[2]:IsShown() and r.meter.rows[2].cells[1]:GetText():find("PRIEST", 1, true),
+        "damage & healing: every class shown, the lone priest too")
+    r.tabBtns[4]:Click(); Tick(1)
+    check(r.loot.rows[1]:IsShown() and r.loot.rows[2]:IsShown() and r.lootCounts:GetText():find("2 drops", 1, true), "loot: both drops")
+    r.filterBtns[3]:Click(); Tick(1)
+    check(r.loot.rows[1]:IsShown() and not r.loot.rows[2]:IsShown(), "Trash filter: one")
+    r.filterBtns[1]:Click(); Tick(1)
+    nights["b@1"].l = { { i = 5009, e = 1, c = "PRIEST", q = 4 } }
+    ns.settings.raidStatsPeriod = "4"
+    r.scope:SetChecked(true); r.scope:Click(); Tick(1)
+    check(ns.settings.raidLootAll and r.lootCounts:GetText():find("3 drops", 1, true), "All raids ticked: the raid before's loot too")
+    r.scope:SetChecked(false); r.scope:Click(); Tick(1)
+    check(r.lootCounts:GetText():find("2 drops", 1, true), "unticked: this raid only")
+    text = Texts(st)
+    check(not text:find("Heeler", 1, true) and not text:find(ns.me, 1, true), "no player names in the raid report")
+    r.prev:Click(); Tick(1)
+    check(st.night == "b@1" and r.next:IsEnabled(), "< steps to the raid before")
+    r.back:Click(); Tick(1)
+    check(st.ov:IsShown() and st.night == nil, "< Overview goes back")
+    -- You.
+    p.viewBtns[5]:Click(); Tick(1)
+    local y = p.you
+    check(y:IsShown() and not st:IsShown(), "You shows")
+    y.range[2]:Click(); Tick(1)
+    check(y.tiles[1].value:GetText() == "1" and y.tiles[2].value:GetText() == "1" and y.tiles[4].value:GetText() == "1"
+        and y.tiles[5].value:GetText() == "1", "my tiles: 1 raid, 1 kill, 1 death, 1 item")
+    check(y.bosses.rows[1]:IsShown() and y.bosses.rows[1].cells[4]:GetText() == "300", "my Boss one: 300 damage a second")
+    y.tabBtns[2]:Click(); Tick(1)
+    check(y.nights.rows[1]:IsShown(), "my raids")
+    y.tabBtns[3]:Click(); Tick(1)
+    check(y.loot.rows[1]:IsShown() and y.loot.rows[1].data.item == 5003, "my loot, with its item tooltip")
+    text = Texts(y)
+    check(not text:find("Heeler", 1, true), "no other player's name on the You page")
+    -- An old Attendance setting opens You.
+    ns.settings.raidView = "att"; UI.Dirty(); Tick(1)
+    check(p.you:IsShown() and p.viewBtns[5].sel:IsShown(), "a saved Attendance view opens You")
+    -- Stats again from a raid report: back to the overview.
+    p.viewBtns[4]:Click(); Tick(1)
+    st.OpenNight("a@1"); Tick(1)
+    p.viewBtns[4]:Click(); Tick(1)
+    check(st.ov:IsShown(), "Stats again: back to the overview")
+    nights["a@1"], nights["b@1"], RN.Mine()["a@1"] = nil, nil, nil
     p.viewBtns[1]:Click(); Tick(1)
 end
 

@@ -224,6 +224,51 @@ local T2 = {}
 RN.Fold(back, T2)
 check(T2.damage["on:1084"] == 50000 and T2.deaths["on:1084"] == 1 and T2.meterN["on:1084"] == 1,
     "all-time totals add up the meter's numbers")
+
+-- By class (the stats pages' class averages) and my own row (the You page: kept here, never sent).
+READ[0] = { totalAmount = 50000, combatSources = {
+    { name = "A", classFilename = "MAGE", totalAmount = 30000, isLocalPlayer = true },
+    { name = "B", classFilename = "MAGE", totalAmount = 15000 }, { name = "C", classFilename = "PRIEST", totalAmount = 5000 } } }
+READ[2] = { totalAmount = 9000, combatSources = { { name = "C", classFilename = "PRIEST", totalAmount = 8000 },
+    { name = "A", classFilename = "MAGE", totalAmount = 1000, isLocalPlayer = true } } }
+READ[7] = { totalAmount = 12000, combatSources = { { name = "A", classFilename = "MAGE", totalAmount = 4000, isLocalPlayer = true } } }
+READ[9] = { combatSources = { { name = "A", isLocalPlayer = true } } }
+FireEvent("ENCOUNTER_START", 1084, "Onyxia", 1, 40)
+Tick(88)
+FireEvent("ENCOUNTER_END", 1084, "Onyxia", 1, 40, 1)
+Tick(10)
+local pc = cur.e[#cur.e]
+local cmBy = {}
+for _, c in ipairs(pc.cm or {}) do cmBy[c[1]] = c end
+check(cmBy.MAGE and cmBy.MAGE[2] == 2 and cmBy.MAGE[3] == 45000 and cmBy.MAGE[4] == 1000 and cmBy.PRIEST
+    and cmBy.PRIEST[2] == 1 and cmBy.PRIEST[4] == 8000, "by class: players, damage, healing")
+local mineRec = RN.Mine()[cur.k]
+local mp = mineRec and mineRec.p[#mineRec.p]
+check(mp and mp.dd == 30000 and mp.hd == 1000 and mp.td == 4000 and mp.dead == 1 and mp.n == "Onyxia" and mp.o == 1,
+    "my own row goes into my own record")
+local back2 = RN.Clean({ t = "RN", n = cur.k, r = cur.r, at = cur.at, nv = cur.nv, m = cur.m, c = cur.c, ro = cur.ro, x = {}, e = cur.e, l = {} })
+check(back2 and #back2.e[#back2.e].cm == 2, "class sums survive the trip")
+local bad = RN.Clean({ t = "RN", n = cur.k, r = cur.r, at = cur.at, nv = cur.nv, m = cur.m, c = cur.c, ro = cur.ro, x = {},
+    e = { { i = 1, s = 1, f = 2, o = 1, cm = { { "NOTACLASS", 1, 5, 5 }, { "MAGE", "x", 5, 5 }, "junk" } } }, l = {} })
+check(bad and bad.e[1].cm == nil, "junk class sums are dropped")
+-- My numbers are never in a message: send the night and look through everything ever sent.
+RN.Send(cur)
+Tick(30)
+local function Has(t, depth)
+    if depth > 8 or type(t) ~= "table" then return false end
+    for k, v in pairs(t) do
+        if k == "dead" or k == "raidMe" or v == 30000 or Has(v, depth + 1) then return true end
+    end
+    return false
+end
+local leaked = false
+for _, msg in ipairs(OUT) do if Has(msg, 0) then leaked = true end end
+check(not leaked and #OUT > 0, "my own numbers never appear in a sent message")
+-- Loot I got and the night's new key: my record followed Bluey's key (the earlier night).
+local bm = RN.Mine()[theirs.n]
+check(bm and #bm.p >= 2 and bm.p[1].o == 0 and bm.p[2].o == 1, "my record moved to the recorder's key with my pulls")
+check(bm and #bm.l == 1 and bm.l[1].i == 5002 and bm.l[1].b == "Gravelord", "my own loot is in it (only mine, with its boss)")
+check(RN.Mine()[ns.me .. "@" .. theirs.at] == nil, "nothing left under my old key")
 C_DamageMeter = nil
 
 -- A raid that isn't ours (or a name we didn't guess) is still recorded, as another raid with its name.

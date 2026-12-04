@@ -49,6 +49,7 @@ ClanMeet.lua
 ClanChallenge.lua
 Raids.lua
 RaidNight.lua
+RaidStats.lua
 ClanRoll.lua
 Recruit.lua
 Breakdown.lua
@@ -88,6 +89,7 @@ UI\GMMilestones.lua
 UI\GM.lua
 UI\Settings.lua
 UI\Leveling.lua
+UI\RaidStats.lua
 UI\Raids.lua
 UI\Recruit.lua
 UI\GuildButton.lua

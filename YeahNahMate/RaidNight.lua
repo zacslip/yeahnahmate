@@ -258,6 +258,7 @@ local pull = nil                 -- { id, name, s } the boss fight going on now
 local heard = {}                 -- night key -> pulls in the newest copy heard from someone else
 
 local function Packed(n)
+    -- Only these fields go: my own numbers (raidMe) are never part of a night.
     return { t = "RN", n = n.k, r = n.r, zn = n.zn, at = n.at, p = n.p, pa = n.pa, pi = n.pi, ps = n.ps, m = n.m, c = n.c,
         ro = n.ro, x = n.x, e = n.e, l = n.l, g = n.g, nv = n.nv }
 end
@@ -291,7 +292,30 @@ local function MeterType(name, fallback)
     return (type(e) == "table" and type(e[name]) == "number") and e[name] or fallback
 end
 
--- The newest fight on the meter: { dd, hd, td, dn, md } (md = its length in seconds), or nil.
+-- One meter list's rows: per class { n = players, sum }, and my own row's amount (isLocalPlayer).
+local function Rows(r, byClass, key)
+    local mine
+    if not r or type(r.combatSources) ~= "table" then return nil end
+    for _, row in ipairs(r.combatSources) do
+        if type(row) == "table" then
+            local cls = Public(row.classFilename, "string")
+            local amt = Public(row.totalAmount, "number")
+            local who = Public(row.name, "string") or Public(row.sourceGUID, "string")
+            if row.isLocalPlayer == true and amt then mine = math.floor(amt) end
+            if cls and amt and amt >= 0 then
+                local c = byClass[cls]
+                if not c then c = { who = {}, n = 0, dd = 0, hd = 0 }; byClass[cls] = c end
+                if who and not c.who[who] then c.who[who] = true; c.n = c.n + 1 end
+                c[key] = c[key] + math.floor(amt)
+            end
+        end
+    end
+    return mine
+end
+
+-- The newest fight on the meter: { dd, hd, td, dn, md, cm, me } (md = its length in seconds), or nil.
+-- cm = per class { class, players, damage, healing } (shown only as class averages, never per player);
+-- me = my own row { dd, hd, td, dead }: kept on this PC only (raidMe), never sent.
 function RN.ReadMeter()
     local dm = C_DamageMeter
     if type(dm) ~= "table" or not dm.GetAvailableCombatSessions or not dm.GetCombatSessionFromID then return nil end
@@ -310,11 +334,27 @@ function RN.ReadMeter()
         return v and v >= 0 and math.floor(v) or nil
     end
     local out = { md = Public(last.durationSeconds, "number") }
-    out.dd, out.hd, out.td = Total(Read("DamageDone", 0)), Total(Read("HealingDone", 2)), Total(Read("DamageTaken", 7))
+    local rd, rh, rt = Read("DamageDone", 0), Read("HealingDone", 2), Read("DamageTaken", 7)
+    out.dd, out.hd, out.td = Total(rd), Total(rh), Total(rt)
     local d = Read("Deaths", 9)                   -- one row per death (its total stays 0)
-    if d and type(d.combatSources) == "table" then out.dn = #d.combatSources end
+    local dead = 0
+    if d and type(d.combatSources) == "table" then
+        out.dn = #d.combatSources
+        for _, row in ipairs(d.combatSources) do
+            if type(row) == "table" and row.isLocalPlayer == true then dead = dead + 1 end
+        end
+    end
     if out.md then out.md = math.floor(out.md + 0.5) end
     if not out.dd and not out.hd and not out.dn then return nil end
+    local byClass = {}
+    local myD = Rows(rd, byClass, "dd")
+    local myH = Rows(rh, byClass, "hd")
+    local myT = Rows(rt, {}, "dd")
+    local cm = {}
+    for cls, c in pairs(byClass) do cm[#cm + 1] = { cls, c.n, c.dd, c.hd } end
+    table.sort(cm, function(a, b) return a[1] < b[1] end)
+    if #cm > 0 then out.cm = cm end
+    if myD or myH or myT or dead > 0 then out.me = { dd = myD or 0, hd = myH or 0, td = myT or 0, dead = dead } end
     return out
 end
 
@@ -327,7 +367,54 @@ function RN.MeterOnPull(e, m)
         return false
     end
     e.dd, e.hd, e.td, e.dn, e.md = m.dd, m.hd, m.td, m.dn, m.md
+    if e.o == 1 then e.cm = m.cm end             -- class averages: kills only
     return true
+end
+
+---------------------------------------------------------------------------------------------------
+-- My own raid numbers (the You page): kept on this PC only, for this character. Never in a message:
+-- Packed() lists what's sent, and none of this is in a night. Each record holds its own copy of every
+-- pull (boss, kill or wipe, times) so it never depends on the shared night's pull order.
+--   raidMe[me][night key] = { r, zn, at, dev, p = { { i, n, o, s, f, dd, hd, td, dead } }, l = { { i, q, b } } }
+--   raidMeTotals[me] = all-time sums, folded from records about to be pruned.
+
+function RN.Mine()
+    local g = ns.GuildData()
+    if not g or not ns.me then return {} end
+    if type(g.raidMe) ~= "table" then g.raidMe = {} end
+    if type(g.raidMe[ns.me]) ~= "table" then g.raidMe[ns.me] = {} end
+    return g.raidMe[ns.me]
+end
+function RN.MineTotals()
+    local g = ns.GuildData()
+    if not g or not ns.me then return {} end
+    if type(g.raidMeTotals) ~= "table" then g.raidMeTotals = {} end
+    if type(g.raidMeTotals[ns.me]) ~= "table" then g.raidMeTotals[ns.me] = {} end
+    return g.raidMeTotals[ns.me]
+end
+
+-- My record for a night (made the first time it's needed).
+function RN.MeFor(n)
+    local all = RN.Mine()
+    local me = all[n.k]
+    if not me then
+        me = { r = n.r, zn = n.zn, at = n.at, dev = n.dev, p = {}, l = {} }
+        all[n.k] = me
+    end
+    return me
+end
+
+-- A pull into my record; returns it so the meter row can be added once it's read.
+local function MePull(n, e)
+    local me = RN.MeFor(n)
+    if #me.p >= RN.MAX_E then return nil end
+    local p = { i = e.i, n = e.n, o = e.o, s = e.s, f = e.f }
+    me.p[#me.p + 1] = p
+    return p
+end
+local function MeMeter(p, m)
+    if not p or not m or not m.me then return end
+    p.dd, p.hd, p.td, p.dead = m.me.dd, m.me.hd, m.me.td, m.me.dead
 end
 
 -- After a pull: wait till I'm out of combat (at most 60 s), read the meter, then go on.
@@ -364,10 +451,13 @@ function RN.OnPullEnd(id, name, success)
     local e = { i = id, n = name and ns.CutLetters(name, 40) or "?", s = s, f = now, o = ok and 1 or 0,
         k = (ok and not all) and present or nil }
     n.e[#n.e + 1] = e
+    local mine = MePull(n, e)
     n.lt, n.nv = now, math.max(now, n.nv + 1)
     ns.Fire("RAID_NIGHT")
     AfterFight(function()
-        if RN.MeterOnPull(e, RN.ReadMeter()) then
+        local m = RN.ReadMeter()
+        if RN.MeterOnPull(e, m) then
+            MeMeter(mine, m)
             n.nv = math.max(Now(), n.nv + 1)
             ns.Fire("RAID_NIGHT")
         end
@@ -406,6 +496,7 @@ function RN.BackupKill(id, name, how)
     local present, all = TakeGroup(n)
     n.e[#n.e + 1] = { i = (id and id > 0) and id or NameId(Loose(name)), n = ns.CutLetters(name, 40), s = now, f = now, o = 1,
         k = (not all) and present or nil, b = 1 }
+    MePull(n, n.e[#n.e])
     n.lt, n.nv = now, math.max(now, n.nv + 1)
     ns.Log("raid record: " .. name .. " kill caught by the backup (" .. how .. ")")
     ns.Fire("RAID_NIGHT")
@@ -489,6 +580,10 @@ function RN.OnLoot(link, looter)
     if q < (src > 0 and 2 or 3) then return false end
     if #n.l >= RN.MAX_L then return false end
     n.l[#n.l + 1] = { i = id, e = src, c = ClassOfLooter(looter), q = q }
+    if looter == ns.me then
+        local me = RN.MeFor(n)
+        if #me.l < RN.MAX_L then me.l[#me.l + 1] = { i = id, q = q, b = src > 0 and n.e[src].n or nil } end
+    end
     n.lt, n.nv = Now(), math.max(Now(), n.nv + 1)
     ns.Fire("RAID_NIGHT")
     return true
@@ -601,6 +696,16 @@ function RN.Clean(msg)
             n.e[i] = { i = id, n = type(e.n) == "string" and ns.CutLetters(e.n, 40) or "?", s = s, f = f,
                 o = e.o == 1 and 1 or 0, k = k, dd = Num(e.dd, 0, 2 ^ 40), hd = Num(e.hd, 0, 2 ^ 40),
                 td = Num(e.td, 0, 2 ^ 40), dn = Num(e.dn, 0, 200), md = Num(e.md, 0, 86400), b = e.b == 1 and 1 or nil }
+            if type(e.cm) == "table" and e.o == 1 then
+                local cm = {}
+                for j = 1, math.min(#e.cm, 16) do
+                    local c = e.cm[j]
+                    local cls = type(c) == "table" and Class(c[1])
+                    local np = type(c) == "table" and Num(c[2], 1, RN.MAX_M * 2)
+                    if cls and cls ~= "?" and np then cm[#cm + 1] = { cls, np, Num(c[3], 0, 2 ^ 40) or 0, Num(c[4], 0, 2 ^ 40) or 0 } end
+                end
+                if #cm > 0 then n.e[i].cm = cm end
+            end
             n.lt = math.max(n.lt, f)
         end
     end
@@ -629,6 +734,20 @@ function RN.Take(n, from)
     local cur = RN.Current()
     if cur and cur.k ~= n.k and cur.r == n.r and InMembers(n, ns.me) and math.abs(cur.at - n.at) <= RN.GAP then
         list[cur.k] = nil
+        -- My own record follows the night to its new key (added to one already there).
+        local mine = RN.Mine()
+        local old = mine[cur.k]
+        if old then
+            mine[cur.k] = nil
+            local into = mine[n.k]
+            if into then
+                for _, x in ipairs(old.p) do into.p[#into.p + 1] = x end
+                for _, x in ipairs(old.l) do into.l[#into.l + 1] = x end
+                into.at = math.min(into.at, old.at)
+            else
+                mine[n.k] = old
+            end
+        end
         RN.cur = n.k
         n.mine = true
         if not list[n.k] or n.nv > list[n.k].nv then list[n.k] = n end
@@ -752,8 +871,47 @@ function RN.Fold(n, T)
         Add(Sub(T, "items"), l.i)
         Add(Sub(T, "quality"), l.q)
         Add(Sub(T, "lootClass"), l.c)
+        if l.q >= 4 then Add(Sub(T, "epicClass"), l.c) end
+    end
+    -- Attendance against the raid post, and starting on time (ns.RaidStats has the rules).
+    local att = ns.RaidStats and ns.RaidStats.NightAttendance(n)
+    if att then T.attSum, T.attN = (T.attSum or 0) + att, (T.attN or 0) + 1 end
+    local onTime = ns.RaidStats and ns.RaidStats.OnTime(n)
+    if onTime ~= nil then T.onTimeN, T.onTimeYes = (T.onTimeN or 0) + 1, (T.onTimeYes or 0) + (onTime and 1 or 0) end
+    for _, e in ipairs(n.e) do
+        for _, c in ipairs(e.cm or {}) do         -- class sums for the damage & healing averages
+            local key = c[1]
+            Add(Sub(T, "cmN"), key, c[2])
+            Add(Sub(T, "cmDD"), key, c[3])
+            Add(Sub(T, "cmHD"), key, c[4])
+            Add(Sub(T, "cmSecs"), key, c[2] * math.max(1, e.md or (e.f - e.s)))
+        end
     end
     T.since = math.min(T.since or n.at, n.at)
+end
+
+-- My own record into my all-time totals (per boss: kills, wipes, damage, healing, taken, deaths, secs).
+function RN.FoldMine(me, T)
+    T = T or RN.MineTotals()
+    Add(T, "nights")
+    for _, p in ipairs(me.p) do
+        local b = (me.r == RN.OTHER and ("xx/" .. (me.zn or "?")) or me.r) .. ":" .. p.i
+        Sub(T, "boss")[b] = p.n
+        if p.o == 1 then Add(Sub(T, "kills"), b) else Add(Sub(T, "wipes"), b) end
+        Add(Sub(T, "dead"), b, p.dead or 0)
+        if p.dd then
+            Add(Sub(T, "meterN"), b)
+            Add(Sub(T, "dd"), b, p.dd)
+            Add(Sub(T, "hd"), b, p.hd or 0)
+            Add(Sub(T, "td"), b, p.td or 0)
+            Add(Sub(T, "secs"), b, math.max(1, p.f - p.s))
+            local dps = p.dd / math.max(1, p.f - p.s)
+            local best = Sub(T, "bestDps")
+            if p.o == 1 and (not best[b] or dps > best[b]) then best[b] = dps end
+        end
+    end
+    Add(T, "items", #me.l)
+    T.since = math.min(T.since or me.at, me.at)
 end
 
 function RN.Prune()
@@ -763,6 +921,13 @@ function RN.Prune()
             if not night.dev then RN.Fold(night) end
             list[k] = nil
             n = n + 1
+        end
+    end
+    local mine = RN.Mine()
+    for k, me in pairs(mine) do
+        if (me.at or 0) < cut then
+            if not me.dev then RN.FoldMine(me) end
+            mine[k] = nil
         end
     end
     if n > 0 then ns.Log("raid record: " .. n .. " old raid(s) folded into the all-time totals") end
@@ -860,13 +1025,16 @@ ns.devCommands.raidpull = function(arg)
     local e = { i = 90001 + fakeBoss, n = "Fake boss " .. (fakeBoss + 1), s = now - secs, f = now, o = ok and 1 or 0,
         k = (ok and not all) and present or nil }
     n.e[#n.e + 1] = e
-    RN.MeterOnPull(e, m)
+    local mine = MePull(n, e)
+    if RN.MeterOnPull(e, m) then MeMeter(mine, m) end
     n.lt, n.nv = now, math.max(now, n.nv + 1)
     ns.Fire("RAID_NIGHT")
     ns.Print(string.format("(dev) Fake boss %d %s after %d:%02d. %d in the raid. %s Nothing was sent.", fakeBoss + 1,
         ok and "killed" or "wiped", math.floor(secs / 60), secs % 60, #n.m,
-        e.dd and string.format("Meter (your last real fight): damage %d, healing %d, taken %d, deaths %d.",
-            e.dd or 0, e.hd or 0, e.td or 0, e.dn or 0) or "No meter fight to read (kill a mob first)."))
+        e.dd and string.format("Meter (your last real fight): damage %d, healing %d, taken %d, deaths %d.%s",
+            e.dd or 0, e.hd or 0, e.td or 0, e.dn or 0,
+            (mine and mine.dd) and string.format(" You: damage %d, healing %d, deaths %d.", mine.dd, mine.hd or 0, mine.dead or 0) or "")
+            or "No meter fight to read (kill a mob first)."))
 end
 
 -- /ynm dev raidlootfake   three fake drops in my pretend night (looters' classes from the group).
@@ -893,8 +1061,12 @@ ns.devCommands.raidhistory = function()
         for _, code in ipairs({ "bd", "hy", "on" }) do
             local r = ns.RaidData.BY_CODE[code]
             local at = now - w * 7 * DAY - ({ bd = 1, hy = 3, on = 5 })[code] * DAY
-            local n = { k = "dev:" .. code .. ":" .. w, r = code, at = at, lt = at, by = ns.me, m = { ns.me }, c = { "SHAMAN" },
-                ro = { "h" }, x = {}, e = {}, l = {}, g = math.random(50, 400) * 10000, nv = at, dev = true }
+            local myClass = select(2, UnitClass("player")) or "SHAMAN"
+            local n = { k = "dev:" .. code .. ":" .. w, r = code, at = at, lt = at, by = ns.me, m = { ns.me }, c = { myClass },
+                ro = { "h" }, x = {}, e = {}, l = {}, g = math.random(50, 400) * 10000, nv = at, dev = true,
+                p = "dev-post", pa = at - math.random(-10, 25) * 60, pi = r.size, ps = r.size + math.random(0, 6) }
+            local me = { r = code, at = at, dev = true, p = {}, l = {} }
+            RN.Mine()[n.k] = me
             for i = 1, math.min(r.size, #fakes) - 1 do
                 local f = fakes[(i + w * 3) % #fakes + 1]
                 local dupe = false
@@ -907,20 +1079,38 @@ ns.devCommands.raidhistory = function()
             local bosses = ({ bd = 8, hy = 13, on = 1 })[code]
             local reached = math.min(bosses, math.random(math.max(1, bosses - 3), bosses))
             for b = 1, reached do
+                local bossName = code == "on" and "Onyxia" or ("Fake boss " .. b)
                 t = t + math.random(300, 900)
                 for _ = 1, (math.random() < 0.3) and 1 or 0 do
-                    n.e[#n.e + 1] = { i = 90000 + b, n = "Fake boss " .. b, s = t, f = t + math.random(40, 150), o = 0 }
+                    local ws = math.random(40, 150)
+                    n.e[#n.e + 1] = { i = 90000 + b, n = bossName, s = t, f = t + ws, o = 0, md = ws,
+                        dd = ws * #n.m * 300, hd = ws * #n.m * 90, td = ws * #n.m * 150, dn = math.random(2, #n.m) }
+                    me.p[#me.p + 1] = { i = 90000 + b, n = bossName, o = 0, s = t, f = t + ws, dd = ws * math.random(200, 400),
+                        hd = ws * math.random(20, 60), td = ws * math.random(100, 300), dead = math.random(0, 1) }
                     t = t + 400
                 end
                 local secs = math.random(70, 300)
                 local k
                 if math.random() < 0.3 then k = {}; for i = 1, #n.m - 1 do k[i] = i end end
-                n.e[#n.e + 1] = { i = 90000 + b, n = "Fake boss " .. b, s = t, f = t + secs, o = 1, k = k, md = secs,
+                -- The meter by class: each class's players and their damage / healing.
+                local per, cm = {}, {}
+                for _, cls in ipairs(n.c) do per[cls] = (per[cls] or 0) + 1 end
+                for cls, np in pairs(per) do
+                    local heals = cls == "PRIEST" or cls == "DRUID" or cls == "PALADIN" or cls == "SHAMAN"
+                    cm[#cm + 1] = { cls, np, secs * np * math.random(heals and 80 or 300, heals and 200 or 500),
+                        heals and secs * np * math.random(250, 450) or secs * np * math.random(0, 10) }
+                end
+                n.e[#n.e + 1] = { i = 90000 + b, n = bossName, s = t, f = t + secs, o = 1, k = k, md = secs,
                     dd = secs * #n.m * math.random(250, 450), hd = secs * #n.m * math.random(60, 120),
-                    td = secs * #n.m * math.random(80, 160), dn = math.random(0, 3) }
+                    td = secs * #n.m * math.random(80, 160), dn = math.random(0, 3), cm = cm }
+                me.p[#me.p + 1] = { i = 90000 + b, n = bossName, o = 1, s = t, f = t + secs, dd = secs * math.random(250, 450),
+                    hd = secs * math.random(20, 300), td = secs * math.random(80, 200), dead = (math.random() < 0.15) and 1 or 0 }
                 t = t + secs
                 for _ = 1, math.random(1, 3) do
-                    n.l[#n.l + 1] = { i = 17000 + math.random(1, 200), e = #n.e, c = n.c[math.random(#n.c)], q = math.random(3, 4) }
+                    local item, q = 17000 + math.random(1, 200), math.random(3, 4)
+                    local who = math.random(#n.c)
+                    n.l[#n.l + 1] = { i = item, e = #n.e, c = n.c[who], q = q }
+                    if who == 1 then me.l[#me.l + 1] = { i = item, q = q, b = bossName } end
                 end
             end
             n.lt = t
@@ -938,6 +1128,8 @@ function RN.ClearDev()
     for k, night in pairs(RN.Nights()) do
         if night.dev then RN.Nights()[k] = nil; n = n + 1 end
     end
+    local mine = RN.Mine()
+    for k, me in pairs(mine) do if me.dev then mine[k] = nil end end
     RN.pretend, pull = nil, nil
     if RN.cur and not RN.Nights()[RN.cur] then RN.cur = nil end
     ns.Fire("RAID_NIGHT")

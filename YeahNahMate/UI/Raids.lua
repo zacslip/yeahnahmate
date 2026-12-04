@@ -1,6 +1,6 @@
 -- Raids tab (Raids.lua has the rules). Laid out like the Clans tab: one bar along the top, the view
 -- under it.
---   Bar:   Raids | Raid roll | Loot | Attendance (kept after /reload), and Post a raid on the right.
+--   Bar:   Raids | Raid roll | Loot | Stats | You (kept after /reload), and Post a raid on the right.
 --   Raids: every raid that's on or to come, soonest first: day, time, raid, leader, In against the
 --          size, signed up, bench, and where I stand. Mine (posted, lead, joined) are gold rows with a
 --          gold edge (one list since 4 Dec: My raids was barely used). Click one to open it.
@@ -12,8 +12,8 @@
 --   Raid roll: my group on the left (leader crown, loot master's coin; the leader clicks a name to
 --          make them loot master), the roll panel on the right (UI/ClanRoll.lua, the raid copy).
 --   Loot: every raid roll's winner the guild has heard of, newest first; mine can be taken out.
---   Attendance: raid credit per guildie over 4 / 12 / 26 weeks (RaidNight.lua): nights, boss kills,
---          weeks raided, last raid. Credit = in the group and online at a boss kill; no bench credit.
+--   Stats: the guild's raid stats, no player names; You: my own raid numbers, only on this PC
+--          (both in UI/RaidStats.lua). The old Attendance table is gone (Zacslip, 4 Dec): You replaced it.
 local ADDON, ns = ...
 local L = ns.L
 local UI = ns.UI
@@ -29,9 +29,7 @@ local LINE_ROWS = 17
 local GROUP_W = 140
 local LOOT_ROWS = 18
 local SURE_FOR = 5
-local VIEWS = { "all", "roll", "loot", "att" }
-local ATT_ROWS = 15
-local ATT_WEEKS = { 4, 12, 26 }
+local VIEWS = { "all", "roll", "loot", "stats", "you" }
 local TICK = "|TInterface\\RaidFrame\\ReadyCheck-Ready:12:12|t"
 local LEADER_ICON = "|TInterface\\GroupFrame\\UI-Group-LeaderIcon:12:12|t"
 local LOOT_ICON = "|TInterface\\GroupFrame\\UI-Group-MasterLooter:12:12|t"
@@ -66,6 +64,7 @@ end
 local function View()
     local v = ns.settings.raidView
     if v == nil or v == "mine" then return "all" end     -- My raids is part of Raids now
+    if v == "att" then return "you" end                  -- Attendance became the You page
     return v
 end
 
@@ -332,151 +331,16 @@ local function BuildLoot(p)
     b:SetScript("OnMouseWheel", function(_, d) b.offset = math.max(0, b.offset - d * 3); UI.Dirty() end)
 end
 
--- Attendance: who got raid credit, over a period, sortable.
-local ATT_COLS = { { "name", 8, 230 }, { "nights", 244, 80 }, { "kills", 330, 90 }, { "weeks", 426, 120 }, { "last", 552, 176 } }
-local function AttWeeks() return ns.settings.raidAttWeeks or 4 end
-local function BuildAtt(p)
-    local b = Box(p, 0, -BAR_H, PAGE_W, H)
-    p.att = b
-    b.offset = 0
-    b.title = Text(b, "", "GameFontNormal", 10, -8, 230)
-    b.me = Text(b, "", "GameFontHighlightSmall", 244, -10, 290)
-    local labels = {}
-    for i, w in ipairs(ATT_WEEKS) do labels[i] = string.format(L.RAIDS_ATT_WEEKS, w) end
-    b.pickWeeks, b.weekBtns = UI.Choice(b, labels, PAGE_W - 3 * 60 - 14, -4, 60, function(i)
-        ns.settings.raidAttWeeks = ATT_WEEKS[i]
-        b.offset = 0
-        UI.Dirty()
-    end)
-    for _, btn in ipairs(b.weekBtns) do WithTip(btn, { L.RAIDS_ATT_PERIOD, L.RAIDS_ATT_PERIOD_TIP }) end
-    local heads = { L.RAIDS_ATT_PLAYER, L.RAIDS_ATT_NIGHTS, L.RAIDS_ATT_KILLS, L.RAIDS_ATT_WEEKS_COL, L.RAIDS_ATT_LAST }
-    b.heads = {}
-    for i, c in ipairs(ATT_COLS) do
-        local h = CreateFrame("Button", nil, b)
-        h:SetPoint("TOPLEFT", c[2] - 4, -26)
-        h:SetSize(c[3], 16)
-        h.label = Text(h, "", "GameFontNormalSmall", 4, -2, c[3] - 8)
-        h.text = heads[i]
-        h:SetScript("OnClick", function()
-            if ns.settings.raidAttSort == c[1] then ns.settings.raidAttDesc = not ns.settings.raidAttDesc
-            else ns.settings.raidAttSort, ns.settings.raidAttDesc = c[1], c[1] ~= "name" end
-            UI.Dirty()
-        end)
-        WithTip(h, { heads[i], L.RAIDS_ATT_SORT_TIP })
-        b.heads[i] = h
-    end
-    local line = b:CreateTexture(nil, "ARTWORK")
-    line:SetColorTexture(0.9, 0.76, 0.36, 0.5)
-    line:SetPoint("TOPLEFT", 6, -42)
-    line:SetSize(PAGE_W - 12, 1)
-    b.rows = {}
-    for i = 1, ATT_ROWS do
-        local r = Row(b, 4, -46 - (i - 1) * ROW_H, PAGE_W - 8, ROW_H - 1)
-        r.cells = {}
-        for j, c in ipairs(ATT_COLS) do r.cells[j] = Text(r, "", "GameFontHighlightSmall", c[2] - 4, -3, c[3]) end
-        r:SetScript("OnEnter", function(self)
-            self.hl:Show()
-            if self.key then Tip(self, p.AttTip(self.key)) end
-        end)
-        r:SetScript("OnLeave", function(self) self.hl:Hide(); NoTip() end)
-        b.rows[i] = r
-    end
-    b.empty = Text(b, "", "GameFontDisable", 12, -52, PAGE_W - 24)
-    b.empty:SetWordWrap(true)
-    b.empty:SetHeight(60)
-    b.empty:SetJustifyV("TOP")
-    b.note = Text(b, ns.GREY .. L.RAIDS_ATT_NOTE .. "|r", "GameFontDisableSmall", 10, -H + 18, 480)
-    b.shown = Text(b, "", "GameFontDisableSmall", PAGE_W - 220, -H + 18, 208, "RIGHT")
-    b:EnableMouseWheel(true)
-    b:SetScript("OnMouseWheel", function(_, d) b.offset = math.max(0, b.offset - d * 3); UI.Dirty() end)
-
-    -- A guildie's nights in the period, newest first, for the row's tooltip.
-    function p.AttTip(key)
-        local since = GetServerTime() - AttWeeks() * 7 * 86400
-        local lines = { Who(key) }
-        local shown = 0
-        for _, n in ipairs(ns.RaidNight.List(since)) do
-            local idx
-            for i, k in ipairs(n.m) do if k == key then idx = i end end
-            if idx then
-                local kills = 0
-                for _, e in ipairs(n.e) do
-                    if e.o == 1 then
-                        local there = not e.k
-                        for _, x in ipairs(e.k or {}) do if x == idx then there = true end end
-                        if there then kills = kills + 1 end
-                    end
-                end
-                if kills > 0 and shown < 8 then
-                    shown = shown + 1
-                    lines[#lines + 1] = string.format(L.RAIDS_ATT_TIP_NIGHT, UI.DayText(n.at), ns.RaidNight.RaidName(n), kills)
-                end
-            end
-        end
-        if shown == 0 then lines[#lines + 1] = L.RAIDS_ATT_TIP_NONE end
-        return lines
-    end
-end
-
-local function RefreshAtt(p)
-    local b = p.att
-    local weeks = AttWeeks()
-    for i, w in ipairs(ATT_WEEKS) do
-        local btn = b.weekBtns[i]
-        if w == weeks then btn:LockHighlight(); btn.sel:Show() else btn:UnlockHighlight(); btn.sel:Hide() end
-    end
-    local since = GetServerTime() - weeks * 7 * 86400
-    local att = ns.RaidNight.Attendance(since)
-    local list = {}
-    for key, a in pairs(att) do
-        a.key = key
-        list[#list + 1] = a
-    end
-    local sort, desc = ns.settings.raidAttSort or "kills", ns.settings.raidAttDesc
-    if ns.settings.raidAttSort == nil then desc = true end
-    table.sort(list, function(x, y)
-        local a, c
-        if sort == "name" then a, c = x.key, y.key else a, c = x[sort] or 0, y[sort] or 0 end
-        if a ~= c then if desc then return a > c end return a < c end
-        return x.key < y.key
-    end)
-    for i, h in ipairs(b.heads) do
-        local mark = ATT_COLS[i][1] == sort and (desc and " v" or " ^") or ""
-        h.label:SetText(ns.GOLD .. h.text .. mark .. "|r")
-    end
-    local n = #list
-    b.title:SetText(string.format(L.RAIDS_ATT_TITLE, n))
-    local mine = att[ns.me]
-    b.me:SetText(mine and string.format(L.RAIDS_ATT_ME, mine.nights, mine.kills, mine.weeks, weeks) or (ns.GREY .. L.RAIDS_ATT_ME_NONE .. "|r"))
-    b.empty:SetText(L.RAIDS_ATT_EMPTY)
-    b.empty:SetShown(n == 0)
-    local off = math.min(b.offset, math.max(0, n - ATT_ROWS))
-    b.offset = off
-    for i, r in ipairs(b.rows) do
-        local a = list[off + i]
-        r.key = a and a.key
-        if a then
-            local vals = { Who(a.key), tostring(a.nights), tostring(a.kills), string.format(L.RAIDS_ATT_OF, a.weeks, weeks),
-                ns.GREY .. UI.DayText(a.last) .. "|r" }
-            for j, cell in ipairs(r.cells) do cell:SetText(vals[j]) end
-            r.stripe:SetColorTexture(1, 1, 1, (a.key == ns.me) and 0.1 or ((i % 2 == 0) and 0.04 or 0))
-            r:Show()
-        else
-            r:Hide()
-        end
-    end
-    b.shown:SetText(n > ATT_ROWS and string.format(L.SHOWN, off + 1, math.min(n, off + ATT_ROWS), n) or "")
-end
-
 local function Build(p)
     thePage = p
     UI.raidsPage = p
-    local labels = { L.RAIDS_VIEW_ALL, L.RAIDS_VIEW_ROLL, L.RAIDS_VIEW_LOOT, L.RAIDS_VIEW_ATT }
-    p.pickView, p.viewBtns = UI.Choice(p, labels, 0, 0, { 70, 80, 56, 86 }, function(i)
+    local labels = { L.RAIDS_VIEW_ALL, L.RAIDS_VIEW_ROLL, L.RAIDS_VIEW_LOOT, L.RAIDS_VIEW_STATS, L.RAIDS_VIEW_YOU }
+    p.pickView, p.viewBtns = UI.Choice(p, labels, 0, 0, { 70, 80, 56, 60, 50 }, function(i)
         ns.settings.raidView = VIEWS[i]
         -- Back to the top of that view: out of an open raid or the post form (even if it's already picked).
         p.form, p.sel, p.sureCancel = nil, nil, nil
         if p.mode == "gather" then p.mode = nil end
+        if p.stats then p.stats.night = nil end         -- Stats again: back to the overview
         UI.Dirty()
     end)
     p.post = WithTip(Button(p, L.RAIDS_POST_BTN, 120, PAGE_W - 120, 0, function() p.OpenForm(nil) end, 22),
@@ -490,7 +354,7 @@ local function Build(p)
     BuildForm(p)
     BuildRoll(p)
     BuildLoot(p)
-    BuildAtt(p)
+    UI.RaidStatsBuild(p)
 
     -- Tooltip lines about a guildie's amulet and lockout for the raid that's open.
     function p.ReadyLines(name)
@@ -881,13 +745,15 @@ local function Refresh(p)
     p.group:SetShown(view == "roll")
     p.roll:SetShown(view == "roll")
     p.loot:SetShown(view == "loot")
-    p.att:SetShown(view == "att")
+    p.stats:SetShown(view == "stats")
+    p.you:SetShown(view == "you")
     p.barHint:SetText(view == "roll" and L.RAIDS_ROLL_HINT or "")
     if form then p.RefreshForm()
     elseif listView and not detail then RefreshList(p)
     elseif view == "roll" then RefreshRoll(p)
     elseif view == "loot" then RefreshLoot(p)
-    elseif view == "att" then RefreshAtt(p) end
+    elseif view == "stats" then UI.RaidStatsRefresh(p)
+    elseif view == "you" then UI.RaidYouRefresh(p) end
 end
 
 UI.AddPage("raids", Build, Refresh)
