@@ -11,7 +11,8 @@
 --   Post a raid: the raid (its size comes with it), the day, the time, weekly, a note.
 --   Raid roll: my group on the left (leader crown, loot master's coin; the leader clicks a name to
 --          make them loot master), the roll panel on the right (UI/ClanRoll.lua, the raid copy).
---   Loot: every raid roll's winner the guild has heard of, newest first; mine can be taken out.
+--   Loot: every raid roll's winner the guild has heard of, newest first; mine can be taken out. Each
+--          item has its icon (a question mark until the game knows it) and its rarity colour.
 --   Stats: the guild's raid stats, no player names; You: my own raid numbers, only on this PC
 --          (both in UI/RaidStats.lua). The old Attendance table is gone (Zacslip, 4 Dec): You replaced it.
 local ADDON, ns = ...
@@ -27,7 +28,10 @@ local RIGHT_X = LEFT_W + 8
 local RIGHT_W = PAGE_W - RIGHT_X
 local LINE_ROWS = 17
 local GROUP_W = 140
-local LOOT_ROWS = 18
+local LOOT_ROWS = 12
+local LOOT_ROW_H = 24          -- tall enough for a readable item icon
+local LOOT_ICON_SIZE = 20
+local NO_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"   -- until the game knows the item
 local SURE_FOR = 5
 local VIEWS = { "all", "roll", "loot", "stats", "you" }
 local TICK = "|TInterface\\RaidFrame\\ReadyCheck-Ready:12:12|t"
@@ -287,8 +291,9 @@ local function BuildLoot(p)
     p.loot = b
     b.offset = 0
     b.title = Text(b, "", "GameFontNormal", 10, -8, 400)
-    local cols = { { L.RAIDS_LOOT_WHEN, 8, 100 }, { L.RAIDS_LOOT_ITEM, 110, 230 }, { L.RAIDS_LOOT_WINNER, 344, 150 },
-        { L.RAIDS_LOOT_ROLL, 496, 40 }, { L.RAIDS_LOOT_WHERE, 540, 110 }, { L.RAIDS_LOOT_BY, 652, 76 } }
+    -- The item column is wider than the others: icon, then the name in its rarity colour.
+    local cols = { { L.RAIDS_LOOT_WHEN, 8, 90 }, { L.RAIDS_LOOT_ITEM, 102, 276 }, { L.RAIDS_LOOT_WINNER, 382, 142 },
+        { L.RAIDS_LOOT_ROLL, 526, 34 }, { L.RAIDS_LOOT_WHERE, 562, 96 }, { L.RAIDS_LOOT_BY, 660, 72 } }
     for _, c in ipairs(cols) do Text(b, ns.GOLD .. c[1] .. "|r", "GameFontNormalSmall", c[2], -28, c[3]) end
     local line = b:CreateTexture(nil, "ARTWORK")
     line:SetColorTexture(0.9, 0.76, 0.36, 0.5)
@@ -296,9 +301,17 @@ local function BuildLoot(p)
     line:SetSize(PAGE_W - 12, 1)
     b.rows = {}
     for i = 1, LOOT_ROWS do
-        local r = Row(b, 4, -46 - (i - 1) * ROW_H, PAGE_W - 8, ROW_H - 1)
+        local r = Row(b, 4, -46 - (i - 1) * LOOT_ROW_H, PAGE_W - 8, LOOT_ROW_H - 1)
         r.cells = {}
-        for j, c in ipairs(cols) do r.cells[j] = Text(r, "", "GameFontHighlightSmall", c[2] - 4, -3, c[3]) end
+        for j, c in ipairs(cols) do
+            local x, w = c[2] - 4, c[3]
+            if j == 2 then x, w = x + LOOT_ICON_SIZE + 4, w - LOOT_ICON_SIZE - 4 end
+            r.cells[j] = Text(r, "", "GameFontHighlightSmall", x, -6, w)
+        end
+        r.icon = r:CreateTexture(nil, "ARTWORK")
+        r.icon:SetSize(LOOT_ICON_SIZE, LOOT_ICON_SIZE)
+        r.icon:SetPoint("TOPLEFT", cols[2][2] - 4, -1)
+        r.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)      -- trims the icon's own border
         r:SetScript("OnEnter", function(self)
             self.hl:Show()
             local e = self.entry
@@ -699,6 +712,35 @@ local function RefreshRoll(p)
     p.roll.Refresh(R.ROLL)
 end
 
+-- How a Loot entry's item looks: its name in rarity colour and its icon. The entry holds a game
+-- link or a typed name. Rarity and icon come from the game's own item data; an item the game hasn't
+-- loaded yet is asked for (ITEM_LOADED redraws the tab, UI/RaidStats.lua), and shows a question mark until then.
+local function LootLook(item)
+    if not item then return "?", NO_ICON end
+    local name = ns.ClanRoll.ItemName(item)
+    local id = tonumber(item:match("|Hitem:(%d+)") or "")
+    if not id and C_Item and C_Item.GetItemInfoInstant then
+        local ok, v = pcall(C_Item.GetItemInfoInstant, item)       -- a typed name the game knows
+        id = ok and ns.Public(v, "number") or nil
+    end
+    local q, icon
+    if id then
+        if C_Item and C_Item.GetItemQualityByID then
+            local ok, v = pcall(C_Item.GetItemQualityByID, id)
+            q = ok and ns.Public(v, "number") or nil
+        end
+        if C_Item and C_Item.GetItemIconByID then
+            local ok, v = pcall(C_Item.GetItemIconByID, id)
+            icon = ok and ns.Public(v) or nil
+        end
+        if (not q or not icon) and C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+    end
+    if not q and item:find("|Hitem:", 1, true) then q = ns.ItemQuality(item) end     -- the link's own colour
+    local c = q and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
+    local hex = c and ns.Public(c.hex, "string")
+    return hex and (hex .. name .. "|r") or name, icon or NO_ICON
+end
+
 local function RefreshLoot(p)
     local b = p.loot
     local all = ns.Raids.Loot()
@@ -712,7 +754,9 @@ local function RefreshLoot(p)
         r.entry = e
         if e then
             local sure = p.sureLoot == e.id and e.by == ns.me and GetTime() - (p.sureLootAt or 0) < SURE_FOR
-            local vals = { date("%d %b %H:%M", e.at or 0), (e.item or "?") .. (e.msg and (ns.GREY .. "  " .. e.msg .. "|r") or ""),
+            local itemText, icon = LootLook(e.item)
+            r.icon:SetTexture(icon)
+            local vals = { date("%d %b %H:%M", e.at or 0), itemText .. (e.msg and (ns.GREY .. "  " .. e.msg .. "|r") or ""),
                 Who(e.winner), ns.GOLD .. tostring(e.roll or "") .. "|r", ns.GREY .. (e.zone or "") .. "|r",
                 sure and ("|cffff6060" .. L.RAIDS_LOOT_SURE_SHORT .. "|r") or (ns.GREY .. ((e.by or "?"):match("^%S+") or "?") .. "|r") }
             for j, cell in ipairs(r.cells) do cell:SetText(vals[j]) end

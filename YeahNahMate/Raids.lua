@@ -572,7 +572,10 @@ ns.devCommands.raidfakes = function()
     for i, name in ipairs(Fakes(12)) do
         if i % 6 ~= 0 then
             local lk = {}
-            if i % 5 == 0 then lk[mine.e.rd] = { k = 3, n = 8, r = now + 3 * 86400 } end
+            if i % 5 == 0 then        -- a believable lockout for this raid (Onyxia's Lair has one boss)
+                local n = ({ on = 1, bd = 8, hy = 12 })[mine.e.rd] or 8
+                lk[mine.e.rd] = { k = math.max(1, math.floor(n / 2)), n = n, r = now + 3 * 86400 }
+            end
             st[name] = { am = (i % 4 == 3) and 0 or 1, lk = lk, t = now }
         else
             st[name] = nil
@@ -617,7 +620,14 @@ end
 -- /ynm dev raidloot   a few fake loot winners in the Loot list (this screen only).
 ns.devCommands.raidloot = function()
     if not NeedSim() then return end
-    local items = { "Onyxia Hide Backpack", "Eskhandar's Collar", "Ring of Binding", "Head of Onyxia" }
+    -- Three real item links (icon + rarity colour) and one typed name the game may not know (question mark).
+    local items = {}
+    for _, id in ipairs({ 17078, 18205, 17068 }) do
+        local ok, v = pcall(function() return C_Item.GetItemNameByID(id) end)
+        local nm = ok and ns.Public(v, "string") or ("Item " .. id)
+        items[#items + 1] = "|cffffffff|Hitem:" .. id .. "::::::::::::::::|h[" .. nm .. "]|h|r"
+    end
+    items[#items + 1] = "Made-up typed item"
     local names = Fakes(4)
     if #names == 0 then ns.Print("(dev) No fake guildies online.") return end
     for i, item in ipairs(items) do

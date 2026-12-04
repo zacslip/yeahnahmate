@@ -18,6 +18,9 @@ local Text, Button, Row, Box = UI.Text, UI.Button, UI.Row, UI.Box
 
 local PAGE_W, BAR_H, H = 736, 32, 372
 local ROW_H = 17
+local ICON_ROW_H = 24          -- loot tables: rows tall enough for a readable item icon
+local ICON_SIZE = 20
+local NO_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"   -- until the game knows the item
 local RAIDS = { "bd", "hy", "on" }
 local PERIOD_LABELS = { "reset", "4", "12", "all" }
 local GOOD, BAD = "|cff6fc08a", "|cffe07a66"
@@ -45,6 +48,17 @@ local function ItemTip(owner, id)
     local ok = GameTooltip.SetItemByID and pcall(GameTooltip.SetItemByID, GameTooltip, id)
     if not ok then pcall(GameTooltip.SetHyperlink, GameTooltip, "item:" .. id) end
     GameTooltip:Show()
+end
+
+-- An item's icon from the game's own item data; a question mark (and the game is asked) until it's loaded.
+local function ItemIcon(id)
+    local icon
+    if id and C_Item and C_Item.GetItemIconByID then
+        local ok, v = pcall(C_Item.GetItemIconByID, id)
+        icon = ok and ns.Public(v) or nil
+        if not icon and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+    end
+    return icon or NO_ICON
 end
 
 local function ClassRGB(c)
@@ -106,10 +120,13 @@ end
 -- cols = { { heading, x, w, justify, bar = true } }; a bar column draws a bar with its text after it.
 -- t.Set(list): list = { { cells = { text or { text, bar = 0..1, rgb = {r,g,b}, tick = 0..1 } },
 --   tip = function() return lines end, item = id, click = function() end, mine = bool } }.
-local function Table(parent, x, y, w, nrows, cols)
+-- cols: { head, x, width [, justify] }, plus bar = true (a bar with the text) or icon = true (an item
+-- icon before the text; the cell is { text, icon }). rowH: row height (default ROW_H).
+local function Table(parent, x, y, w, nrows, cols, rowH)
+    local RH = rowH or ROW_H
     local f = CreateFrame("Frame", nil, parent)
     f:SetPoint("TOPLEFT", x, y)
-    f:SetSize(w, 18 + nrows * ROW_H + 16)
+    f:SetSize(w, 18 + nrows * RH + 16)
     local t = { frame = f, rows = {}, offset = 0, cols = cols, nrows = nrows }
     t.heads = {}
     for i, c in ipairs(cols) do t.heads[i] = Text(f, "", "GameFontNormalSmall", c[2] + 4, 0, c[3] - 4, c[4]) end
@@ -118,8 +135,9 @@ local function Table(parent, x, y, w, nrows, cols)
     line:SetPoint("TOPLEFT", 0, -13)
     line:SetSize(w, 1)
     for i = 1, nrows do
-        local r = Row(f, 0, -16 - (i - 1) * ROW_H, w, ROW_H - 1)
-        r.cells, r.bars, r.ticks = {}, {}, {}
+        local r = Row(f, 0, -16 - (i - 1) * RH, w, RH - 1)
+        r.cells, r.bars, r.ticks, r.icons = {}, {}, {}, {}
+        local ty = -math.floor((RH - 13) / 2)
         for j, c in ipairs(cols) do
             if c.bar then
                 local b = r:CreateTexture(nil, "ARTWORK")
@@ -132,8 +150,15 @@ local function Table(parent, x, y, w, nrows, cols)
                 tk:SetColorTexture(1, 1, 1, 0.9)
                 r.ticks[j] = tk
                 r.cells[j] = Text(r, "", "GameFontHighlightSmall", c[2] + c[3] - 52, -2, 50, "RIGHT")
+            elseif c.icon then
+                local ic = r:CreateTexture(nil, "ARTWORK")
+                ic:SetSize(ICON_SIZE, ICON_SIZE)
+                ic:SetPoint("TOPLEFT", c[2] + 4, -math.floor((RH - 1 - ICON_SIZE) / 2))
+                ic:SetTexCoord(0.07, 0.93, 0.07, 0.93)      -- trims the icon's own border
+                r.icons[j] = ic
+                r.cells[j] = Text(r, "", "GameFontHighlightSmall", c[2] + 8 + ICON_SIZE, ty, c[3] - 10 - ICON_SIZE, c[4])
             else
-                r.cells[j] = Text(r, "", "GameFontHighlightSmall", c[2] + 4, -2, c[3] - 6, c[4])
+                r.cells[j] = Text(r, "", "GameFontHighlightSmall", c[2] + 4, ty, c[3] - 6, c[4])
             end
         end
         r:SetScript("OnClick", function(self) if self.data and self.data.click then self.data.click() end end)
@@ -150,7 +175,7 @@ local function Table(parent, x, y, w, nrows, cols)
     t.empty:SetWordWrap(true)
     t.empty:SetHeight(60)
     t.empty:SetJustifyV("TOP")
-    t.shown = Text(f, "", "GameFontDisableSmall", w - 200, -16 - nrows * ROW_H - 1, 200, "RIGHT")
+    t.shown = Text(f, "", "GameFontDisableSmall", w - 200, -16 - nrows * RH - 1, 200, "RIGHT")
     f:EnableMouseWheel(true)
     f:SetScript("OnMouseWheel", function(_, d) t.offset = math.max(0, t.offset - d * 3); UI.Dirty() end)
     function t.Heads(list)
@@ -179,6 +204,7 @@ local function Table(parent, x, y, w, nrows, cols)
                         r.ticks[j]:SetShown(tk ~= nil)
                         if tk then r.ticks[j]:SetPoint("TOPLEFT", c[2] + 4 + math.floor(bw * math.max(0, math.min(1, tk))), -2) end
                     end
+                    if c.icon then r.icons[j]:SetTexture(type(v) == "table" and v.icon or NO_ICON) end
                     r.cells[j]:SetText(type(v) == "table" and (v.text or "") or (v or ""))
                 end
                 r.stripe:SetColorTexture(1, 0.82, 0.2, d.mine and 0.13 or 0)
@@ -500,9 +526,9 @@ local function BuildReport(s)
     r.meter = Table(r, 10, PY, PAGE_W - 20, 9, {
         { L.RSTATS_COL_CLASS, 0, 140 }, { L.RSTATS_COL_PLAYERS, 142, 70 }, { L.RSTATS_COL_DPS, 214, 250, bar = true },
         { L.RSTATS_COL_HPS, 466, 250, bar = true } })
-    r.loot = Table(r, 10, PY, PAGE_W - 20, 10, {
-        { L.RSTATS_COL_ITEM, 0, 250 }, { L.RSTATS_COL_SLOT, 252, 150 }, { L.RSTATS_COL_SOURCE, 404, 160 },
-        { L.RSTATS_COL_WENT, 566, 150 } })
+    r.loot = Table(r, 10, PY, PAGE_W - 20, 7, {
+        { L.RSTATS_COL_ITEM, 0, 280, icon = true }, { L.RSTATS_COL_SLOT, 282, 130 }, { L.RSTATS_COL_SOURCE, 414, 160 },
+        { L.RSTATS_COL_WENT, 576, 140 } }, ICON_ROW_H)
     r.lootCounts = Text(r, "", "GameFontHighlightSmall", 10, -352, 520)
     -- The group.
     local g = CreateFrame("Frame", nil, r)
@@ -639,7 +665,7 @@ local function RefreshReport(s, n)
         local rows_, counts = R.Loot(nights, LOOT_FILTERS[fi])
         local rows = {}
         for _, l in ipairs(rows_) do
-            rows[#rows + 1] = { cells = { ItemText(l.i, l.q), ns.GREY .. R.ItemKind(l.i).slot .. "|r",
+            rows[#rows + 1] = { cells = { { text = ItemText(l.i, l.q), icon = ItemIcon(l.i) }, ns.GREY .. R.ItemKind(l.i).slot .. "|r",
                 l.src or (ns.GREY .. L.RSTATS_TRASH .. "|r") .. (all and (ns.GREY .. "  " .. date("%d %b", l.at) .. "|r") or ""),
                 ClassText(l.c) }, item = l.i }
         end
@@ -721,9 +747,9 @@ function UI.RaidYouBuild(p)
         { L.RSTATS_COL_DATE, 0, 110 }, { L.RSTATS_COL_RAID, 112, 150 }, { L.RSTATS_COL_KILLS, 264, 50 },
         { L.RSTATS_COL_WIPES, 316, 50 }, { L.RSTATS_COL_DEATHS, 368, 56 }, { L.RYOU_COL_DAMAGE, 426, 90 },
         { L.RYOU_COL_HEALING, 518, 90 }, { L.RYOU_COL_ITEMS, 610, 106 } })
-    y.loot = Table(y, 10, PY, PAGE_W - 20, 12, {
-        { L.RSTATS_COL_ITEM, 0, 280 }, { L.RSTATS_COL_SLOT, 282, 150 }, { L.RSTATS_COL_SOURCE, 434, 150 },
-        { L.RSTATS_COL_RAID, 586, 130 } })
+    y.loot = Table(y, 10, PY, PAGE_W - 20, 8, {
+        { L.RSTATS_COL_ITEM, 0, 300, icon = true }, { L.RSTATS_COL_SLOT, 302, 130 }, { L.RSTATS_COL_SOURCE, 434, 150 },
+        { L.RSTATS_COL_RAID, 586, 130 } }, ICON_ROW_H)
     return y
 end
 
@@ -771,7 +797,8 @@ function UI.RaidYouRefresh(p)
     else
         local rows = {}
         for _, l in ipairs(R.MeLoot(period)) do
-            rows[#rows + 1] = { cells = { ItemText(l.i, l.q), ns.GREY .. R.ItemKind(l.i).slot .. "|r", l.src or (ns.GREY .. L.RSTATS_TRASH .. "|r"),
+            rows[#rows + 1] = { cells = { { text = ItemText(l.i, l.q), icon = ItemIcon(l.i) }, ns.GREY .. R.ItemKind(l.i).slot .. "|r",
+                l.src or (ns.GREY .. L.RSTATS_TRASH .. "|r"),
                 ns.GREY .. l.raid .. ", " .. date("%d %b", l.at) .. "|r" }, item = l.i }
         end
         y.loot.Set(rows, L.RYOU_LOOT_EMPTY)
