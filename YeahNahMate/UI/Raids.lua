@@ -1,8 +1,9 @@
 -- Raids tab (Raids.lua has the rules). Laid out like the Clans tab: one bar along the top, the view
 -- under it.
---   Bar:   My raids | All raids | Raid roll | Loot (kept after /reload), and Post a raid on the right.
---   All raids / My raids: every raid that's on or to come, soonest first: day, time, raid, leader,
---          In against the size, signed up, bench, and where I stand. Click one to open it.
+--   Bar:   Raids | Raid roll | Loot | Attendance (kept after /reload), and Post a raid on the right.
+--   Raids: every raid that's on or to come, soonest first: day, time, raid, leader, In against the
+--          size, signed up, bench, and where I stand. Mine (posted, lead, joined) are gold rows with a
+--          gold edge (one list since 4 Dec: My raids was barely used). Click one to open it.
 --   A raid: on the left what it is (raid, time, leader, note, counts), my Sign up / Bench / Take me
 --          off with my role, and for its poster or leader: Gather (on the day), Hand over, Edit,
 --          Cancel. On the right the lineup: In, Signed up, Bench; its leader clicks a name to put them
@@ -28,7 +29,7 @@ local LINE_ROWS = 17
 local GROUP_W = 140
 local LOOT_ROWS = 18
 local SURE_FOR = 5
-local VIEWS = { "mine", "all", "roll", "loot", "att" }
+local VIEWS = { "all", "roll", "loot", "att" }
 local ATT_ROWS = 15
 local ATT_WEEKS = { 4, 12, 26 }
 local TICK = "|TInterface\\RaidFrame\\ReadyCheck-Ready:12:12|t"
@@ -62,7 +63,11 @@ local function Who(key)
     return key
 end
 
-local function View() return ns.settings.raidView or "all" end
+local function View()
+    local v = ns.settings.raidView
+    if v == nil or v == "mine" then return "all" end     -- My raids is part of Raids now
+    return v
+end
 
 local function StatusText(s)
     if not s then return "" end
@@ -78,7 +83,8 @@ local function BuildList(p)
     local b = Box(p, 0, -BAR_H, PAGE_W, H)
     p.list = b
     b.offset = 0
-    b.title = Text(b, "", "GameFontNormal", 10, -8, 400)
+    b.title = Text(b, "", "GameFontNormal", 10, -8, 200)
+    b.hint = Text(b, L.RAIDS_MINE_HINT, "GameFontDisableSmall", 214, -10, PAGE_W - 224, "RIGHT")
     local cols = { { L.RAIDS_COL_DAY, 8, 92 }, { L.RAIDS_COL_TIME, 102, 60 }, { L.RAIDS_COL_RAID, 164, 128 },
         { L.RAIDS_COL_LEADER, 294, 136 }, { L.RAIDS_COL_IN, 432, 56 }, { L.RAIDS_COL_SIGNED, 490, 70 },
         { L.RAIDS_COL_BENCH, 562, 50 }, { L.RAIDS_COL_ME, 614, 112 } }
@@ -90,6 +96,10 @@ local function BuildList(p)
     b.rows = {}
     for i = 1, LIST_ROWS do
         local r = Row(b, 4, -46 - (i - 1) * ROW_H, PAGE_W - 8, ROW_H - 1)
+        r.edge = r:CreateTexture(nil, "ARTWORK")
+        r.edge:SetColorTexture(1, 0.82, 0.2, 0.9)
+        r.edge:SetPoint("TOPLEFT", 0, 0)
+        r.edge:SetSize(3, ROW_H - 1)
         r.cells = {}
         for j, c in ipairs(cols) do r.cells[j] = Text(r, "", "GameFontHighlightSmall", c[2] - 4, -3, c[3]) end
         r:SetScript("OnClick", function(self) if self.key then p.sel = self.key; p.form = nil; UI.Dirty() end end)
@@ -399,8 +409,7 @@ local function BuildAtt(p)
                 end
                 if kills > 0 and shown < 8 then
                     shown = shown + 1
-                    local r = ns.RaidData.BY_CODE[n.r]
-                    lines[#lines + 1] = string.format(L.RAIDS_ATT_TIP_NIGHT, UI.DayText(n.at), r and r.name or "?", kills)
+                    lines[#lines + 1] = string.format(L.RAIDS_ATT_TIP_NIGHT, UI.DayText(n.at), ns.RaidNight.RaidName(n), kills)
                 end
             end
         end
@@ -462,8 +471,8 @@ end
 local function Build(p)
     thePage = p
     UI.raidsPage = p
-    local labels = { L.RAIDS_VIEW_MINE, L.RAIDS_VIEW_ALL, L.RAIDS_VIEW_ROLL, L.RAIDS_VIEW_LOOT, L.RAIDS_VIEW_ATT }
-    p.pickView, p.viewBtns = UI.Choice(p, labels, 0, 0, { 80, 80, 80, 56, 86 }, function(i)
+    local labels = { L.RAIDS_VIEW_ALL, L.RAIDS_VIEW_ROLL, L.RAIDS_VIEW_LOOT, L.RAIDS_VIEW_ATT }
+    p.pickView, p.viewBtns = UI.Choice(p, labels, 0, 0, { 70, 80, 56, 86 }, function(i)
         ns.settings.raidView = VIEWS[i]
         -- Back to the top of that view: out of an open raid or the post form (even if it's already picked).
         p.form, p.sel, p.sureCancel = nil, nil, nil
@@ -628,13 +637,14 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Refresh
 
-local function RefreshList(p, view)
+local function RefreshList(p)
     local b = p.list
-    local list = view == "mine" and ns.Raids.Mine() or ns.Raids.List()
-    b.title:SetText(string.format(view == "mine" and L.RAIDS_MINE_TITLE or L.RAIDS_ALL_TITLE, #list))
+    local list = ns.Raids.List()
+    b.title:SetText(string.format(L.RAIDS_ALL_TITLE, #list))
     local off = math.min(b.offset, math.max(0, #list - LIST_ROWS))
     b.offset = off
-    b.empty:SetText(view == "mine" and L.RAIDS_MINE_EMPTY or L.RAIDS_ALL_EMPTY)
+    b.empty:SetText(L.RAIDS_ALL_EMPTY)
+    b.hint:SetShown(#list > 0)
     b.empty:SetShown(#list == 0)
     for i, r in ipairs(b.rows) do
         local it = list[off + i]
@@ -650,7 +660,11 @@ local function RefreshList(p, view)
                 StatusText(ns.Raids.StatusOf(e, ns.me, it.at)) }
             if e.owner == ns.me or e.ld == ns.me then vals[8] = vals[8] .. " " .. LEADER_ICON end
             for j, cell in ipairs(r.cells) do cell:SetText(vals[j]) end
-            r.stripe:SetColorTexture(1, 1, 1, (i % 2 == 0) and 0.04 or 0)
+            local mine = ns.Raids.IsMine(it)
+            r.mine = mine
+            r.edge:SetShown(mine)
+            if mine then r.stripe:SetColorTexture(1, 0.82, 0.2, 0.13)
+            else r.stripe:SetColorTexture(1, 1, 1, (i % 2 == 0) and 0.04 or 0) end
             r:Show()
         else
             r:Hide()
@@ -853,7 +867,7 @@ local function Refresh(p)
         local b = p.viewBtns[i]
         if v == view then b:LockHighlight(); b.sel:Show() else b:UnlockHighlight(); b.sel:Hide() end
     end
-    local listView = view == "mine" or view == "all"
+    local listView = view == "all"
     local form = listView and p.form ~= nil
     local detail = listView and not form and p.sel ~= nil and RefreshDetail(p)
     p.post:SetShown(listView)
@@ -870,7 +884,7 @@ local function Refresh(p)
     p.att:SetShown(view == "att")
     p.barHint:SetText(view == "roll" and L.RAIDS_ROLL_HINT or "")
     if form then p.RefreshForm()
-    elseif listView and not detail then RefreshList(p, view)
+    elseif listView and not detail then RefreshList(p)
     elseif view == "roll" then RefreshRoll(p)
     elseif view == "loot" then RefreshLoot(p)
     elseif view == "att" then RefreshAtt(p) end
@@ -899,7 +913,7 @@ end
 
 -- Open the Raids tab's Post a raid form (the Calendar's Raid button).
 function UI.PostRaid()
-    if View() ~= "mine" and View() ~= "all" then ns.settings.raidView = "all" end
+    if View() ~= "all" then ns.settings.raidView = "all" end
     UI.Open("raids")
     if thePage then thePage.OpenForm(nil) end
 end

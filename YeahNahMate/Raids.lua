@@ -201,11 +201,15 @@ function Raids.List()
 end
 
 -- Raids that are mine: posted, leading, signed up or benched.
+-- Mine: I posted it, lead it, or signed up / benched for it (the Raids list highlights these).
+function Raids.IsMine(it)
+    local a = Cal().MyAnswer(it.e, it.at)
+    return it.e.owner == ns.me or it.e.ld == ns.me or a == "y" or a == "m"
+end
 function Raids.Mine()
     local out = {}
     for _, it in ipairs(Raids.List()) do
-        local a = Cal().MyAnswer(it.e, it.at)
-        if it.e.owner == ns.me or it.e.ld == ns.me or a == "y" or a == "m" then out[#out + 1] = it end
+        if Raids.IsMine(it) then out[#out + 1] = it end
     end
     return out
 end
@@ -665,7 +669,7 @@ ns.devCommands.raidclear = function()
     for name in pairs(Raids.Statuses()) do if Fake(name) then Raids.Statuses()[name] = nil end end
     ns.Fire("CALENDAR"); ns.Fire("RAIDS_LOOT"); ns.Fire("RAIDS_LOOTMASTER")
     if ns.UI and ns.UI.Dirty then ns.UI.Dirty() end
-    ns.Print(string.format("(dev) Fakes cleared: %d sign-ups, %d lineup picks, %d loot, %d raid rolls, %d left your group, %d raid nights.",
+    ns.Print(string.format("(dev) Fakes cleared: %d sign-ups, %d lineup picks, %d loot, %d raid rolls, %d left your group, %d raid records.",
         n.rs, n.ln, n.loot, n.rolls, n.group, n.nights))
 end
 --@end-do-not-package@

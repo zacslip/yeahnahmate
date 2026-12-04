@@ -78,7 +78,7 @@ Tick(2)
 Raids.SetIn(key, "Bluey Heeler", true)
 UI.Open("raids"); Tick(1)
 local p = UI.raidsPage
-p.viewBtns[2]:Click(); Tick(1)
+p.viewBtns[1]:Click(); Tick(1)
 p.sel = key; UI.Dirty(); Tick(1)
 local u = p.lineup
 local function RowOf(name)

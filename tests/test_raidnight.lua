@@ -51,8 +51,10 @@ end
 check(RN.Check() == nil, "outside a raid: no night")
 INST = { "Barrow Deeps", "raid" }
 check(RN.Check() == nil, "inside a raid but alone: no night")
-check(RN.CodeFor("The Barrow Deeps") == "bd" and RN.CodeFor("onyxia's lair") == "on" and RN.CodeFor("Hyjal") == nil,
+check(RN.CodeFor("The Barrow Deeps") == "bd" and RN.CodeFor("onyxia's lair") == "on" and RN.CodeFor("Molten Core") == nil,
     "raid names match loosely (case, 'The', punctuation)")
+check(RN.CodeFor("The Battle for Mount Hyjal") == "hy" and RN.CodeFor("Barrow Deeps: Lower Halls") == "bd",
+    "a different name with our raid's word in it still matches (barrow, hyjal, onyxia)")
 
 -- A party inside Barrow Deeps, Bluey leads (has the addon): Bluey records, not me.
 FAKE.group, FAKE.party = 3, { "Bluey Heeler", "Chilli Heeler" }
@@ -223,4 +225,46 @@ RN.Fold(back, T2)
 check(T2.damage["on:1084"] == 50000 and T2.deaths["on:1084"] == 1 and T2.meterN["on:1084"] == 1,
     "all-time totals add up the meter's numbers")
 C_DamageMeter = nil
+
+-- A raid that isn't ours (or a name we didn't guess) is still recorded, as another raid with its name.
+INST[1], INST[2] = "Molten Core", "raid"
+local xr = RN.Check()
+check(xr and xr.r == "xx" and xr.zn == "Molten Core", "an unknown raid is recorded as another raid, with the game's name")
+check(RN.RaidName(xr) == "Molten Core", "and shown by that name")
+FireEvent("ENCOUNTER_START", 663, "Lucifron", 1, 40); Tick(60)
+FireEvent("ENCOUNTER_END", 663, "Lucifron", 1, 40, 1); Tick(70)
+check(#xr.e == 1 and xr.e[1].o == 1, "its boss kill is kept")
+local xm = RN.Clean({ n = xr.k, r = "xx", zn = "Molten Core", at = xr.at, nv = xr.nv, m = xr.m, c = xr.c, ro = xr.ro, x = {}, e = xr.e, l = {} })
+check(xm and xm.zn == "Molten Core" and #xm.e == 1, "another raid survives the trip with its name")
+check(RN.Clean({ n = "a@1", r = "xx", at = xr.at, nv = 1 }) == nil, "another raid without a name is dropped")
+check(RN.Clean({ n = "a@1", r = "zz", zn = "Hi", at = xr.at, nv = 1 }) == nil, "an unknown code is still dropped")
+
+-- Backups: BOSS_KILL catches a kill ENCOUNTER_END missed; a kill already kept isn't doubled.
+INST[1] = "The Battle for Mount Hyjal"
+local SAVED = {}
+function GetNumSavedInstances() return #SAVED end
+function GetSavedInstanceInfo(i) local x = SAVED[i] return x.name, 1, 3600, 0, true, false, 0, true, 20, "", #x.b, 0 end
+function GetSavedInstanceEncounterInfo(i, j) local b = SAVED[i].b[j] if b then return b[1], nil, b[2] end end
+local hr = RN.Check()
+check(hr and hr.r == "hy", "The Battle for Mount Hyjal records as Hyjal Summit")
+FireEvent("BOSS_KILL", 618, "Rage Winterchill"); Tick(10)
+check(#hr.e == 1 and hr.e[1].b == 1 and hr.e[1].o == 1 and hr.e[1].i == 618, "no ENCOUNTER_END: BOSS_KILL keeps the kill (marked backup)")
+FireEvent("ENCOUNTER_START", 619, "Anetheron", 1, 20); Tick(30)
+FireEvent("ENCOUNTER_END", 619, "Anetheron", 1, 20, 1)
+FireEvent("BOSS_KILL", 619, "Anetheron"); Tick(70)
+check(#hr.e == 2 and not hr.e[2].b, "ENCOUNTER_END and BOSS_KILL for the same boss: one kill")
+-- The saved list: bosses down when the record started don't count; one that turns killed later does.
+SAVED = { { name = "Hyjal Summit", b = { { "Rage Winterchill", true }, { "Anetheron", true }, { "Kaz'rogal", false }, { "Azgalor", false } } } }
+FireEvent("UPDATE_INSTANCE_INFO")
+check(#hr.e == 2, "first look at the saved list only notes what's down")
+SAVED[1].b[3][2] = true
+Tick(130)
+FireEvent("UPDATE_INSTANCE_INFO")
+check(#hr.e == 3 and hr.e[3].n == "Kaz'rogal" and hr.e[3].b == 1 and hr.e[3].s == hr.e[3].f, "a boss that turns killed on the saved list is kept (no fight length)")
+FireEvent("UPDATE_INSTANCE_INFO")
+check(#hr.e == 3, "and only once")
+local T3 = {}
+RN.Fold(hr, T3)
+check(T3.kills["hy:618"] == 1 and T3.fightBest["hy:618"] == nil and T3.fightBest["hy:619"] == 30,
+    "all-time: a backup kill counts as a kill, but not as a fight time")
 check(#ERRORS == 0, "no errors (" .. tostring(ERRORS[1]) .. ")")

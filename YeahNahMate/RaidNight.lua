@@ -1,5 +1,8 @@
--- Raid nights: what one group did in one raid, recorded as it happens and shared with the guild, so
--- attendance and the raid stats count from the first kill.
+-- Raid records: what one group did in one raid, recorded as it happens and shared with the guild, so
+-- the raid stats count from the first kill. (Called "nights" in the code; players see "raids".)
+-- A raid instance whose name isn't one of ours is still recorded, as "xx" with the game's name (zn),
+-- so a first kill is never lost to a name we guessed wrong. Kills come from ENCOUNTER_END; BOSS_KILL and
+-- the saved-raid list are backups (a kill they find that ENCOUNTER_END missed is kept with b = 1).
 --
 -- A night starts when I'm in a group inside one of our raids (Data/Raids.lua; matched loosely by the
 -- instance's name) and goes on while that raid is the same and it's been less than GAP since its last
@@ -80,20 +83,36 @@ function RN.CodeFor(name)
     for _, r in ipairs(ns.RaidData.LIST) do
         if Loose(r.name) == want then return r.code end
     end
+    for _, r in ipairs(ns.RaidData.LIST) do
+        if r.word and want:find(r.word, 1, true) then return r.code end
+    end
     return nil
 end
 
+-- Any raid that isn't ours is recorded as this, with the game's name for it.
+RN.OTHER = "xx"
+function RN.Known(code) return code == RN.OTHER or ns.RaidData.BY_CODE[code or ""] ~= nil end
+function RN.RaidName(n)
+    local r = n and ns.RaidData.BY_CODE[n.r or ""]
+    return r and r.name or (n and n.zn) or "?"
+end
+RN.zone = nil                    -- the game's name for the raid I'm in now
+
 local missLogged = {}
 function RN.Here()
-    if RN.pretend then return RN.pretend end
+    if RN.pretend then RN.zone = nil return RN.pretend end
     if not GetInstanceInfo then return nil end
     local ok, name, kind = pcall(GetInstanceInfo)
     name, kind = ok and Public(name, "string"), ok and Public(kind, "string")
     if kind ~= "raid" then return nil end
+    RN.zone = name and ns.CutLetters(name, 40) or nil
     local code = RN.CodeFor(name)
-    if not code and name and not missLogged[name] then
-        missLogged[name] = true
-        ns.Log("raid night: a raid we don't know by this name: " .. name)
+    if not code then
+        if name and not missLogged[name] then
+            missLogged[name] = true
+            ns.Log("raid record: a raid we don't know by this name, recorded as another raid: " .. name)
+        end
+        code = RN.OTHER
     end
     return code
 end
@@ -178,18 +197,23 @@ function RN.Current()
 end
 
 -- Start or carry on my night, if I'm in a group inside one of our raids.
+local StartSaved                 -- below: note the saved list when a record starts or resumes
 function RN.Check()
     local code = RN.Here()
     if not code or not (Raids().InGroup() or Dev()) then return nil end
     local n = RN.Current()
-    if n and n.r == code then return n end
+    if n and n.r == code and (code ~= RN.OTHER or n.zn == RN.zone) then return n end
     -- After a /reload: my latest night in this raid, if it's still going.
     for _, old in ipairs(RN.List(Now() - RN.GAP, code)) do
-        if Now() - (old.lt or old.at) <= RN.GAP and old.mine then RN.cur = old.k; return old end
+        if Now() - (old.lt or old.at) <= RN.GAP and old.mine and (code ~= RN.OTHER or old.zn == RN.zone) then
+            RN.cur = old.k
+            StartSaved()
+            return old
+        end
     end
     local now = Now()
     n = { k = ns.me .. "@" .. now, r = code, at = now, lt = now, by = ns.me, m = {}, c = {}, ro = {}, x = {},
-        e = {}, l = {}, g = 0, nv = 0, mine = true, dev = Dev() or nil }
+        e = {}, l = {}, g = 0, nv = 0, mine = true, dev = Dev() or nil, zn = code == RN.OTHER and RN.zone or nil }
     local pk, pe, pat = FindPost(code)
     if pk then
         n.p, n.pa = pk, pat
@@ -198,7 +222,8 @@ function RN.Check()
     end
     RN.Nights()[n.k] = n
     RN.cur = n.k
-    ns.Log("raid night: started in " .. (ns.RaidData.BY_CODE[code].name))
+    StartSaved()
+    ns.Log("raid record: started in " .. RN.RaidName(n))
     ns.Fire("RAID_NIGHT")
     return n
 end
@@ -233,13 +258,13 @@ local pull = nil                 -- { id, name, s } the boss fight going on now
 local heard = {}                 -- night key -> pulls in the newest copy heard from someone else
 
 local function Packed(n)
-    return { t = "RN", n = n.k, r = n.r, at = n.at, p = n.p, pa = n.pa, pi = n.pi, ps = n.ps, m = n.m, c = n.c,
+    return { t = "RN", n = n.k, r = n.r, zn = n.zn, at = n.at, p = n.p, pa = n.pa, pi = n.pi, ps = n.ps, m = n.m, c = n.c,
         ro = n.ro, x = n.x, e = n.e, l = n.l, g = n.g, nv = n.nv }
 end
 
 function RN.Send(n, channel, target)
     if not n or n.dev then
-        if n then ns.Log("(dev) raid night kept on this screen") end
+        if n then ns.Log("(dev) raid record kept on this screen") end
         return false
     end
     return ns.Comm.Send(Packed(n), channel or "GUILD", target, channel == "WHISPER" and "BULK" or nil)
@@ -252,7 +277,7 @@ local function Share(n)
     -- A random extra wait, so several copies don't all go at the same moment (the first one heard stops the rest).
     C_Timer.After(RN.FALLBACK + math.random() * 20, function()
         if (heard[n.k] or 0) >= want or not RN.Nights()[n.k] then return end
-        ns.Log("raid night: nothing from the recorder, sending my copy")
+        ns.Log("raid record: nothing from the recorder, sending my copy")
         RN.Send(n)
     end)
 end
@@ -298,7 +323,7 @@ function RN.MeterOnPull(e, m)
     if not e or not m then return false end
     local secs = e.f - e.s
     if m.md and math.abs(m.md - secs) > math.max(30, secs * 0.3) then
-        ns.Log("raid night: the meter's last fight (" .. m.md .. " s) isn't this pull (" .. secs .. " s), left out")
+        ns.Log("raid record: the meter's last fight (" .. m.md .. " s) isn't this pull (" .. secs .. " s), left out")
         return false
     end
     e.dd, e.hd, e.td, e.dn, e.md = m.dd, m.hd, m.td, m.dn, m.md
@@ -348,6 +373,89 @@ function RN.OnPullEnd(id, name, success)
         end
         Share(n)
     end)
+end
+
+---------------------------------------------------------------------------------------------------
+-- Backup kills: if ENCOUNTER_END never comes in a new raid, BOSS_KILL or the saved-raid list still
+-- catch the kill (its time is known, its fight length isn't: s = f).
+
+-- Does the record already have this boss down (by id, or by name, loosely)?
+local function HasKill(n, id, name)
+    local want = name and Loose(name)
+    for _, e in ipairs(n.e) do
+        if e.o == 1 and ((id and id > 0 and e.i == id) or (want and want ~= "" and Loose(e.n) == want)) then return true end
+    end
+    return false
+end
+-- A made-up id for a boss known only by name (saved-raid list): the same name always gives the same id.
+local function NameId(name)
+    local h = 0
+    for i = 1, #name do h = (h * 31 + name:byte(i)) % 900000 end
+    return 1000000 + h
+end
+
+function RN.BackupKill(id, name, how)
+    local n = RN.Check()
+    if not n then return false end
+    id, name = Public(id, "number"), Public(name, "string")
+    if not name or name == "" or HasKill(n, id, name) or #n.e >= RN.MAX_E then return false end
+    -- ENCOUNTER_END may still be on its way: a kill in the last 2 minutes with another name counts as it.
+    local last = n.e[#n.e]
+    if how == "saved" and last and last.o == 1 and Now() - last.f < 120 and not last.b then return false end
+    local now = Now()
+    local present, all = TakeGroup(n)
+    n.e[#n.e + 1] = { i = (id and id > 0) and id or NameId(Loose(name)), n = ns.CutLetters(name, 40), s = now, f = now, o = 1,
+        k = (not all) and present or nil, b = 1 }
+    n.lt, n.nv = now, math.max(now, n.nv + 1)
+    ns.Log("raid record: " .. name .. " kill caught by the backup (" .. how .. ")")
+    ns.Fire("RAID_NIGHT")
+    Share(n)
+    return true
+end
+
+-- The saved-raid list: bosses that turned "killed" since the record started (or since the /reload).
+local savedSeen = {}             -- record key -> { [loose boss name] = true } killed when first looked
+function RN.CheckSaved()
+    local n = RN.Current()
+    if not n or n.dev or not GetNumSavedInstances or not GetSavedInstanceEncounterInfo then return 0 end
+    local ok, num = pcall(GetNumSavedInstances)
+    num = ok and Public(num, "number") or 0
+    -- The first look (when the record starts or resumes) only notes what's down already.
+    local first = savedSeen[n.k] == nil
+    savedSeen[n.k] = savedSeen[n.k] or {}
+    local seen = savedSeen[n.k]
+    local found = 0
+    for i = 1, num do
+        local ok2, name, _, _, _, locked = pcall(GetSavedInstanceInfo, i)
+        name = ok2 and Public(name, "string")
+        local code = name and (RN.CodeFor(name) or RN.OTHER)
+        if name and Public(locked, "boolean") and code == n.r and (code ~= RN.OTHER or name == n.zn) then
+            for j = 1, 40 do
+                local ok3, boss, _, killed = pcall(GetSavedInstanceEncounterInfo, i, j)
+                boss = ok3 and Public(boss, "string")
+                if not boss then break end
+                local key = Loose(boss)
+                if Public(killed, "boolean") and not seen[key] then
+                    seen[key] = true
+                    if not first and RN.BackupKill(nil, boss, "saved") then found = found + 1 end
+                end
+            end
+        end
+    end
+    return found
+end
+
+-- After a fight (out of combat), ask the game for the saved list again; UPDATE_INSTANCE_INFO answers.
+local askedAt = 0
+local function AskSaved()
+    if not RN.Current() or GetTime() - askedAt < 20 or not RequestRaidInfo then return end
+    askedAt = GetTime()
+    pcall(RequestRaidInfo)
+end
+StartSaved = function()
+    ns.Safe(RN.CheckSaved)
+    askedAt = 0
+    AskSaved()
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -453,11 +561,12 @@ local function Class(v) return (type(v) == "string" and CLASSES[v]) and v or "?"
 -- A message into a clean night, or nil.
 function RN.Clean(msg)
     local now = Now()
-    if type(msg.n) ~= "string" or #msg.n > 80 or not ns.RaidData.BY_CODE[msg.r or ""] then return nil end
+    if type(msg.n) ~= "string" or #msg.n > 80 or not RN.Known(msg.r) then return nil end
+    if msg.r == RN.OTHER and (type(msg.zn) ~= "string" or msg.zn == "") then return nil end
     local at, nv = Num(msg.at, 0, now + 600), Num(msg.nv, 0, now + 600)
     if not at or not nv or at < now - RN.KEEP_DAYS * DAY then return nil end
     local n = { k = msg.n, r = msg.r, at = at, nv = nv, lt = at, m = {}, c = {}, ro = {}, x = {}, e = {}, l = {},
-        g = Num(msg.g, 0, 2 ^ 40) or 0 }
+        g = Num(msg.g, 0, 2 ^ 40) or 0, zn = msg.r == RN.OTHER and ns.CutLetters(msg.zn, 40) or nil }
     if type(msg.p) == "string" and #msg.p <= 80 then n.p = msg.p; n.pa = Num(msg.pa, 0, now + 30 * DAY) end
     n.pi, n.ps = Num(msg.pi, 0, 200), Num(msg.ps, 0, 200)
     local seen = {}
@@ -491,7 +600,7 @@ function RN.Clean(msg)
             end
             n.e[i] = { i = id, n = type(e.n) == "string" and ns.CutLetters(e.n, 40) or "?", s = s, f = f,
                 o = e.o == 1 and 1 or 0, k = k, dd = Num(e.dd, 0, 2 ^ 40), hd = Num(e.hd, 0, 2 ^ 40),
-                td = Num(e.td, 0, 2 ^ 40), dn = Num(e.dn, 0, 200), md = Num(e.md, 0, 86400) }
+                td = Num(e.td, 0, 2 ^ 40), dn = Num(e.dn, 0, 200), md = Num(e.md, 0, 86400), b = e.b == 1 and 1 or nil }
             n.lt = math.max(n.lt, f)
         end
     end
@@ -523,7 +632,7 @@ function RN.Take(n, from)
         RN.cur = n.k
         n.mine = true
         if not list[n.k] or n.nv > list[n.k].nv then list[n.k] = n end
-        ns.Log("raid night: joined " .. from .. "'s record of our night")
+        ns.Log("raid record: joined " .. from .. "'s record of our raid")
         ns.Fire("RAID_NIGHT")
         return true
     end
@@ -538,9 +647,9 @@ end
 ns.Comm.On("RN", function(msg, from, channel, isSelf)
     if isSelf or (channel ~= "GUILD" and channel ~= "WHISPER") or not ns.Guild.IsMember(from) then return end
     local n = RN.Clean(msg)
-    if not n then ns.Log("dropped: a raid night from " .. from .. " that doesn't add up") return end
+    if not n then ns.Log("dropped: a raid record from " .. from .. " that doesn't add up") return end
     if channel == "GUILD" and not InMembers(n, from) then
-        ns.Log("dropped: a raid night from " .. from .. ", who wasn't in it")
+        ns.Log("dropped: a raid record from " .. from .. ", who wasn't in it")
         return
     end
     RN.Take(n, from)
@@ -609,7 +718,7 @@ function RN.Fold(n, T)
     for _, cls in ipairs(n.x) do Add(Sub(T, "class"), cls) end
     local first, last
     for _, e in ipairs(n.e) do
-        local b = n.r .. ":" .. e.i
+        local b = (n.r == RN.OTHER and ("xx/" .. (n.zn or "?")) or n.r) .. ":" .. e.i
         Sub(T, "boss")[b] = e.n
         if e.dd or e.hd or e.dn then                 -- the meter's group totals (kills and wipes)
             Add(Sub(T, "meterN"), b)
@@ -621,9 +730,12 @@ function RN.Fold(n, T)
         if e.o == 1 then
             Add(Sub(T, "kills"), b)
             local secs = e.f - e.s
-            Add(Sub(T, "fightSum"), b, secs)
-            local best = Sub(T, "fightBest")
-            if not best[b] or secs < best[b] then best[b] = secs end
+            if secs > 0 then                      -- a backup kill has no fight length
+                Add(Sub(T, "fightSum"), b, secs)
+                Add(Sub(T, "fightN"), b)
+                local best = Sub(T, "fightBest")
+                if not best[b] or secs < best[b] then best[b] = secs end
+            end
             local fk = Sub(T, "firstKill")
             if not fk[b] or e.f < fk[b] then fk[b] = e.f end
             last = e.f
@@ -653,7 +765,7 @@ function RN.Prune()
             n = n + 1
         end
     end
-    if n > 0 then ns.Log("raid night: " .. n .. " old night(s) folded into the all-time totals") end
+    if n > 0 then ns.Log("raid record: " .. n .. " old raid(s) folded into the all-time totals") end
     return n
 end
 
@@ -692,6 +804,12 @@ end
 
 ns.OnEvent("ENCOUNTER_START", function(id, name) RN.OnPullStart(id, name) end)
 ns.OnEvent("ENCOUNTER_END", function(id, name, _, _, success) RN.OnPullEnd(id, name, success) end)
+-- Backups for the kill (pcall: an event this game doesn't have can't be registered).
+pcall(ns.OnEvent, "BOSS_KILL", function(id, name)
+    C_Timer.After(5, function() ns.Safe(RN.BackupKill, id, name, "boss kill") end)
+end)
+ns.OnEvent("UPDATE_INSTANCE_INFO", function() ns.Safe(RN.CheckSaved) end)
+ns.OnEvent("PLAYER_REGEN_ENABLED", function() C_Timer.After(3, AskSaved) end)
 ns.OnEvent("CHAT_MSG_LOOT", function(text) RN.OnLootLine(text) end)
 ns.OnEvent("CHAT_MSG_MONEY", function(text)
     if type(text) ~= "string" or not Public(text, "string") then return end
@@ -722,7 +840,7 @@ ns.devCommands.raidpretend = function(arg)
     if not code then RN.cur = nil; pull = nil end
     local n = code and RN.Check()
     ns.Fire("RAID_NIGHT")
-    ns.Print("(dev) " .. (code and ("Pretending you're inside " .. ns.RaidData.BY_CODE[code].name .. (n and ": the night started." or ".")) or "Pretend raid off."))
+    ns.Print("(dev) " .. (code and ("Pretending you're inside " .. ns.RaidData.BY_CODE[code].name .. (n and ": the raid record started." or ".")) or "Pretend raid off."))
 end
 
 -- /ynm dev raidpull [wipe]   a fake boss pull ends in my pretend night: a kill (or a wipe), 1-4 minutes long.
@@ -745,7 +863,7 @@ ns.devCommands.raidpull = function(arg)
     RN.MeterOnPull(e, m)
     n.lt, n.nv = now, math.max(now, n.nv + 1)
     ns.Fire("RAID_NIGHT")
-    ns.Print(string.format("(dev) Fake boss %d %s after %d:%02d. %d in the night. %s Nothing was sent.", fakeBoss + 1,
+    ns.Print(string.format("(dev) Fake boss %d %s after %d:%02d. %d in the raid. %s Nothing was sent.", fakeBoss + 1,
         ok and "killed" or "wiped", math.floor(secs / 60), secs % 60, #n.m,
         e.dd and string.format("Meter (your last real fight): damage %d, healing %d, taken %d, deaths %d.",
             e.dd or 0, e.hd or 0, e.td or 0, e.dn or 0) or "No meter fight to read (kill a mob first)."))
@@ -762,7 +880,7 @@ ns.devCommands.raidlootfake = function()
     end
     n.nv = math.max(Now(), n.nv + 1)
     ns.Fire("RAID_NIGHT")
-    ns.Print("(dev) Three fake drops added to your pretend night.")
+    ns.Print("(dev) Three fake drops added to your pretend raid.")
 end
 
 -- /ynm dev raidhistory   8 weeks of fake nights (fakes and me), for Attendance and the stats.
@@ -811,7 +929,7 @@ ns.devCommands.raidhistory = function()
         end
     end
     ns.Fire("RAID_NIGHT")
-    ns.Print("(dev) " .. made .. " fake raid nights over 8 weeks (this screen only).")
+    ns.Print("(dev) " .. made .. " fake raids over 8 weeks (this screen only).")
 end
 
 -- Clear fakes (Raids.lua's raidclear calls this): every dev night goes, pretend off.
