@@ -131,6 +131,11 @@ check(M.nearReal == 1, "a real guildie near: starts the near lane")
 INJECT("YNM", Msg({ v = 1, t = "POS", m = 1411, x = 0.5, y = 0.5 }), "GUILD", "Bluey Heeler")
 Tick(1.5)
 check(M.near["Bluey Heeler"] == nil, "another map: not near")
+-- 5 Dec bug (Zacslip): a dot that had been gliding stayed on the minimap after its guildie left
+-- (it followed me round, Preach in Stranglethorn on my minimap in Tanaris). Handed back to the map
+-- library, it must be hidden: the library only hides dots it showed itself.
+local _, _, onMini = M.DotShown("Bluey Heeler")
+check(not onMini, "a dot that was near and went to another map: gone from my minimap")
 
 -- The dev console's fake runner: a fake guildie circling me, a position a second, glides round.
 check(ns.Sim.Runner(true) == false, "the runner needs fake guildies")

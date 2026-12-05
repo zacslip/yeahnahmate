@@ -299,6 +299,10 @@ function Map.FindNear()
     for name, f in pairs(miniDots) do
         if f.gliding and not Map.near[name] then
             f.gliding = nil
+            -- Hide it first: we showed it, and the map library only hides dots it showed itself, so a
+            -- guildie who left (another zone, another continent) stayed on my minimap following me
+            -- round (5 Dec). The library shows it again if it belongs on the minimap.
+            f:Hide()
             Map.Place(name)
         end
     end
