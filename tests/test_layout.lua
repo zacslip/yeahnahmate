@@ -241,7 +241,7 @@ local ap
 for _, o in ipairs(CREATED) do if o.listView and o.viewCards and o.browse then ap = o end end
 Inside(ap, "Ask")
 
--- Dungeons has a Group alert card, the same switch as Settings' "New groups for me".
+-- Dungeons has a Group alert card, the same switch as Settings' "Dungeon groups for me".
 ns.UI.Select("dungeons"); Tick(1)
 check(dp.groupAlert:IsShown() and ns.settings.pop.group ~= false and dp.groupAlert.text:GetText():find(L.Q_ALERT_ON, 1, true),
     "Dungeons: Group alert card, on by default")

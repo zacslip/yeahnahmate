@@ -42,12 +42,22 @@ local function NextMain()
     Changed()
 end
 
-local function AltsTip(owner)
-    if not GameTooltip then return end
-    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
-    GameTooltip:AddLine(L.SET_ALTS, 1, 0.82, 0)
-    GameTooltip:AddLine(L.SET_ALTS_TIP, 1, 1, 1, true)
-    GameTooltip:Show()
+-- Every setting has a tooltip: its name in gold, then what it does (Zacslip, 5 Dec).
+local function Tip(widget, title, text, anchor)
+    widget:SetScript("OnEnter", function(self)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self, anchor or "ANCHOR_RIGHT")
+        if title then GameTooltip:AddLine(title, 1, 0.82, 0) end
+        GameTooltip:AddLine(text, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    widget:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    return widget
+end
+
+-- The same tooltip on each button of a row of choices.
+local function TipAll(buttons, title, text)
+    for _, b in ipairs(buttons) do Tip(b, title, text) end
 end
 
 local function BuildGeneral(p, g)
@@ -59,24 +69,31 @@ local function BuildGeneral(p, g)
         s.sharePosition = on
         Changed()
     end)
+    Tip(p.share, L.SET_SHARE, L.SET_SHARE_TIP)
     p.notAsked = Text(g, "", "GameFontDisableSmall", 248, -31, 120)
     -- World map and minimap side by side, to make room for the ring colour.
     p.world = UI.Check(g, L.SET_SHOW_WORLD, 0, -54, s.showWorld, function(on) s.showWorld = on; Changed() end)
-    p.mini = UI.Check(g, L.SET_SHOW_MINI, 176, -54, s.showMinimap, function(on) s.showMinimap = on; Changed() end)
+    p.mini = UI.Check(g, L.SET_SHOW_MINI, 190, -54, s.showMinimap, function(on) s.showMinimap = on; Changed() end)
+    Tip(p.world, L.SET_SHOW_WORLD, L.SET_SHOW_WORLD_TIP)
+    Tip(p.mini, L.SET_SHOW_MINI, L.SET_SHOW_MINI_TIP)
     Text(g, L.SET_DOT, "GameFontHighlight", 4, -90)
-    UI.Choice(g, { L.DOT_SMALL, L.DOT_MEDIUM, L.DOT_LARGE }, 80, -86, 80, function(i)
+    local pickDot, dotButtons = UI.Choice(g, { L.DOT_SMALL, L.DOT_MEDIUM, L.DOT_LARGE }, 80, -86, 80, function(i)
         if s.dotSize ~= i then s.dotSize = i; Changed() end
-    end)(s.dotSize or 2)
+    end)
+    pickDot(s.dotSize or 2)
+    TipAll(dotButtons, L.SET_DOT, L.SET_DOT_TIP)
     -- Ring round the dots: red, blue or gold, gold by default.
     Text(g, L.SET_RING, "GameFontHighlight", 4, -122)
     p.pickRing, p.ringButtons = UI.Choice(g, { L.RING_RED, L.RING_BLUE, L.RING_GOLD }, 80, -118, 80, function(i)
         if s.dotRing ~= i then s.dotRing = i; Changed() end
     end)
     p.pickRing(s.dotRing or 3)
+    TipAll(p.ringButtons, L.SET_RING, L.SET_RING_TIP)
 
     -- Minimap button (left, under the map)
     Header(g, L.SET_BUTTON, 0, -156, 350)
-    p.minimap = UI.Check(g, L.SET_MINIMAP, 0, -178, s.minimap, function(on) s.minimap = on; Changed() end)
+    p.minimap = Tip(UI.Check(g, L.SET_MINIMAP, 0, -178, s.minimap, function(on) s.minimap = on; Changed() end),
+        L.SET_MINIMAP, L.SET_MINIMAP_TIP)
     -- How much memory the addon uses (a guildie asked). Only our own addon, only when Settings opens.
     p.memory = Text(g, "", "GameFontHighlightSmall", 4, -206, 168)
     p:HookScript("OnShow", function() ns.Safe(ShowMemory, p) end)
@@ -88,17 +105,10 @@ local function BuildGeneral(p, g)
         ns.Alts.SetLinking(on)
         Changed()
     end)
-    p.linkAlts:SetScript("OnEnter", function(self) AltsTip(self) end)
-    p.linkAlts:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    Tip(p.linkAlts, L.SET_LINK_ALTS, L.SET_ALTS_TIP)
     Text(g, L.SET_MAIN, "GameFontHighlightSmall", 4, -277)
     p.mainBtn = UI.Button(g, "", 120, 40, -271, NextMain, 20)
-    p.mainBtn:SetScript("OnEnter", function(self)
-        if not GameTooltip then return end
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:AddLine(L.SET_MAIN_TIP, 1, 1, 1, true)
-        GameTooltip:Show()
-    end)
-    p.mainBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    Tip(p.mainBtn, L.SET_MAIN_TITLE, L.SET_MAIN_TIP)
     p.altsState = Text(g, "", "GameFontDisableSmall", 168, -268, 182)
     p.altsState:SetWordWrap(true)
     p.altsState:SetHeight(26)
@@ -110,14 +120,7 @@ local function BuildGeneral(p, g)
         s.shareProfessions = on
         Changed()
     end)
-    p.shareProf:SetScript("OnEnter", function(self)
-        if not GameTooltip then return end
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:AddLine(L.SET_SHARE_PROF_TIP, 1, 1, 1, true)
-        GameTooltip:AddLine(L.SET_SHARE_PROF_TIP_OFF, 1, 1, 1, true)
-        GameTooltip:Show()
-    end)
-    p.shareProf:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    Tip(p.shareProf, L.SET_SHARE_PROF, L.SET_SHARE_PROF_WHAT .. "\n\n" .. L.SET_SHARE_PROF_TIP .. "\n\n" .. L.SET_SHARE_PROF_TIP_OFF)
     p.profNotAsked = Text(g, "", "GameFontDisableSmall", 640, -31, 96)
 
     -- Pop-ups and sounds, all in one place.
@@ -125,40 +128,42 @@ local function BuildGeneral(p, g)
     -- One switch per kind of pop-up, two columns; then the reminder and the sound on one row.
     p.pops = {}
     for i, kind in ipairs(POP_KINDS) do
-        local x, y = 386 + ((i - 1) % 2) * 176, -80 - math.floor((i - 1) / 2) * 22
+        local x, y = 386 + ((i - 1) % 2) * 172,     -- 172: room for the longest names (5 Dec)
+            -80 - math.floor((i - 1) / 2) * 22
         p.pops[kind[1]] = UI.Check(g, L[kind[2]], x, y, s.pop[kind[1]] ~= false, function(on)
             s.pop[kind[1]] = on
             Changed()
         end)
+        Tip(p.pops[kind[1]], L[kind[2]], L[kind[2] .. "_TIP"] .. "\n\n" .. ns.GREY .. L.SET_POP_COMBAT .. "|r")
     end
     p.remind = UI.Check(g, L.SET_POP_REMIND, 386, -168, s.remind, function(on) s.remind = on; Changed() end)
-    p.sound = UI.Check(g, L.SET_SOUND, 562, -168, s.popupSound, function(on) s.popupSound = on; Changed() end)
+    p.sound = UI.Check(g, L.SET_SOUND, 558, -168, s.popupSound, function(on) s.popupSound = on; Changed() end)
+    Tip(p.remind, L.SET_POP_REMIND, L.SET_POP_REMIND_TIP)
+    Tip(p.sound, L.SET_SOUND, L.SET_SOUND_TIP)
     local labels = {}
     for i, snd in ipairs(ns.Toast.SOUNDS) do labels[i] = snd[1] end
     Text(g, L.SET_WHICH_SOUND, "GameFontHighlightSmall", 390, -198)
-    p.pickSound = UI.Choice(g, labels, 452, -192, 66, function(i)
+    local soundButtons
+    p.pickSound, soundButtons = UI.Choice(g, labels, 452, -192, 66, function(i)
         if s.sound ~= i then s.sound = i; ns.Toast.PlaySound() end
     end)
     p.pickSound(s.sound or 1)
+    TipAll(soundButtons, L.SET_WHICH_SOUND_TITLE, L.SET_WHICH_SOUND_TIP)
     Text(g, L.SET_VOLUME, "GameFontHighlightSmall", 390, -222)
-    p.pickChannel = UI.Choice(g, { L.CH_MASTER, L.CH_EFFECTS, L.CH_DIALOG }, 452, -216, 68, function(i)
+    local channelButtons
+    p.pickChannel, channelButtons = UI.Choice(g, { L.CH_MASTER, L.CH_EFFECTS, L.CH_DIALOG }, 452, -216, 68, function(i)
         s.soundChannel = i
     end)
     p.pickChannel(s.soundChannel or 1)
-    UI.Button(g, L.TEST_SOUND, 60, 676, -216, function() ns.Toast.PlaySound() end)
+    TipAll(channelButtons, L.SET_VOLUME_TITLE, L.SET_VOLUME_WHAT .. " " .. L.SET_VOLUME_TIP)
+    Tip(UI.Button(g, L.TEST_SOUND, 60, 676, -216, function() ns.Toast.PlaySound() end), L.TEST_SOUND, L.SET_TEST_SOUND_TIP)
     local vol = Text(g, L.SET_VOLUME_TIP, "GameFontDisableSmall", 390, -242, 346)
     vol:SetWordWrap(true)
     vol:SetHeight(26)
     vol:SetJustifyV("TOP")
     -- Milestones: my own milestone lines in guild chat, on unless I untick it.
     p.msPost = UI.Check(g, L.SET_MS_POST, 386, -272, not s.msNoPost, function(on) s.msNoPost = (not on) or nil; Changed() end)
-    p.msPost:SetScript("OnEnter", function(self)
-        if not GameTooltip then return end
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:AddLine(L.SET_MS_POST_TIP, 1, 1, 1, true)
-        GameTooltip:Show()
-    end)
-    p.msPost:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    Tip(p.msPost, L.SET_MS_POST, L.SET_MS_POST_TIP)
 
     -- Addon recruiting (bottom, full width): what Share puts in the whisper (Recruit.lua); saved as typed,
     -- empty = the default.
@@ -183,30 +188,11 @@ local function BuildGeneral(p, g)
         self:SetText(ns.Recruit.Message())
         self:SetCursorPosition(0)
     end)
-    e:SetScript("OnEnter", function(self)
-        if not GameTooltip then return end
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:AddLine(L.SET_RECRUIT_MSG, 1, 0.82, 0)
-        GameTooltip:AddLine(L.SET_RECRUIT_MSG_TIP, 1, 1, 1, true)
-        GameTooltip:Show()
-    end)
-    e:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    Tip(e, L.SET_RECRUIT_MSG, L.SET_RECRUIT_MSG_TIP, "ANCHOR_TOP")
     p.recruitMsg = e
 
 end
 
-
-local function Tip(widget, title, text, anchor)
-    widget:SetScript("OnEnter", function(self)
-        if not GameTooltip then return end
-        GameTooltip:SetOwner(self, anchor or "ANCHOR_RIGHT")
-        if title then GameTooltip:AddLine(title, 1, 0.82, 0) end
-        GameTooltip:AddLine(text, 1, 1, 1, true)
-        GameTooltip:Show()
-    end)
-    widget:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
-    return widget
-end
 
 -- Nameplates tab: the switches, then the bracket fit with < > per number for the kind picked
 -- (game or Plater), and a preview on a sample bar.
