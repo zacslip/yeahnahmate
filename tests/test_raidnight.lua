@@ -232,7 +232,11 @@ READ[0] = { totalAmount = 50000, combatSources = {
 READ[2] = { totalAmount = 9000, combatSources = { { name = "C", classFilename = "PRIEST", totalAmount = 8000 },
     { name = "A", classFilename = "MAGE", totalAmount = 1000, isLocalPlayer = true } } }
 READ[7] = { totalAmount = 12000, combatSources = { { name = "A", classFilename = "MAGE", totalAmount = 4000, isLocalPlayer = true } } }
-READ[9] = { combatSources = { { name = "A", isLocalPlayer = true } } }
+READ[9] = { combatSources = { { name = "A", isLocalPlayer = true, deathTimeSeconds = 61.6 } } }
+-- The extra lists (6 Dec): absorbs and interrupts given (I'm not on the interrupt list = 0), dispels
+-- and avoidable damage not given (left out, not 0).
+READ[4] = { totalAmount = 2500, combatSources = { { name = "A", classFilename = "MAGE", totalAmount = 2500, isLocalPlayer = true } } }
+READ[5] = { totalAmount = 3, combatSources = { { name = "B", classFilename = "MAGE", totalAmount = 3 } } }
 FireEvent("ENCOUNTER_START", 1084, "Onyxia", 1, 40)
 Tick(88)
 FireEvent("ENCOUNTER_END", 1084, "Onyxia", 1, 40, 1)
@@ -246,6 +250,9 @@ local mineRec = RN.Mine()[cur.k]
 local mp = mineRec and mineRec.p[#mineRec.p]
 check(mp and mp.dd == 30000 and mp.hd == 1000 and mp.td == 4000 and mp.dead == 1 and mp.n == "Onyxia" and mp.o == 1,
     "my own row goes into my own record")
+check(mp and mp.ab == 2500 and mp.ic == 0 and mp.dp == nil and mp.av == nil, "absorbs 2500, interrupts 0, dispels and avoidable not given")
+check(mp and mp.gd == 50000 and mp.gh == 9000 and mp.dt == 62, "the group's totals (for my share) and when I died (62 s in)")
+READ[4], READ[5] = nil, nil
 local back2 = RN.Clean({ t = "RN", n = cur.k, r = cur.r, at = cur.at, nv = cur.nv, m = cur.m, c = cur.c, ro = cur.ro, x = {}, e = cur.e, l = {} })
 check(back2 and #back2.e[#back2.e].cm == 2, "class sums survive the trip")
 local bad = RN.Clean({ t = "RN", n = cur.k, r = cur.r, at = cur.at, nv = cur.nv, m = cur.m, c = cur.c, ro = cur.ro, x = {},
@@ -257,7 +264,7 @@ Tick(30)
 local function Has(t, depth)
     if depth > 8 or type(t) ~= "table" then return false end
     for k, v in pairs(t) do
-        if k == "dead" or k == "raidMe" or k == "raidMeHist" or k == "raidMeTotals" or v == 30000 or Has(v, depth + 1) then return true end
+        if k == "dead" or k == "dt" or k == "gd" or k == "ab" or k == "raidMe" or k == "raidMeHist" or k == "raidMeTotals" or v == 30000 or Has(v, depth + 1) then return true end
     end
     return false
 end

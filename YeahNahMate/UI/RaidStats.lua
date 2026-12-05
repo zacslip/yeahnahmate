@@ -98,10 +98,16 @@ local function Tile(parent, x, y, w, h)
     t.label = Text(t, "", "GameFontNormalSmall", 8, -6, w - 16)
     t.value = Text(t, "", "GameFontHighlightLarge", 8, -19, w - 16)
     t.delta = Text(t, "", "GameFontDisableSmall", 8, -37, w - 16)
+    -- side: a small second number to the right of the big one (the boss page fills its tiles with it).
+    t.side = Text(t, "", "GameFontHighlightSmall", 8, -23, w - 16, "RIGHT")
+    -- corner: the same, on the label's line (for a big number too wide to have one beside it).
+    t.corner = Text(t, "", "GameFontHighlightSmall", 8, -6, w - 16, "RIGHT")
     t:EnableMouse(true)
     t:SetScript("OnEnter", function(self) if self.tip then Tip(self, self.tip) end end)
     t:SetScript("OnLeave", NoTip)
-    function t.Set(label, value, delta, tip)
+    function t.Set(label, value, delta, tip, side, corner)
+        t.side:SetText(side or "")
+        t.corner:SetText(corner or "")
         t.label:SetText(label)
         t.value:SetText(value)
         t.delta:SetText(delta or "")
@@ -383,13 +389,24 @@ local function RefreshOverview(s, period)
     local ov = R.Overview(period)
     local c, p = ov.cur, ov.prev or {}
     local pct = function(v) return math.floor(v * 100 + 0.5) .. " pts" end
-    o.tiles[1].Set(L.RSTATS_T_NIGHTS, tostring(c.nights), Delta(c.nights, p.nights), { L.RSTATS_T_NIGHTS, L.RSTATS_T_NIGHTS_TIP })
-    o.tiles[2].Set(L.RSTATS_T_KILLS, tostring(c.kills), Delta(c.kills, p.kills), { L.RSTATS_T_KILLS, L.RSTATS_T_KILLS_TIP })
+    -- Beside each big number: an average (Zacslip 6 Dec: the cards looked bare).
+    local function Grey(t) return ns.GREY .. t .. "|r" end
+    local function Per(v, n, fmt) return (v and n and n > 0) and Grey(string.format(fmt, string.format("%.1f", v / n))) or nil end
+    local from = R.Range(period)
+    local weeks = from and (R.Week(GetServerTime()) - R.Week(from) + 1) or nil
+    o.tiles[1].Set(L.RSTATS_T_NIGHTS, tostring(c.nights), Delta(c.nights, p.nights), { L.RSTATS_T_NIGHTS, L.RSTATS_T_NIGHTS_TIP, L.RSTATS_T_SIDE_WEEK_TIP },
+        Per(c.nights, weeks, L.RSTATS_SIDE_WEEK))
+    o.tiles[2].Set(L.RSTATS_T_KILLS, tostring(c.kills), Delta(c.kills, p.kills), { L.RSTATS_T_KILLS, L.RSTATS_T_KILLS_TIP, L.RSTATS_T_SIDE_TIP },
+        Per(c.kills, c.nights, L.RSTATS_SIDE_RAID))
     o.tiles[3].Set(L.RSTATS_T_ATT, R.Pct(c.att), Delta(c.att, p.att, false, pct), { L.RSTATS_T_ATT, L.RSTATS_T_ATT_TIP })
-    o.tiles[4].Set(L.RSTATS_T_WIPES, tostring(c.wipes), Delta(c.wipes, p.wipes, true), { L.RSTATS_T_WIPES, L.RSTATS_T_WIPES_TIP })
-    o.tiles[5].Set(L.RSTATS_T_EPICS, tostring(c.epics), Delta(c.epics, p.epics), { L.RSTATS_T_EPICS, L.RSTATS_T_EPICS_TIP })
+    o.tiles[4].Set(L.RSTATS_T_WIPES, tostring(c.wipes), Delta(c.wipes, p.wipes, true), { L.RSTATS_T_WIPES, L.RSTATS_T_WIPES_TIP, L.RSTATS_T_SIDE_TIP },
+        Per(c.wipes, c.nights, L.RSTATS_SIDE_RAID))
+    o.tiles[5].Set(L.RSTATS_T_EPICS, tostring(c.epics), Delta(c.epics, p.epics), { L.RSTATS_T_EPICS, L.RSTATS_T_EPICS_TIP, L.RSTATS_T_SIDE_TIP },
+        Per(c.epics, c.nights, L.RSTATS_SIDE_RAID))
     o.tiles[6].Set(L.RSTATS_T_GOLD, R.Gold(c.gold), Delta(c.gold and c.gold / 10000, p.gold and p.gold / 10000, false,
-        function(v) return R.Comma(v) .. "g" end), { L.RSTATS_T_GOLD, L.RSTATS_T_GOLD_TIP })
+        function(v) return R.Comma(v) .. "g" end), { L.RSTATS_T_GOLD, L.RSTATS_T_GOLD_TIP, L.RSTATS_T_CORNER_TIP }, nil,
+        -- The gold number is too wide for one beside it: the average sits on the label's line (short label).
+        (c.gold and c.nights > 0) and Grey(string.format(L.RSTATS_SIDE_RAID, R.Gold(c.gold / c.nights))) or nil)
     for _, card in ipairs(o.cards) do
         local d = R.Card(card.code, period)
         card.latest = d.latest and d.latest.k or nil
@@ -741,7 +758,7 @@ local LINES = {
     { "dps", L.RYOU_LINE_DPS, { 1, 0.55, 0.25 }, function(k) return k.dps end, function(v) return RS().Big(v) end },
     { "hps", L.RYOU_LINE_HPS, { 0.35, 0.85, 0.45 }, function(k) return k.hps end, function(v) return RS().Big(v) end },
     { "time", L.RYOU_LINE_TIME, { 0.4, 0.65, 1 }, function(k) return k.secs end, function(v) return RS().Dur(v) end },
-    { "taken", L.RYOU_LINE_TAKEN, { 0.8, 0.5, 1 }, function(k) return k.tps end, function(v) return RS().Big(v) end },
+    { "taken", L.RYOU_LINE_TAKEN, { 0.8, 0.5, 1 }, function(k) return k.taken end, function(v) return RS().Big(v) end },
     { "deaths", L.RYOU_LINE_DEATHS, { 1, 0.3, 0.3 }, function(k) return k.dead end, function(v) return tostring(v) end, true },
 }
 local function Hex(c) return string.format("|cff%02x%02x%02x", c[1] * 255, c[2] * 255, c[3] * 255) end
@@ -840,7 +857,9 @@ function UI.RaidYouBuild(p)
     y.bosses = Table(y, 10, PY, PAGE_W - 20, 12, {
         { L.RSTATS_COL_BOSS, 0, 282 }, { L.RSTATS_COL_KILLS, 284, 46 },
         { L.RYOU_COL_DPS, 332, 66 }, { L.RYOU_COL_BEST, 400, 66 }, { L.RYOU_COL_HPS, 468, 66 },
-        { L.RSTATS_COL_DEATHS, 536, 52 }, { L.RYOU_COL_LAST, 590, 126 } })
+        { L.RSTATS_COL_DEATHS, 536, 52 }, { L.RYOU_COL_LAST, 590, 106 }, { "", 698, 18, "RIGHT" } })
+    -- It isn't obvious a boss can be clicked (Zacslip 6 Dec): a ">" on each boss row and a hint line.
+    y.bossHint = Text(y.bosses.frame, ns.GREY .. L.RYOU_BOSS_HINT .. "|r", "GameFontDisableSmall", 4, -16 - 12 * ROW_H - 1, 400)
     y.loot = Table(y, 10, PY, PAGE_W - 20, 8, {
         { L.RSTATS_COL_ITEM, 0, 300, icon = true }, { L.RSTATS_COL_SLOT, 302, 130 }, { L.RSTATS_COL_SOURCE, 434, 150 },
         { L.RSTATS_COL_RAID, 586, 130 } }, ICON_ROW_H)
@@ -850,9 +869,9 @@ function UI.RaidYouBuild(p)
     d:Hide()
     y.detail = d
     WithTip(Button(d, L.RYOU_BACK, 60, 10, PY, function() y.boss = nil; UI.Dirty() end), { L.RYOU_BACK, L.RYOU_BACK_TIP })
-    d.name = Text(d, "", "GameFontNormal", 78, PY - 4, 250)
+    d.name = Text(d, "", "GameFontNormal", 78, PY - 4, 240)
     d.checks = {}
-    local xs = { 330, 400, 470, 566, 648 }
+    local xs = { 322, 386, 450, 540, 652 }   -- room for each label (Dmg taken overlapped Deaths)
     for i, ln in ipairs(LINES) do
         local c = UI.Check(d, Hex(ln[3]) .. ln[2] .. "|r", xs[i], PY + 2, LineOn(ln[1]), function(on)
             ns.settings.raidYouLines = type(ns.settings.raidYouLines) == "table" and ns.settings.raidYouLines or {}
@@ -862,10 +881,18 @@ function UI.RaidYouBuild(p)
         WithTip(c, { ln[2], L.RYOU_LINE_TIP })
         d.checks[i] = c
     end
-    d.graph = UI.LineGraph(d, 10, PY - 26, PAGE_W - 20, 120)
-    d.kills = Table(d, 10, PY - 150, PAGE_W - 20, 3, {
-        { L.RSTATS_COL_DATE, 0, 150 }, { L.RYOU_COL_KILLTIME, 152, 90 }, { L.RYOU_LINE_DPS, 244, 90 },
-        { L.RYOU_LINE_HPS, 336, 90 }, { L.RYOU_COL_TAKEN, 428, 90 }, { L.RSTATS_COL_DEATHS, 520, 60 } })
+    -- The boss's own tiles (Zacslip 6 Dec): kills and tries, averages with my share, bests, deaths.
+    d.tiles = Tiles(d, -40, 7)
+    d.graph = UI.LineGraph(d, 10, PY - 26, PAGE_W - 20, 104)
+    d.extra = Text(d, "", "GameFontHighlightSmall", 12, PY - 134, PAGE_W - 30)
+    local kc, x = {}, 0
+    for _, c in ipairs({ { L.RSTATS_COL_DATE, 92 }, { L.RYOU_COL_TRY, 36 }, { L.RYOU_COL_TIME, 48 }, { L.RYOU_LINE_DPS, 52 },
+        { L.RYOU_COL_SHARE, 46 }, { L.RYOU_LINE_HPS, 52 }, { L.RYOU_COL_HSHARE, 46 }, { L.RYOU_COL_ABSORBS, 54 },
+        { L.RYOU_COL_TAKEN, 60 }, { L.RYOU_COL_AVOID, 54 }, { L.RYOU_COL_INT, 30 }, { L.RYOU_COL_DISP, 34 }, { L.RYOU_COL_DIED, 84 } }) do
+        kc[#kc + 1] = { c[1], x, c[2] }
+        x = x + c[2] + 2
+    end
+    d.kills = Table(d, 10, PY - 150, PAGE_W - 20, 3, kc)
     y.backup = BuildBackup(y, PY)
     return y
 end
@@ -883,11 +910,47 @@ local function RefreshBoss(y, period, raid)
     local raidName
     for _, r in ipairs(R.MeRaids()) do if r.key == raidKey then raidName = r.name end end
     d.name:SetText(ns.GOLD .. (y.bossName or (b and b.name) or "?") .. "|r  " .. ns.GREY .. (raidName or "") .. "|r")
-    y.tiles[1].Set(L.RSTATS_T_KILLS, tostring(b and b.kills or 0), "", { L.RSTATS_T_KILLS, L.RYOU_T_KILLS_TIP })
-    y.tiles[2].Set(L.RYOU_COL_DPS, R.Big(b and b.dps), "", { L.RYOU_COL_DPS, L.RYOU_T_DPS_TIP })
-    y.tiles[3].Set(L.RYOU_COL_BEST, R.Big(b and b.best), "", { L.RYOU_COL_BEST, L.RYOU_T_BEST_TIP })
-    y.tiles[4].Set(L.RYOU_COL_HPS, R.Big(b and b.hps), "", { L.RYOU_COL_HPS, L.RYOU_T_HPS_TIP })
-    y.tiles[5].Set(L.RSTATS_T_DEATHS, tostring(b and b.deaths or 0), "", { L.RSTATS_T_DEATHS, L.RYOU_T_DEATHS_TIP })
+    local S = R.MeBossSum(pts)
+    local last = S.last
+    local function Grey(t) return ns.GREY .. t .. "|r" end
+    -- Last kill against my best: "Last -8%" (red under, green at the best).
+    local function VsBest(v, best, lowerBetter)
+        if not v or not best or best <= 0 or #pts < 2 then return "" end
+        local pc = math.floor(((lowerBetter and (best / v) or (v / best)) - 1) * 100 + 0.5)
+        return (pc >= 0 and GOOD or BAD) .. string.format(L.RYOU_LAST_VS, pc >= 0 and L.RYOU_AT_BEST or (pc .. "%")) .. "|r"
+    end
+    local kills, wipes = b and b.kills or 0, b and b.wipes or 0
+    local T = d.tiles
+    -- Under it only the wipes (the tile is narrow); tries a kill and first tries in its tooltip.
+    -- Each tile: the big number, a small one beside it (Zacslip 6 Dec: "those cards look a little
+    -- empty"), and a line under it.
+    local function Day(at) return at and Grey(date("%d %b", at)) or nil end
+    local function LastOf(v, fmt) return v and Grey(string.format(L.RYOU_SIDE_LAST, fmt(v))) or nil end
+    local tries = kills > 0 and string.format("%.1f", (kills + wipes) / kills) or nil
+    T[1].Set(L.RSTATS_T_KILLS, tostring(kills), Grey(string.format(L.RYOU_WIPES, wipes)), { L.RSTATS_T_KILLS, L.RYOU_T_TRIES_TIP,
+        tries and string.format(L.RYOU_TRIES_A_KILL, tries) or nil,
+        S.tried > 0 and string.format(L.RYOU_FIRST_TRY, S.firstTry, S.tried) or nil },
+        tries and Grey(string.format(L.RYOU_SIDE_TRIES, tries)) or nil)
+    T[2].Set(L.RYOU_COL_DPS, R.Big(b and b.dps), S.share and Grey(string.format(L.RYOU_OF_GROUP, R.Pct(S.share))) or "",
+        { L.RYOU_COL_DPS, L.RYOU_T_DPS_TIP, L.RYOU_T_SHARE_TIP, L.RYOU_T_SIDE_LAST_TIP }, LastOf(last and last.dps, R.Big))
+    T[3].Set(L.RYOU_COL_HPS, R.Big(b and b.hps), S.hshare and Grey(string.format(L.RYOU_OF_GROUP, R.Pct(S.hshare))) or "",
+        { L.RYOU_COL_HPS, L.RYOU_T_HPS_TIP, L.RYOU_T_SHARE_TIP, L.RYOU_T_SIDE_LAST_TIP }, LastOf(last and last.hps, R.Big))
+    T[4].Set(L.RYOU_COL_BEST, R.Big(S.bestDps), VsBest(last and last.dps, S.bestDps), { L.RYOU_COL_BEST, L.RYOU_T_BEST_TIP, L.RYOU_T_LAST_TIP, L.RYOU_T_SIDE_DAY_TIP },
+        Day(S.bestDpsAt))
+    T[5].Set(L.RYOU_COL_BEST_HPS, R.Big(S.bestHps), VsBest(last and last.hps, S.bestHps), { L.RYOU_COL_BEST_HPS, L.RYOU_T_BEST_HPS_TIP, L.RYOU_T_LAST_TIP, L.RYOU_T_SIDE_DAY_TIP },
+        Day(S.bestHpsAt))
+    T[6].Set(L.RYOU_COL_FASTEST, R.Dur(S.fastest), VsBest(last and last.secs, S.fastest, true),
+        { L.RYOU_COL_FASTEST, L.RYOU_T_FASTEST_TIP, L.RYOU_T_LAST_TIP, L.RYOU_T_SIDE_DAY_TIP },
+        Day(S.fastestAt))
+    T[7].Set(L.RSTATS_T_DEATHS, tostring(b and b.deaths or 0), S.alive and Grey(string.format(L.RYOU_ALIVE, R.Pct(S.alive))) or "",
+        { L.RSTATS_T_DEATHS, L.RYOU_T_DEATHS_TIP, L.RYOU_T_ALIVE_TIP })
+    -- The extra lists, only once the game has given them (averages a kill).
+    local bits = {}
+    if S.ab then bits[#bits + 1] = string.format(L.RYOU_AVG_ABSORBS, R.Big(S.ab)) end
+    if S.ic then bits[#bits + 1] = string.format(L.RYOU_AVG_INT, string.format("%.1f", S.ic)) end
+    if S.dp then bits[#bits + 1] = string.format(L.RYOU_AVG_DISP, string.format("%.1f", S.dp)) end
+    if S.av then bits[#bits + 1] = string.format(L.RYOU_AVG_AVOID, R.Big(S.av)) end
+    d.extra:SetText(#bits > 0 and (ns.GOLD .. L.RYOU_AVG_KILL .. "|r  " .. table.concat(bits, ",  ")) or "")
     local shown, all = {}, {}
     for i, ln in ipairs(LINES) do
         d.checks[i]:SetChecked(LineOn(ln[1]))
@@ -897,10 +960,21 @@ local function RefreshBoss(y, period, raid)
     end
     d.graph.Set(pts, shown, all, L.RYOU_GRAPH_EMPTY)
     local rows = {}
+    local function N(v) return v and tostring(math.floor(v + 0.5)) or "-" end
     for i = #pts, 1, -1 do
         local k = pts[i]
-        rows[#rows + 1] = { cells = { date("%a %d %b %Y", k.at), R.Dur(k.secs), R.Big(k.dps), R.Big(k.hps), R.Big(k.tps),
-            (k.dead or 0) > 0 and (BAD .. k.dead .. "|r") or "0" } }
+        local died = "-"
+        if k.dead > 0 then died = BAD .. (k.dt and string.format(L.RYOU_DIED_AT, R.Dur(k.dt), R.Dur(k.secs)) or L.RYOU_DIED) .. "|r" end
+        local try = k.try and (k.try == 1 and (GOOD .. "1|r") or tostring(k.try)) or "-"
+        rows[#rows + 1] = { cells = { date("%d %b %Y", k.at), try, R.Dur(k.secs), R.Big(k.dps), R.Pct(k.share), R.Big(k.hps), R.Pct(k.hshare),
+            k.ab and R.Big(k.ab) or "-", R.Big(k.taken), k.av and R.Big(k.av) or "-", N(k.ic), N(k.dp), died },
+            tip = function()
+                local t = { date("%a %d %b %Y", k.at) }
+                if k.try then t[#t + 1] = string.format(L.RYOU_TIP_TRY, k.try) end
+                if k.alive then t[#t + 1] = string.format(L.RYOU_TIP_ALIVE, R.Pct(k.alive)) end
+                t[#t + 1] = L.RYOU_KILL_TIP
+                return t
+            end }
     end
     d.kills.Set(rows, L.RYOU_GRAPH_EMPTY)
 end
@@ -927,6 +1001,7 @@ function UI.RaidYouRefresh(p)
     local detail = tab == "bosses" and y.boss ~= nil and not y.showBackup
     y.backup:SetShown(y.showBackup == true)
     y.detail:SetShown(detail)
+    for _, t in ipairs(y.tiles) do t:SetShown(not detail) end
     local list = not y.showBackup and not detail
     y.raidRows.frame:SetShown(list and tab == "overview" and raid == nil)
     y.nightsAll.frame:SetShown(list and tab == "overview" and raid == nil)
@@ -938,13 +1013,24 @@ function UI.RaidYouRefresh(p)
         return
     end
     local s = R.MeSummary(period, raid)
-    y.tiles[1].Set(L.RSTATS_T_NIGHTS, tostring(s.nights), "", { L.RSTATS_T_NIGHTS, L.RYOU_T_NIGHTS_TIP })
-    y.tiles[2].Set(L.RSTATS_T_KILLS, tostring(s.kills), "", { L.RSTATS_T_KILLS, L.RYOU_T_KILLS_TIP })
+    -- Each tile: the big number, a small one beside it and a line under it (Zacslip 6 Dec: bare cards).
+    local x = R.MeExtras(period, raid)
+    local function Grey(t) return ns.GREY .. t .. "|r" end
+    local guildOk = x.guild and x.guild > 0
+    y.tiles[1].Set(L.RSTATS_T_NIGHTS, tostring(s.nights),
+        guildOk and Grey(string.format(L.RYOU_ATTENDED, R.Pct(math.min(1, s.nights / x.guild)))) or "",
+        { L.RSTATS_T_NIGHTS, L.RYOU_T_NIGHTS_TIP, guildOk and L.RYOU_T_GUILD_RAIDS_TIP or nil },
+        guildOk and Grey(string.format(L.RYOU_SIDE_OF, x.guild)) or nil)
+    y.tiles[2].Set(L.RSTATS_T_KILLS, tostring(s.kills),
+        x.kills > 0 and Grey(string.format(L.RYOU_SIDE_TRIES_KILL, string.format("%.1f", (x.kills + x.wipes) / x.kills))) or "",
+        { L.RSTATS_T_KILLS, L.RYOU_T_KILLS_TIP, L.RYOU_T_TRIES_TIP }, Grey(string.format(L.RYOU_WIPES, x.wipes)))
     y.tiles[3].Set(L.RYOU_T_WEEKS, s.weeksOf and string.format(L.RYOU_OF, s.weeks, s.weeksOf) or tostring(s.weeks),
         s.streak > 0 and (GOOD .. string.format(L.RYOU_STREAK, s.streak) .. "|r") or "", { L.RYOU_T_WEEKS, L.RYOU_T_WEEKS_TIP })
-    y.tiles[4].Set(L.RSTATS_T_DEATHS, tostring(s.deaths), "", { L.RSTATS_T_DEATHS, L.RYOU_T_DEATHS_TIP })
+    y.tiles[4].Set(L.RSTATS_T_DEATHS, tostring(s.deaths), x.alive and Grey(string.format(L.RYOU_ALIVE, R.Pct(x.alive))) or "",
+        { L.RSTATS_T_DEATHS, L.RYOU_T_DEATHS_TIP, L.RYOU_T_ALIVE_TIP, L.RYOU_T_A_KILL_TIP },
+        s.kills > 0 and Grey(string.format(L.RYOU_SIDE_A_KILL, string.format("%.1f", s.deaths / s.kills))) or nil)
     y.tiles[5].Set(L.RYOU_T_ITEMS, tostring(s.items), s.last and (ns.GREY .. string.format(L.RYOU_LAST, UI.DayText(s.last)) .. "|r") or "",
-        { L.RYOU_T_ITEMS, L.RYOU_T_ITEMS_TIP })
+        { L.RYOU_T_ITEMS, L.RYOU_T_ITEMS_TIP }, x.epics > 0 and Grey(string.format(L.RYOU_SIDE_EPIC, x.epics)) or nil)
     if y.showBackup then return end
     if tab == "overview" then
         local nrows = {}
@@ -974,9 +1060,10 @@ function UI.RaidYouRefresh(p)
                 local pc = math.floor((b.vsAvg - 1) * 100 + 0.5)
                 last = (pc >= 0 and GOOD or BAD) .. string.format(L.RYOU_VS_AVG, (pc >= 0 and "+" or "") .. pc) .. "|r"
             end
-            return { cells = { indent .. b.name, tostring(b.kills), R.Big(b.dps), R.Big(b.best), R.Big(b.hps), tostring(b.deaths), last },
+            return { cells = { indent .. b.name, tostring(b.kills), R.Big(b.dps), R.Big(b.best), R.Big(b.hps), tostring(b.deaths), last,
+                ns.GREY .. ">|r" },
                 click = function() y.boss, y.bossName = b.key, b.name; UI.Dirty() end,
-                tip = function() return { b.name, string.format(L.RYOU_BOSS_TIP, b.kills, b.wipes, R.Big(b.taken)), L.RYOU_BOSS_CLICK } end }
+                tip = function() return { b.name, string.format(L.RYOU_BOSS_TIP, b.kills, b.wipes, R.Big(b.n > 0 and b.td / b.n or nil)), L.RYOU_BOSS_CLICK } end }
         end
         if raid then
             for _, b in ipairs(R.MeBosses(period, raid)) do rows[#rows + 1] = BossRow(b, "") end
@@ -995,6 +1082,7 @@ function UI.RaidYouRefresh(p)
             end
         end
         y.bosses.Set(rows, L.RYOU_EMPTY)
+        y.bossHint:SetShown(#rows > 0)
     else
         local rows = {}
         y.loot.Heads({ L.RSTATS_COL_ITEM, L.RSTATS_COL_SLOT, L.RSTATS_COL_SOURCE, raid and L.RSTATS_COL_DATE or L.RSTATS_COL_RAID })

@@ -275,6 +275,8 @@ do
     y.tabBtns[2]:Click(); Tick(1)
     check(y.bosses.frame:IsShown() and y.bosses.rows[1]:IsShown() and y.bosses.rows[1].data.mine and y.bosses.rows[2]:IsShown()
         and y.bosses.rows[2].cells[3]:GetText() == "300", "my raid row, then my Boss one under it: 300 damage a second")
+    check(y.bosses.rows[2].cells[8]:GetText():find(">", 1, true) and y.bosses.rows[1].cells[8]:GetText() == ""
+        and y.bossHint:IsShown(), "a boss row ends in > (a raid row doesn't), and the hint line shows")
     y.bosses.rows[1]:Click(); Tick(1)
     check(not y.bosses.rows[2]:IsShown(), "clicking the raid row folds its bosses away")
     y.bosses.rows[1]:Click(); Tick(1)
@@ -282,7 +284,10 @@ do
     -- A boss: its history (graph, kills, tiles), the line ticks, < Back.
     y.bosses.rows[2]:Click(); Tick(1)
     check(y.detail:IsShown() and not y.bosses.frame:IsShown() and y.detail.kills.rows[1]:IsShown()
-        and y.detail.kills.rows[1].cells[3]:GetText() == "300" and y.tiles[2].value:GetText() == "300", "a boss opens its history: its kill, 300 dps")
+        and y.detail.kills.rows[1].cells[4]:GetText() == "300" and y.detail.tiles[2].value:GetText() == "300"
+        and not y.tiles[1]:IsShown(), "a boss opens its history: its kill, 300 dps, its own tiles")
+    check(y.detail.tiles[4].value:GetText() == "300" and y.detail.tiles[1].delta:GetText():find("wipes", 1, true)
+        and y.detail.kills.rows[1].cells[2]:GetText():find("1", 1, true), "best 300, the wipes line, first try")
     y.detail.checks[1]:SetChecked(false); y.detail.checks[1]:Click(); Tick(1)
     check(ns.settings.raidYouLines.dps == false and not y.detail.checks[1]:GetChecked(), "untick DPS: its line goes (and stays off)")
     y.detail.checks[1]:SetChecked(true); y.detail.checks[1]:Click(); Tick(1)

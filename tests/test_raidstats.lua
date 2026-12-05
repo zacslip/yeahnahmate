@@ -185,6 +185,23 @@ for _, k in ipairs(hist) do if seen[k.at] then dup = true end; seen[k.at] = true
 check(#hist == 3 and not dup and hist[1].at < hist[3].at and near(hist[1].dps, 500), "Boss one's history: 2 recent kills and the old one, oldest first, no doubles")
 check(#RS.MeBossHistory("bd:1", now - 28 * DAY) == 2, "the period limits it")
 
+-- After-fight numbers (6 Dec): tries, share of the group, death time, alive, bests, last vs best.
+local rec = mine[A.k]
+rec.p[2].gd, rec.p[2].gh, rec.p[2].ic, rec.p[2].ab = 80000, 10000, 3, 1200
+rec.p[3].dt, rec.p[3].gd = 50, 120000
+local h4 = RS.MeBossHistory("bd:1", now - 28 * DAY)
+local kA, kB
+for _, k in ipairs(h4) do if k.at == at + 400 then kA = k elseif k.at == B.at + 250 then kB = k end end
+check(kA and kA.try == 2 and near(kA.share, 0.25) and near(kA.hshare, 0.5) and kA.ic == 3 and kA.ab == 1200 and kA.alive == 1,
+    "Boss one in raid A: killed on try 2 (a wipe first), 25% of the damage, 50% of the healing, 3 interrupts, alive all fight")
+check(kB and kB.try == 1 and kB.share == nil and kB.ic == nil, "raid B: first try; no group totals = no share, no interrupts given")
+local k2 = RS.MeBossHistory("bd:2", now - 28 * DAY)[1]
+check(k2 and k2.dt == 50 and near(k2.alive, 0.25) and near(k2.share, 0.5), "Boss two: died 50 s into a 200 s kill = alive 25%")
+local S1 = RS.MeBossSum(h4)
+check(S1.kills == 2 and near(S1.bestDps, 200) and S1.fastest == 100 and S1.firstTry == 1 and S1.tried == 2 and S1.ic == 3
+    and near(S1.share, 0.25) and S1.last == h4[#h4], "summed: best 200 dps, fastest 1:40, 1 of 2 on the first try, the newest kill last")
+check(H["bd:1"][1].w == 0, "the kept history remembers the tries too")
+
 -- One raid at a time (the drop-down).
 mine["hy@1"] = { r = "hy", at = now - 2 * DAY, p = { { i = 7, n = "Hyjal boss", o = 1, s = now - 2 * DAY + 10, f = now - 2 * DAY + 110, dd = 9000 } },
     l = { { i = 300, q = 4, b = "Hyjal boss" } } }

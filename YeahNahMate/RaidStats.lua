@@ -560,6 +560,37 @@ function RS.MeSummary(period, raid)
     return s
 end
 
+-- More for the You page's tiles (Zacslip 6 Dec: the cards looked bare): { kills, wipes, alive
+-- (average of my kills, 0..1, nil = not known), epics, guild (the guild's raids in the period, nil =
+-- not known for this pick) }.
+function RS.MeExtras(period, raid)
+    local since = RS.Range(period)
+    local x = { kills = 0, wipes = 0, epics = 0 }
+    local aSum, aN = 0, 0
+    for _, me in ipairs(RS.MeList(since, raid)) do
+        for _, p in ipairs(me.p) do
+            if p.o == 1 then
+                x.kills = x.kills + 1
+                local secs = (p.f or 0) - (p.s or 0)
+                if (p.dead or 0) == 0 and p.dd then aSum, aN = aSum + 1, aN + 1
+                elseif (p.dead or 0) > 0 and p.dt and secs > 0 then aSum, aN = aSum + math.max(0, math.min(1, p.dt / secs)), aN + 1 end
+            else
+                x.wipes = x.wipes + 1
+            end
+        end
+        for _, l in ipairs(me.l) do if (l.q or 0) >= 4 then x.epics = x.epics + 1 end end
+    end
+    if aN > 0 then x.alive = aSum / aN end
+    if not since then
+        local T = RN().MineTotals()
+        for k, v in pairs(T.kills or {}) do if InRaid(k, raid) then x.kills = x.kills + v end end
+        for k, v in pairs(T.wipes or {}) do if InRaid(k, raid) then x.wipes = x.wipes + v end end
+    end
+    if not raid then x.guild = RS.Logged(period)
+    elseif since and ns.RaidData.BY_CODE[raid] then x.guild = #RS.Nights(since, nil, raid) end
+    return x
+end
+
 -- Per boss: { key, name, raid, kills, wipes, dps (avg on kills), best, hps, taken (per sec), deaths,
 -- lastDps, vsAvg (last kill's dps against the average, 1 = the same) }, raid by raid in boss order.
 function RS.MeBosses(period, raid)
@@ -715,17 +746,30 @@ function RS.MeRaidRows(period)
     return out
 end
 
--- One boss's kills for its graph, oldest first: { at, secs, dps, hps, tps, dead } from my full
--- records and the kept history (older kills), never the same kill twice.
+-- One kill as the You page shows it: { at, secs, dps, hps, tps, dead, try (1 = first try, nil = not
+-- known), share / hshare (my part of the group's damage / healing, 0..1), dt (when I died, seconds in),
+-- alive (0..1 of the fight), ab, ic, dp, av (absorbs, interrupts, dispels, avoidable damage: nil when
+-- the game didn't give them) }. r = a pull of mine or a kept-history row; w = wipes before it.
+local function KillPoint(at, secs, r, w)
+    local k = { at = at, secs = secs, dps = r.dd and r.dd / secs, hps = r.hd and r.hd / secs,
+        tps = r.td and r.td / secs, taken = r.td, dead = r.dead or 0, try = w and (w + 1) or nil,
+        ab = r.ab, ic = r.ic, dp = r.dp, av = r.av, dt = r.dt }
+    if r.dd and r.gd and r.gd > 0 then k.share = math.min(1, r.dd / r.gd) end
+    if r.hd and r.gh and r.gh > 0 then k.hshare = math.min(1, r.hd / r.gh) end
+    if k.dead == 0 and r.dd then k.alive = 1
+    elseif k.dead > 0 and r.dt then k.alive = math.max(0, math.min(1, r.dt / secs)) end
+    return k
+end
+
+-- One boss's kills for its graph, oldest first (KillPoint rows) from my full records and the kept
+-- history (older kills), never the same kill twice.
 function RS.MeBossHistory(key, since)
     local raid, id = key:match("^(.*):([^:]*)$")
     local out = {}
     for _, me in ipairs(RS.MeList(since, raid)) do
         for _, p in ipairs(me.p) do
             if p.o == 1 and tostring(p.i) == id and p.f and p.s and p.f > p.s then
-                local secs = p.f - p.s
-                out[#out + 1] = { at = p.f, secs = secs, dps = p.dd and p.dd / secs, hps = p.hd and p.hd / secs,
-                    tps = p.td and p.td / secs, dead = p.dead or 0 }
+                out[#out + 1] = KillPoint(p.f, p.f - p.s, p, RN().WipesBefore(me, p))
             end
         end
     end
@@ -733,12 +777,29 @@ function RS.MeBossHistory(key, since)
     for _, k in ipairs(out) do have[k.at] = true end
     for _, h in ipairs(RN().MineHist()[key] or {}) do
         if (not since or h.at >= since) and not have[h.at] and h.secs and h.secs > 0 then
-            out[#out + 1] = { at = h.at, secs = h.secs, dps = h.dd and h.dd / h.secs, hps = h.hd and h.hd / h.secs,
-                tps = h.td and h.td / h.secs, dead = h.dead or 0 }
+            out[#out + 1] = KillPoint(h.at, h.secs, h, h.w)
         end
     end
     table.sort(out, function(a, b) return a.at < b.at end)
     return out
+end
+
+-- A boss's kills summed up (the boss page's tiles, Zacslip 6 Dec): { kills, bestDps, bestHps,
+-- fastest, last (the newest kill), share, hshare, alive (averages, 0..1), ab, ic, dp, av (averages a
+-- kill), firstTry (kills on the first try, of tried = kills whose try is known) }. nil = no numbers.
+function RS.MeBossSum(pts)
+    local s = { kills = #pts, last = pts[#pts], firstTry = 0, tried = 0 }
+    local sums, ns_ = {}, {}
+    local function Avg(f, v) if v then sums[f] = (sums[f] or 0) + v; ns_[f] = (ns_[f] or 0) + 1 end end
+    for _, k in ipairs(pts) do
+        if k.dps and (not s.bestDps or k.dps > s.bestDps) then s.bestDps, s.bestDpsAt = k.dps, k.at end
+        if k.hps and (not s.bestHps or k.hps > s.bestHps) then s.bestHps, s.bestHpsAt = k.hps, k.at end
+        if not s.fastest or k.secs < s.fastest then s.fastest, s.fastestAt = k.secs, k.at end
+        if k.try then s.tried = s.tried + 1; if k.try == 1 then s.firstTry = s.firstTry + 1 end end
+        for _, f in ipairs({ "share", "hshare", "alive", "ab", "ic", "dp", "av" }) do Avg(f, k[f]) end
+    end
+    for f, v in pairs(sums) do s[f] = v / ns_[f] end
+    return s
 end
 
 ---------------------------------------------------------------------------------------------------

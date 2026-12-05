@@ -315,7 +315,10 @@ end
 
 -- The newest fight on the meter: { dd, hd, td, dn, md, cm, me } (md = its length in seconds), or nil.
 -- cm = per class { class, players, damage, healing } (shown only as class averages, never per player);
--- me = my own row { dd, hd, td, dead }: kept on this PC only (raidMe), never sent.
+-- me = my own row { dd, hd, td, dead, ab, ic, dp, av, gd, gh, dt }: kept on this PC only (raidMe), never
+-- sent. ab/ic/dp/av = absorbs, interrupts, dispels, avoidable damage taken (only when the game gives
+-- that list: left out otherwise, so the You page shows nothing rather than a false 0); gd/gh = the
+-- whole group's damage / healing (for my share); dt = when I first died, seconds into the fight.
 function RN.ReadMeter()
     local dm = C_DamageMeter
     if type(dm) ~= "table" or not dm.GetAvailableCombatSessions or not dm.GetCombatSessionFromID then return nil end
@@ -354,7 +357,22 @@ function RN.ReadMeter()
     for cls, c in pairs(byClass) do cm[#cm + 1] = { cls, c.n, c.dd, c.hd } end
     table.sort(cm, function(a, b) return a[1] < b[1] end)
     if #cm > 0 then out.cm = cm end
-    if myD or myH or myT or dead > 0 then out.me = { dd = myD or 0, hd = myH or 0, td = myT or 0, dead = dead } end
+    if myD or myH or myT or dead > 0 then
+        local me = { dd = myD or 0, hd = myH or 0, td = myT or 0, dead = dead, gd = out.dd, gh = out.hd }
+        -- When I first died (Zacslip 6 Dec: death timing, time alive).
+        if d and type(d.combatSources) == "table" then
+            for _, row in ipairs(d.combatSources) do
+                local t = type(row) == "table" and row.isLocalPlayer == true and Public(row.deathTimeSeconds, "number")
+                if t and t >= 0 and (not me.dt or t < me.dt) then me.dt = math.floor(t + 0.5) end
+            end
+        end
+        -- The extra lists (Zacslip 6 Dec): my amount, 0 if I'm not on a list the game did give.
+        for _, x in ipairs({ { "ab", "Absorbs", 4 }, { "ic", "Interrupts", 5 }, { "dp", "Dispels", 6 }, { "av", "AvoidableDamageTaken", 8 } }) do
+            local r = Read(x[2], x[3])
+            if r and type(r.combatSources) == "table" then me[x[1]] = Rows(r, {}, "dd") or 0 end
+        end
+        out.me = me
+    end
     return out
 end
 
@@ -425,9 +443,11 @@ local function MePull(n, e)
     me.p[#me.p + 1] = p
     return p
 end
+-- My meter fields on a pull (and in the kept history).
+RN.ME_FIELDS = { "dd", "hd", "td", "dead", "ab", "ic", "dp", "av", "gd", "gh", "dt" }
 local function MeMeter(p, m)
     if not p or not m or not m.me then return end
-    p.dd, p.hd, p.td, p.dead = m.me.dd, m.me.hd, m.me.td, m.me.dead
+    for _, f in ipairs(RN.ME_FIELDS) do p[f] = m.me[f] end
 end
 
 -- After a pull: wait till I'm out of combat (at most 60 s), read the meter, then go on.
@@ -903,6 +923,17 @@ function RN.Fold(n, T)
     T.since = math.min(T.since or n.at, n.at)
 end
 
+-- Wipes on this boss earlier in the same raid record, before this kill (Zacslip 6 Dec: tries).
+local function WipesBefore(me, kill)
+    local w = 0
+    for _, q in ipairs(me.p) do
+        if q == kill then break end
+        if q.i == kill.i then w = (q.o == 1) and 0 or (w + 1) end
+    end
+    return w
+end
+RN.WipesBefore = WipesBefore
+
 -- My own record into my all-time totals (per boss: kills, wipes, damage, healing, taken, deaths, secs).
 function RN.FoldMine(me, T, hist)
     T = T or RN.MineTotals()
@@ -918,7 +949,10 @@ function RN.FoldMine(me, T, hist)
         -- Every kill goes into the kept history (the boss graphs).
         if p.o == 1 and p.f and p.s and p.f > p.s then
             local h = Sub(hist, b)
-            h[#h + 1] = { at = p.f, secs = p.f - p.s, dd = p.dd, hd = p.hd, td = p.td, dead = p.dead or 0, n = p.n }
+            local row = { at = p.f, secs = p.f - p.s, n = p.n, w = WipesBefore(me, p) }
+            for _, f in ipairs(RN.ME_FIELDS) do row[f] = p[f] end
+            row.dead = p.dead or 0
+            h[#h + 1] = row
         end
         Add(Sub(T, "dead"), b, p.dead or 0)
         if p.dd then
@@ -1131,6 +1165,11 @@ ns.devCommands.raidhistory = function()
                     dd = math.floor(secs * 300 * better * (0.85 + math.random() * 0.3)),
                     hd = math.floor(secs * 120 * better * (0.7 + math.random() * 0.6)),
                     td = math.floor(secs * 150 / better * (0.8 + math.random() * 0.4)), dead = (math.random() < 0.15) and 1 or 0 }
+                local mp = me.p[#me.p]
+                mp.gd, mp.gh = math.max(mp.dd, n.e[#n.e].dd), math.max(mp.hd, n.e[#n.e].hd)
+                mp.ab, mp.ic, mp.dp = math.floor(secs * math.random(0, 40)), math.random(0, 6), math.random(0, 4)
+                mp.av = math.floor(secs * math.random(5, 40) / better)
+                if mp.dead > 0 then mp.dt = math.random(10, secs - 5) end
                 t = t + secs
                 for _ = 1, math.random(1, 3) do
                     local item, q = 17000 + math.random(1, 200), math.random(3, 4)
@@ -1233,7 +1272,10 @@ ns.devCommands.raidoldkills = function()
                 local worse = 1 - (w - 26) * 0.012
                 list[#list + 1] = { at = at + b * 600, secs = secs, dd = math.floor(secs * 260 * worse * (0.85 + math.random() * 0.3)),
                     hd = math.floor(secs * 100 * worse), td = math.floor(secs * 170), dead = (math.random() < 0.2) and 1 or 0,
-                    n = code == "on" and "Onyxia" or ("Fake boss " .. b), dev = true }
+                    n = code == "on" and "Onyxia" or ("Fake boss " .. b), dev = true, w = math.random(0, 2),
+                    gd = secs * 260 * 20, gh = secs * 100 * 20, ic = math.random(0, 5), dp = math.random(0, 3),
+                    ab = math.floor(secs * math.random(0, 30)), av = math.floor(secs * math.random(10, 45)) }
+                if list[#list].dead > 0 then list[#list].dt = math.random(10, secs - 5) end
                 made = made + 1
             end
         end
