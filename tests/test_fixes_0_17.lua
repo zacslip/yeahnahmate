@@ -63,7 +63,7 @@ check(pp.formFrame.item:GetText() == "" and pp.formFrame.note:GetText() == "", "
 local at = GetServerTime() + 86400
 local ek = ns.Calendar.Save(nil, { title = "Guild night", at = at, k = "s" })
 UI.Open("calendar")
-local cal = Page(function(o) return o.dayPager end)
+local cal = Page(function(o) return o.dayScroll end)
 local dt = date("*t", at)
 cal.offset, cal.sel, cal.mode = (dt.month ~= date("*t").month) and 1 or 0, dt.day, nil
 UI.Select("calendar")

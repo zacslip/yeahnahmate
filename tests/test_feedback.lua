@@ -44,7 +44,7 @@ check(rows.t.label ~= rows.h.label, "separate rows")
 -- Calendar form: role rows only for dungeon events (a new event starts as social).
 ns.UI.Open("calendar")
 local cal
-for _, o in ipairs(CREATED) do if o.form and o.dayPager then cal = o end end
+for _, o in ipairs(CREATED) do if o.form and o.dayScroll then cal = o end end
 cal.mode, cal.formLoaded = "new", false
 ns.UI.Select("calendar")
 Tick(1)

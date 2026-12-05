@@ -42,7 +42,7 @@ now = GetServerTime()
 -- The new-event form says why up front; Save says it in chat.
 ns.UI.Open("calendar")
 local cal
-for _, o in ipairs(CREATED) do if o.form and o.dayPager then cal = o end end
+for _, o in ipairs(CREATED) do if o.form and o.dayScroll then cal = o end end
 local f = cal.form
 cal.mode, cal.editKey, cal.formLoaded = "new", nil, false
 ns.UI.Select("calendar")

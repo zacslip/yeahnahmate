@@ -8,6 +8,10 @@ local Text, Button, Box = UI.Text, UI.Button, UI.Box
 local CELL_W, CELL_H = 64, 50
 local X = 474
 local RIGHT_W = 262
+-- The day's event cards: a scrolling list, the scroll bar to the right of the cards.
+local CARD_W, CARD_H, CARD_STEP = RIGHT_W - 16, 176, 180
+local IW = CARD_W - 24          -- text width inside a card
+local VIEW_H = 380              -- two cards and the top of a third (so it's clear there's more)
 -- Levelling and other (older versions) show as social (Calendar.ShownKind).
 local KIND = {
     s = { "ffff80ff", L.KIND_SOCIAL }, d = { "ffff9933", L.KIND_DUNGEON }, r = { "ffff5050", L.KIND_RAID },
@@ -139,32 +143,29 @@ local function BuildGrid(p)
         c:SetScript("OnLeave", function(self) self.hl:Hide(); if GameTooltip then GameTooltip:Hide() end end)
         c:SetScript("OnClick", function(self)
             if not self.day then return end
-            p.sel, p.mode, p.dayOffset = self.day, nil, 0
+            p.sel, p.mode = self.day, nil
             UI.Dirty()
         end)
         p.cells[i] = c
     end
 end
 
-local function BuildDay(p)
-    p.dayTitle = Text(p, "", "GameFontNormal", X, -4, 160)
-    p.newBtn = Button(p, L.NEW_EVENT, 92, X + 170, 0, function() p.mode = "new"; p.editKey = nil; p.formLoaded = false; UI.Dirty() end)
-    p.details = {}
-    for i = 1, 2 do
-        local b = Box(p, X - 4, -28 - (i - 1) * 180, RIGHT_W + 4, 176)
-        b.title = Text(b, "", "GameFontNormal", 12, -10, 242)
+-- One event card in the day's scrolling list (made when a day has that many events).
+local function NewCard(p, i)
+        local b = Box(p.dayChild, 0, -(i - 1) * CARD_STEP, CARD_W, CARD_H)
+        b.title = Text(b, "", "GameFontNormal", 12, -10, IW)
         -- My own events: Edit, Cancel and Mute sit on the time line (where the leader's name would be).
-        b.edit = Button(b, L.EDIT, 38, 122, -24, function()
+        b.edit = Button(b, L.EDIT, 38, 100, -24, function()
             p.mode, p.editKey, p.formLoaded = "edit", b.key, false
             UI.Dirty()
         end, 18)
         -- Cancelling my own event can't be undone (it's gone for the whole guild): click twice.
-        b.remove = Button(b, L.REMOVE, 48, 162, -24, function()
+        b.remove = Button(b, L.REMOVE, 48, 140, -24, function()
             if b.sureOwn ~= b.key then b.sureOwn = b.key; UI.Dirty() return end
             b.sureOwn = nil
             ns.Calendar.Cancel(b.key)
         end, 18)
-        b.mute = Button(b, L.NOTIFY_ON, 52, 212, -24, function() ns.Calendar.ToggleMute(b.key) end, 18)
+        b.mute = Button(b, L.NOTIFY_ON, 48, 190, -24, function() ns.Calendar.ToggleMute(b.key) end, 18)
         b.mute:SetScript("OnEnter", function(self)
             if not GameTooltip then return end
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
@@ -173,11 +174,11 @@ local function BuildDay(p)
         end)
         b.mute:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
         -- Editor ranks: Remove on other people's events, top right. Click twice.
-        b.modEdit = Button(b, L.EDIT, 42, RIGHT_W - 116, -6, function()
+        b.modEdit = Button(b, L.EDIT, 42, CARD_W - 116, -6, function()
             p.mode, p.editKey, p.formLoaded = "edit", b.key, false
             UI.Dirty()
         end, 18)
-        b.modRemove = Button(b, L.CAL_REMOVE, 64, RIGHT_W - 70, -6, function(self)
+        b.modRemove = Button(b, L.CAL_REMOVE, 64, CARD_W - 70, -6, function(self)
             if b.sure ~= b.key then b.sure = b.key; UI.Dirty() return end
             b.sure = nil
             ns.Calendar.Remove(b.key)
@@ -189,11 +190,11 @@ local function BuildDay(p)
             GameTooltip:Show()
         end)
         b.modRemove:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
-        b.when = Text(b, "", "GameFontHighlightSmall", 12, -28, 242)
+        b.when = Text(b, "", "GameFontHighlightSmall", 12, -28, IW)
         -- The note isn't on the card: hovering over the event shows it (with the title).
         -- Meet at (when there's a place) moves the rest down a line; Pin puts its spot on the map.
-        b.place = Text(b, "", "GameFontHighlightSmall", 12, -48, 190)
-        b.pin = Button(b, L.PIN, 50, RIGHT_W - 60, -44, function()
+        b.place = Text(b, "", "GameFontHighlightSmall", 12, -48, IW - 52)
+        b.pin = Button(b, L.PIN, 50, CARD_W - 60, -44, function()
             local e = b.key and ns.Calendar.Store()[b.key]
             local pl, pm, x, y = ns.Calendar.Place(e)
             if not pm then return end
@@ -208,8 +209,8 @@ local function BuildDay(p)
             GameTooltip:Show()
         end)
         b.pin:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
-        b.roles = Text(b, "", "GameFontHighlightSmall", 12, -48, 242)
-        b.going = Text(b, "", "GameFontHighlightSmall", 12, -66, 242)
+        b.roles = Text(b, "", "GameFontHighlightSmall", 12, -48, IW)
+        b.going = Text(b, "", "GameFontHighlightSmall", 12, -66, IW)
         b.going:SetWordWrap(true)
         b.going:SetHeight(74)
         b.going:SetJustifyV("TOP")
@@ -219,41 +220,58 @@ local function BuildDay(p)
             if e then UI.EventTip(self, e, self.at) end
         end)
         b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
-        b:EnableMouseWheel(true)
-        b:SetScript("OnMouseWheel", function(_, delta) p.dayOffset = math.max(0, (p.dayOffset or 0) - delta); UI.Dirty() end)
-        b.yes = Button(b, L.GOING, 78, 10, -148, function()
+        b.yes = Button(b, L.GOING, 72, 10, -148, function()
             local e = b.key and ns.Calendar.Store()[b.key]
             if e and (e.nt + e.nh + e.nd) > 0 then b.picking = true; UI.Dirty()
             else ns.Calendar.Answer(b.key, b.at, "y") end
         end)
-        b.maybe = Button(b, L.MAYBE, 78, 94, -148, function() ns.Calendar.Answer(b.key, b.at, "m") end)
-        b.no = Button(b, L.CANT, 78, 178, -148, function() ns.Calendar.Answer(b.key, b.at, "n") end)
+        b.maybe = Button(b, L.MAYBE, 72, 86, -148, function() ns.Calendar.Answer(b.key, b.at, "m") end)
+        b.no = Button(b, L.CANT, 72, 162, -148, function() ns.Calendar.Answer(b.key, b.at, "n") end)
         b.pickT = Button(b, L.ROLE_TANK, 60, 10, -148, function() b.picking = false; ns.Calendar.Answer(b.key, b.at, "y", "t") end)
         b.pickH = Button(b, L.ROLE_HEALER_SHORT, 60, 74, -148, function() b.picking = false; ns.Calendar.Answer(b.key, b.at, "y", "h") end)
         b.pickD = Button(b, L.ROLE_DPS, 60, 138, -148, function() b.picking = false; ns.Calendar.Answer(b.key, b.at, "y", "d") end)
         b.pickBack = Button(b, "x", 24, 206, -148, function() b.picking = false; UI.Dirty() end)
         -- Gathering: the organiser's Gather button (in place of Can't, on the day), and everyone
         -- else's "Ask for an invite" while a gathering is on.
-        b.gather = Button(b, L.GATHER, 78, 178, -148, function()
+        b.gather = Button(b, L.GATHER, 72, 162, -148, function()
             local mine = ns.Gather.Mine()
             if (mine and mine.key == b.key and mine.at == b.at) or ns.Gather.Start(b.key, b.at) then
                 p.mode = "gather"
                 UI.Dirty()
             end
         end)
-        b.askInv = Button(b, L.ASK_INVITE, 246, 10, -148, function() ns.Gather.AskInvite(b.key, b.at) end)
+        b.askInv = Button(b, L.ASK_INVITE, CARD_W - 20, 10, -148, function() ns.Gather.AskInvite(b.key, b.at) end)
         -- A raid is run on the Raids tab: its card only opens it there.
-        b.openRaid = Button(b, L.RAIDS_OPEN, 246, 10, -148, function() if b.key then UI.OpenRaid(b.key) end end)
+        b.openRaid = Button(b, L.RAIDS_OPEN, CARD_W - 20, 10, -148, function() if b.key then UI.OpenRaid(b.key) end end)
         p.details[i] = b
+        return b
+end
+
+-- The day's events: cards in a scrolling list (Zacslip, 5 Dec: the old two cards and a pager
+-- weren't clear with more than 2 events). The scroll bar shows only when they don't all fit.
+local function BuildDay(p)
+    p.dayTitle = Text(p, "", "GameFontNormal", X, -4, 160)
+    p.newBtn = Button(p, L.NEW_EVENT, 92, X + 170, 0, function() p.mode = "new"; p.editKey = nil; p.formLoaded = false; UI.Dirty() end)
+    p.details = {}
+    local sf = CreateFrame("ScrollFrame", nil, p, "UIPanelScrollFrameTemplate")
+    sf:SetPoint("TOPLEFT", X - 4, -28)
+    sf:SetSize(CARD_W, VIEW_H)
+    sf.scrollBarHideable = true
+    local bar = type(sf.ScrollBar) == "table" and sf.ScrollBar or nil      -- the template's scroll bar
+    p.dayBar = bar
+    if bar then
+        sf.ScrollBar:ClearAllPoints()
+        sf.ScrollBar:SetPoint("TOPLEFT", sf, "TOPRIGHT", 2, -16)
+        sf.ScrollBar:SetPoint("BOTTOMLEFT", sf, "BOTTOMRIGHT", 2, 16)
     end
+    p.dayChild = CreateFrame("Frame", nil, sf)
+    p.dayChild:SetSize(CARD_W, CARD_H)
+    sf:SetScrollChild(p.dayChild)
+    p.dayScroll = sf
     p.empty = Text(p, L.NOTHING_ON, "GameFontDisableSmall", X, -40, 256)
     p.empty:SetWordWrap(true)
     p.empty:SetHeight(30)
     p.empty:SetJustifyV("TOP")
-    p.more = Text(p, "", "GameFontNormalSmall", X, -393, 120)
-    p.dayPager = UI.Pager(p, X + RIGHT_W - 142, -390, function(d)
-        p.dayOffset = math.max(0, (p.dayOffset or 0) + d * 2); UI.Dirty()
-    end)
 end
 
 local function BuildForm(p)
@@ -445,7 +463,7 @@ local function BuildForm(p)
 end
 
 local function Build(p)
-    p.offset, p.sel, p.dayOffset = 0, nil, 0
+    p.offset, p.sel = 0, nil
     BuildGrid(p)
     BuildDay(p)
     BuildForm(p)
@@ -533,10 +551,12 @@ end
 local function RefreshDetails(p, evs, past)
     local C = ns.Calendar
     local now = GetServerTime()
-    local off = math.min(p.dayOffset or 0, math.max(0, #evs - 2))
-    p.dayOffset = off
+    for i = #p.details + 1, #evs do NewCard(p, i) end
+    p.dayChild:SetHeight(math.max(CARD_H, #evs * CARD_STEP - 4))
+    if p.dayBar then p.dayBar:SetShown(#evs * CARD_STEP - 4 > VIEW_H) end
+    p.dayScroll:SetShown(#evs > 0)
     for i, b in ipairs(p.details) do
-        local item = evs[off + i]
+        local item = evs[i]
         if item then
             local e, at = item.e, item.at
             if b.key ~= item.key then b.picking = false end
@@ -546,7 +566,7 @@ local function RefreshDetails(p, evs, past)
             b.title:SetText((C.IsImportant(e) and (ns.GOLD .. L.IMP_MARK .. ":|r ") or "") .. "|c" .. k[1] .. e.title .. "|r")
             local leader = ns.Guild.Get(e.owner)
             local own = e.owner == ns.me
-            b.when:SetWidth(own and 108 or 242)
+            b.when:SetWidth(own and 86 or IW)
             b.when:SetText(UI.TimeText(at) .. "   " .. ns.GREY .. k[2] .. (e.w and (", " .. L.EVERY_WEEK_LOWER) or "")
                 .. "|r" .. (own and "" or ("   " .. (leader and UI.Name(leader) or e.owner))))
             -- Meet at: a line of its own, the rest moves down.
@@ -622,7 +642,7 @@ local function RefreshDetails(p, evs, past)
             b.modRemove:SetShown(mod)
             b.modRemove:SetText(b.sure and L.MS_SURE or L.CAL_REMOVE)
             b.modEdit:SetShown(mod and not over and not raid)
-            b.title:SetWidth(mod and 130 or 242)
+            b.title:SetWidth(mod and 114 or IW)
             b.mute:SetShown(own)
             b.mute:SetText(e.mute and L.NOTIFY_ON or L.NOTIFY_OFF)
             b:Show()
@@ -631,9 +651,6 @@ local function RefreshDetails(p, evs, past)
             b:Hide()
         end
     end
-    local hidden = #evs - 2
-    p.more:SetText(hidden > 0 and string.format(L.MORE_EVENTS, hidden) or "")
-    p.dayPager.Set(off + 1, math.min(#evs, off + 2), #evs)
 end
 
 local function Refresh(p)
@@ -691,25 +708,25 @@ local function Refresh(p)
     p.gatherFrame:SetShown(inGather)
     if inGather then
         p.form:Hide()
-        for _, w in ipairs({ p.dayTitle, p.newBtn, p.empty, p.more }) do w:Hide() end
-        for _, b in ipairs(p.details) do b:Hide() end
-        p.dayPager.Set(1, 1, 1)
+        for _, w in ipairs({ p.dayTitle, p.newBtn, p.empty, p.dayScroll }) do w:Hide() end
         UI.GatherRefresh(p)
         return
     end
     local inForm = p.mode == "new" or p.mode == "edit"
     if p.mode == "new" and not p.formLoaded then p.formDay = selT end
     p.form:SetShown(inForm)
-    for _, w in ipairs({ p.dayTitle, p.newBtn, p.empty, p.more }) do w:SetShown(not inForm) end
-    if inForm then p.dayPager.Set(1, 1, 1) end
+    for _, w in ipairs({ p.dayTitle, p.newBtn, p.empty }) do w:SetShown(not inForm) end
     if inForm then
-        for _, b in ipairs(p.details) do b:Hide() end
+        p.dayScroll:Hide()
         RefreshForm(p)
         return
     end
     p.dayTitle:SetText(date("%A %d %B", selT))
     p.newBtn:SetEnabled(not past)
     local evs = C.OnDay(y, m, p.sel)
+    -- Another day picked: back to the top of its list.
+    local dayKey = Key(selT)
+    if p.listDay ~= dayKey then p.listDay = dayKey; p.dayScroll:SetVerticalScroll(0) end
     p.empty:SetShown(#evs == 0)
     p.empty:SetText(past and L.NOTHING_WAS_ON or L.NOTHING_ON)
     RefreshDetails(p, evs, past)

@@ -80,7 +80,7 @@ check(not saved or store[mine].x, "I can't edit it back")
 -- The tab: Remove (top right) on other people's events for an editor rank, click twice.
 ns.UI.Open("calendar")
 local cal
-for _, o in ipairs(CREATED) do if o.dayPager then cal = o end end
+for _, o in ipairs(CREATED) do if o.dayScroll then cal = o end end
 local dt = date("*t", now + 86400)
 cal.offset, cal.sel, cal.mode = 0, dt.day, nil
 if dt.month ~= date("*t").month then cal.offset = 1 end

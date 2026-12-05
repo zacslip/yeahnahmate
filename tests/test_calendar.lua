@@ -202,21 +202,22 @@ Tick(12)
 local mineAns = C.Answers(store[mineKey], store[mineKey].at)
 check(#mineAns.y == 2 and mineAns.roles.h == 1 and mineAns.roles.t == 1, "two fake guildies said they're going (healer, tank)")
 
--- Several events on one day: the "1-2 of 3" pager shows, and its arrows move through them.
+-- Several events on one day: every one gets a card in the scrolling list (5 Dec, was a 2-card pager).
 local day = GetServerTime() + 3 * 86400
 local dt = date("*t", day)
 for i = 1, 3 do C.Save(nil, { title = "Busy " .. i, at = time({ year = dt.year, month = dt.month, day = dt.day, hour = 10 + i }), k = "s" }) end
 ns.UI.Open("calendar")
 local cal
-for _, o in ipairs(CREATED) do if o.dayPager then cal = o end end
+for _, o in ipairs(CREATED) do if o.dayScroll then cal = o end end
 cal.offset, cal.sel, cal.mode = 0, dt.day, nil
 if dt.month ~= date("*t").month then cal.offset = 1 end
 ns.UI.Select("calendar")
 Tick(1)
-check(cal.dayPager.text:IsShown() and cal.dayPager.text:GetText() == "1-2 of 3", "pager shows 1-2 of 3 (" .. tostring(cal.dayPager.text:GetText()) .. ")")
-cal.dayPager.down:Click()
-Tick(1)
-check(cal.dayPager.text:GetText() == "2-3 of 3", "down arrow shows the rest")
+local shownCards = 0
+for _, b in ipairs(cal.details) do if b:IsShown() then shownCards = shownCards + 1 end end
+check(shownCards == 3, "all 3 events have a card in the scrolling list (" .. shownCards .. ")")
+check(cal.dayScroll:IsShown() and #cal.details == 3, "they sit in the scrolling list (3 cards made)")
+check(not cal.dayBar or cal.dayBar:IsShown(), "and the scroll bar shows")
 
 -- Click everything on the tab (new event form, steppers, kinds, answers, month arrows).
 ns.UI.Open("calendar")
@@ -253,6 +254,8 @@ do
     ns.UI.Open("calendar")
     local cal
     for _, o in ipairs(CREATED) do if o.newBtn and o.dayTitle then cal = o end end
+    if cal then cal.mode = nil end          -- the click-everything pass may have left a form open
+    ns.UI.Dirty()
     Tick(1)
     check(cal and cal.raidBtn == nil and cal.raidBox == nil and cal.newBtn:IsShown(), "no raid roster on the Calendar")
 end
