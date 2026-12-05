@@ -123,6 +123,7 @@ function methods.ClearFocus(self) if FAKE.focus == self then FAKE.focus = nil en
 function GetCurrentKeyBoardFocus() return FAKE.focus end
 function methods.CreateTexture(self) return Obj("Texture", nil, self) end
 function methods.CreateFontString(self) return Obj("FontString", nil, self) end
+function methods.CreateLine(self) return Obj("Line", nil, self) end
 function methods.CreateAnimationGroup(self) return Obj("AnimationGroup", nil, self) end
 function methods.Click(self, button)
     if self._enabled and self._scripts.OnClick then self._scripts.OnClick(self, button or "LeftButton", true) end

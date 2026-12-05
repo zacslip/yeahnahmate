@@ -175,6 +175,53 @@ check(MT.nights == 1 and MT.kills["bd:1"] == 1 and MT.dead["bd:1"] == 1 and near
     "my all-time totals: a kill, a death, best 500 dps, an item")
 check(RS.MeSummary("all").deaths == 3 and RS.MeSummary("all").items == 2, "all time on the You page adds my folded numbers")
 
+-- The kept kill history (5 Dec): every pruned kill stays, for the boss graphs.
+local H = RN.MineHist()
+check(H["bd:1"] and #H["bd:1"] == 1 and H["bd:1"][1].secs == 100 and H["bd:1"][1].dd == 50000, "the pruned kill is in my kept history")
+check(MT.nightsR.bd == 1 and MT.itemsR.bd == 1, "and my totals know which raid it was")
+local hist = RS.MeBossHistory("bd:1", nil)
+local seen, dup = {}, false
+for _, k in ipairs(hist) do if seen[k.at] then dup = true end; seen[k.at] = true end
+check(#hist == 3 and not dup and hist[1].at < hist[3].at and near(hist[1].dps, 500), "Boss one's history: 2 recent kills and the old one, oldest first, no doubles")
+check(#RS.MeBossHistory("bd:1", now - 28 * DAY) == 2, "the period limits it")
+
+-- One raid at a time (the drop-down).
+mine["hy@1"] = { r = "hy", at = now - 2 * DAY, p = { { i = 7, n = "Hyjal boss", o = 1, s = now - 2 * DAY + 10, f = now - 2 * DAY + 110, dd = 9000 } },
+    l = { { i = 300, q = 4, b = "Hyjal boss" } } }
+local raids = RS.MeRaids()
+check(raids[1].key == "bd" and raids[2].key == "hy" and raids[3].key == "on", "the drop-down: the three raids first")
+local sh = RS.MeSummary("4", "hy")
+check(sh.nights == 1 and sh.kills == 1 and sh.items == 1 and sh.deaths == 0, "Hyjal only: 1 raid, 1 kill, 1 item")
+check(RS.MeSummary("4", "bd").kills == 3, "Barrow only: its 3 kills")
+check(#RS.MeBosses("4", "hy") == 1 and RS.MeBosses("4", "hy")[1].name == "Hyjal boss", "Hyjal's bosses only")
+check(#RS.MeNights("4", "hy") == 1 and #RS.MeLoot("4", "hy") == 1 and RS.MeLoot("4", "hy")[1].i == 300, "Hyjal's raids and loot only")
+local rr = RS.MeRaidRows("4")
+check(#rr == 2 and rr[1].key == "bd" and rr[2].key == "hy" and rr[2].kills == 1, "All raids: a row per raid I have numbers for")
+check(RS.MeSummary("all", "bd").nights == 3, "all time for one raid adds its folded raids")
+
+-- Back up and restore (5 Dec): a code, wipe, restore = the same; never over newer; not another character's.
+local code = RN.MeBackup()
+local saved = {}
+for k in pairs(mine) do saved[#saved + 1] = k end
+for k in pairs(mine) do mine[k] = nil end
+for k in pairs(H) do H[k] = nil end
+local ok, recs, kills = RN.MeRestore(code)
+local back = 0
+for _ in pairs(RN.Mine()) do back = back + 1 end
+check(ok and recs == #saved and back == #saved and kills == 1 and #RN.MineHist()["bd:1"] == 1, "restore puts every record and the kept kill back")
+local ok2, recs2, kills2 = RN.MeRestore(code)
+check(ok2 and recs2 == 0 and kills2 == 0, "restoring again adds nothing (no doubles)")
+RN.Mine()["hy@1"].p[1].dd = 12345
+RN.MeRestore(code)
+check(RN.Mine()["hy@1"].p[1].dd == 12345, "a restore never replaces what's already here")
+check(RN.MeRestore("rubbish") == false and select(2, RN.MeRestore("YNMYOU1:^1^Tjunk")) == "bad", "a broken code changes nothing")
+local realMe = ns.me
+ns.me = "Someone Else"
+local other = RN.MeBackup()
+ns.me = realMe
+local okO, why = RN.MeRestore(other)
+check(not okO and why == "other", "another character's code is refused")
+
 -- Text.
 check(RS.Dur(65) == "1:05" and RS.Dur(3725) == "1:02:05" and RS.Dur(nil) == "-", "durations")
 check(RS.Big(1234567) == "1.2M" and RS.Big(45678) == "46k" and RS.Big(1500) == "1.5k" and RS.Big(812) == "812", "big numbers")

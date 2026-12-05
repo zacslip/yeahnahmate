@@ -377,6 +377,9 @@ end
 -- pull (boss, kill or wipe, times) so it never depends on the shared night's pull order.
 --   raidMe[me][night key] = { r, zn, at, dev, p = { { i, n, o, s, f, dd, hd, td, dead } }, l = { { i, q, b } } }
 --   raidMeTotals[me] = all-time sums, folded from records about to be pruned.
+--   raidMeHist[me][boss key] = { { at, secs, dd, hd, td, dead, dev } }: every kill of mine, kept for
+--          good (Zacslip 5 Dec: "keep every kill"), filled when a record is pruned, so the You page's
+--          boss graphs go back further than the 26 weeks of full records. Never sent either.
 
 function RN.Mine()
     local g = ns.GuildData()
@@ -392,6 +395,16 @@ function RN.MineTotals()
     if type(g.raidMeTotals[ns.me]) ~= "table" then g.raidMeTotals[ns.me] = {} end
     return g.raidMeTotals[ns.me]
 end
+
+function RN.MineHist()
+    local g = ns.GuildData()
+    if not g or not ns.me then return {} end
+    if type(g.raidMeHist) ~= "table" then g.raidMeHist = {} end
+    if type(g.raidMeHist[ns.me]) ~= "table" then g.raidMeHist[ns.me] = {} end
+    return g.raidMeHist[ns.me]
+end
+-- Which raid a record of mine is for: its raid code, or "xx/<zone>" for a raid we don't know.
+function RN.MeRaidKey(me) return me.r == RN.OTHER and ("xx/" .. (me.zn or "?")) or me.r end
 
 -- My record for a night (made the first time it's needed).
 function RN.MeFor(n)
@@ -891,13 +904,22 @@ function RN.Fold(n, T)
 end
 
 -- My own record into my all-time totals (per boss: kills, wipes, damage, healing, taken, deaths, secs).
-function RN.FoldMine(me, T)
+function RN.FoldMine(me, T, hist)
     T = T or RN.MineTotals()
+    hist = hist or RN.MineHist()
+    local rk = RN.MeRaidKey(me)
     Add(T, "nights")
+    Add(Sub(T, "nightsR"), rk)
+    Add(Sub(T, "itemsR"), rk, #me.l)
     for _, p in ipairs(me.p) do
-        local b = (me.r == RN.OTHER and ("xx/" .. (me.zn or "?")) or me.r) .. ":" .. p.i
+        local b = rk .. ":" .. p.i
         Sub(T, "boss")[b] = p.n
         if p.o == 1 then Add(Sub(T, "kills"), b) else Add(Sub(T, "wipes"), b) end
+        -- Every kill goes into the kept history (the boss graphs).
+        if p.o == 1 and p.f and p.s and p.f > p.s then
+            local h = Sub(hist, b)
+            h[#h + 1] = { at = p.f, secs = p.f - p.s, dd = p.dd, hd = p.hd, td = p.td, dead = p.dead or 0, n = p.n }
+        end
         Add(Sub(T, "dead"), b, p.dead or 0)
         if p.dd then
             Add(Sub(T, "meterN"), b)
@@ -1103,8 +1125,12 @@ ns.devCommands.raidhistory = function()
                 n.e[#n.e + 1] = { i = 90000 + b, n = bossName, s = t, f = t + secs, o = 1, k = k, md = secs,
                     dd = secs * #n.m * math.random(250, 450), hd = secs * #n.m * math.random(60, 120),
                     td = secs * #n.m * math.random(80, 160), dn = math.random(0, 3), cm = cm }
-                me.p[#me.p + 1] = { i = 90000 + b, n = bossName, o = 1, s = t, f = t + secs, dd = secs * math.random(250, 450),
-                    hd = secs * math.random(20, 300), td = secs * math.random(80, 200), dead = (math.random() < 0.15) and 1 or 0 }
+                -- My numbers get better week by week (with some noise), so the boss graphs show a trend.
+                local better = 1 + (7 - w) * 0.06
+                me.p[#me.p + 1] = { i = 90000 + b, n = bossName, o = 1, s = t, f = t + secs,
+                    dd = math.floor(secs * 300 * better * (0.85 + math.random() * 0.3)),
+                    hd = math.floor(secs * 120 * better * (0.7 + math.random() * 0.6)),
+                    td = math.floor(secs * 150 / better * (0.8 + math.random() * 0.4)), dead = (math.random() < 0.15) and 1 or 0 }
                 t = t + secs
                 for _ = 1, math.random(1, 3) do
                     local item, q = 17000 + math.random(1, 200), math.random(3, 4)
@@ -1122,6 +1148,102 @@ ns.devCommands.raidhistory = function()
     ns.Print("(dev) " .. made .. " fake raids over 8 weeks (this screen only).")
 end
 
+-- Back up / Restore (the You page, Zacslip 5 Dec): my numbers live only in the game's WTF folder,
+-- so a fresh WoW install or a new PC loses them. Back up makes a code (shown on screen, never
+-- sent) holding this character's records, totals and kept kill history; Restore merges a code back
+-- in and never overwrites what's already here. Fake (dev) data is left out.
+local BACKUP_TAG = "YNMYOU1:"
+function RN.MeBackup()
+    local recs, hist = {}, {}
+    for k, me in pairs(RN.Mine()) do if not me.dev then recs[k] = me end end
+    for b, list in pairs(RN.MineHist()) do
+        local keep = {}
+        for _, h in ipairs(list) do if not h.dev then keep[#keep + 1] = h end end
+        if #keep > 0 then hist[b] = keep end
+    end
+    return BACKUP_TAG .. LibStub("AceSerializer-3.0"):Serialize({ v = 1, who = ns.me, me = recs, t = RN.MineTotals(), h = hist })
+end
+
+-- Merge two totals tables: numbers keep the larger, name lists are joined.
+local function MergeTotals(into, from)
+    for k, v in pairs(from) do
+        if type(v) == "number" then
+            if k == "since" then into[k] = math.min(into[k] or v, v) else into[k] = math.max(into[k] or 0, v) end
+        elseif type(v) == "table" then
+            into[k] = type(into[k]) == "table" and into[k] or {}
+            for k2, v2 in pairs(v) do
+                if type(v2) == "number" then into[k][k2] = math.max(into[k][k2] or 0, v2)
+                elseif type(v2) == "string" and into[k][k2] == nil then into[k][k2] = v2 end
+            end
+        end
+    end
+end
+
+-- Returns ok, why ("bad", "other" = another character's code) or the counts added (records, kills).
+function RN.MeRestore(code)
+    if type(code) ~= "string" then return false, "bad" end
+    code = code:gsub("^%s+", ""):gsub("%s+$", "")
+    if code:sub(1, #BACKUP_TAG) ~= BACKUP_TAG then return false, "bad" end
+    local ok, d = LibStub("AceSerializer-3.0"):Deserialize(code:sub(#BACKUP_TAG + 1))
+    if not ok or type(d) ~= "table" or d.v ~= 1 or type(d.me) ~= "table" or type(d.h) ~= "table" or type(d.t) ~= "table" then
+        return false, "bad"
+    end
+    if d.who ~= ns.me then return false, "other", d.who end
+    local mine, hist = RN.Mine(), RN.MineHist()
+    local recs, kills = 0, 0
+    for k, me in pairs(d.me) do
+        if type(k) == "string" and type(me) == "table" and type(me.at) == "number" and type(me.p) == "table"
+            and type(me.l) == "table" and not mine[k] then
+            mine[k] = me
+            recs = recs + 1
+        end
+    end
+    for b, list in pairs(d.h) do
+        if type(b) == "string" and type(list) == "table" then
+            local have, into = {}, hist[b] or {}
+            for _, h in ipairs(into) do have[h.at] = true end
+            for _, h in ipairs(list) do
+                if type(h) == "table" and type(h.at) == "number" and not have[h.at] then
+                    into[#into + 1] = h; have[h.at] = true; kills = kills + 1
+                end
+            end
+            table.sort(into, function(x, y) return x.at < y.at end)
+            if #into > 0 then hist[b] = into end
+        end
+    end
+    MergeTotals(RN.MineTotals(), d.t)
+    ns.Fire("RAID_NIGHT")
+    return true, recs, kills
+end
+
+-- /ynm dev raidoldkills   fake kills older than the full records (the kept history), so the You
+-- page's boss graphs and All time reach further back. Fake ones only; Clear fakes removes them.
+ns.devCommands.raidoldkills = function()
+    local hist, made = RN.MineHist(), 0
+    local now = Now()
+    for w = 27, 52 do
+        for _, code in ipairs({ "bd", "hy", "on" }) do
+            local bosses = ({ bd = 8, hy = 13, on = 1 })[code]
+            local at = now - w * 7 * DAY - ({ bd = 1, hy = 3, on = 5 })[code] * DAY
+            for b = 1, bosses do
+                local key = code .. ":" .. (90000 + b)
+                local list = hist[key] or {}
+                hist[key] = list
+                local secs = math.random(90, 360)
+                local worse = 1 - (w - 26) * 0.012
+                list[#list + 1] = { at = at + b * 600, secs = secs, dd = math.floor(secs * 260 * worse * (0.85 + math.random() * 0.3)),
+                    hd = math.floor(secs * 100 * worse), td = math.floor(secs * 170), dead = (math.random() < 0.2) and 1 or 0,
+                    n = code == "on" and "Onyxia" or ("Fake boss " .. b), dev = true }
+                made = made + 1
+            end
+        end
+    end
+    for _, list in pairs(hist) do table.sort(list, function(a, b) return a.at < b.at end) end
+    ns.Fire("RAID_NIGHT")
+    ns.Print("(dev) " .. made .. " fake old kills (27-52 weeks ago) in your kept history (this screen only).")
+    return made
+end
+
 -- Clear fakes (Raids.lua's raidclear calls this): every dev night goes, pretend off.
 function RN.ClearDev()
     local n = 0
@@ -1130,6 +1252,11 @@ function RN.ClearDev()
     end
     local mine = RN.Mine()
     for k, me in pairs(mine) do if me.dev then mine[k] = nil end end
+    -- Fake old kills in the kept history (Fake old kills).
+    for b, list in pairs(RN.MineHist()) do
+        for i = #list, 1, -1 do if list[i].dev then table.remove(list, i) end end
+        if #list == 0 then RN.MineHist()[b] = nil end
+    end
     RN.pretend, pull = nil, nil
     if RN.cur and not RN.Nights()[RN.cur] then RN.cur = nil end
     ns.Fire("RAID_NIGHT")
@@ -1242,5 +1369,90 @@ ns.devCommands.meterprobe = function()
                 .. (s.has and (", " .. (function() local n = 0 for _ in pairs(s.calls) do n = n + 1 end return n end)() .. " meter reads saved") or ""))
         end)
     end
+end
+
+-- /ynm dev fightprobe   can we read the meter DURING a fight (for a fight breakdown, 5 Dec plan)?
+-- Armed for 15 minutes: in each fight (up to 4) it reads MY row of the current fight every 2 s
+-- (damage, healing, taken) and notes whether a boss encounter is on and the chat lock, each read as a
+-- number or SECRET; after the fight, the Deaths list's times. Reads only. Saved in ideaprobe.fight.
+local function MyRow(dm, mtype)
+    local ok, r = pcall(dm.GetCombatSessionFromType, 1, mtype)          -- 1 = the current fight
+    if not ok then return "error" end
+    if type(r) ~= "table" or type(r.combatSources) ~= "table" then return "none" end
+    for _, row in ipairs(r.combatSources) do
+        if type(row) == "table" then
+            local mine = row.isLocalPlayer
+            if issecretvalue and issecretvalue(mine) then return "SECRET(row)" end
+            if mine == true then
+                local v = row.totalAmount
+                if issecretvalue and issecretvalue(v) then return "SECRET" end
+                return type(v) == "number" and math.floor(v) or ("?" .. type(v))
+            end
+        end
+    end
+    return "no row"
+end
+local probeBoss = false
+ns.OnEvent("ENCOUNTER_START", function() probeBoss = true end)
+ns.OnEvent("ENCOUNTER_END", function() probeBoss = false end)
+ns.devCommands.fightprobe = function()
+    local dm = C_DamageMeter
+    local db = YeahNahMateDB
+    db.ideaprobe = db.ideaprobe or {}
+    local out = { at = Now(), fights = {} }
+    db.ideaprobe.fight = out
+    if type(dm) ~= "table" or not dm.GetCombatSessionFromType then
+        out.none = true
+        ns.Print("(dev) Fight probe: no C_DamageMeter.GetCombatSessionFromType on this client.")
+        return
+    end
+    local f, ticker, cur = CreateFrame("Frame"), nil, nil
+    f:RegisterEvent("PLAYER_REGEN_DISABLED")
+    f:RegisterEvent("PLAYER_REGEN_ENABLED")
+    local function Read()
+        if not cur then return end
+        local lock = C_ChatInfo and C_ChatInfo.InChatMessagingLockdown
+        local okL, locked = false, nil
+        if lock then okL, locked = pcall(lock) end
+        local s = { t = math.floor(GetTime() - cur.t0 + 0.5), boss = probeBoss, lock = okL and locked == true or false,
+            d = MyRow(dm, MeterType("DamageDone", 0)), h = MyRow(dm, MeterType("HealingDone", 2)), tk = MyRow(dm, MeterType("DamageTaken", 7)) }
+        cur.reads[#cur.reads + 1] = s
+        for _, v in ipairs({ s.d, s.h, s.tk }) do
+            if type(v) == "number" then cur.num = cur.num + 1 elseif tostring(v):find("SECRET", 1, true) then cur.secret = cur.secret + 1 end
+        end
+        if s.boss then cur.boss = true end
+    end
+    f:SetScript("OnEvent", function(self, ev)
+        if Now() - out.at > 900 or #out.fights >= 4 then self:UnregisterAllEvents(); if ticker then ticker:Cancel() end return end
+        if ev == "PLAYER_REGEN_DISABLED" then
+            cur = { t0 = GetTime(), reads = {}, num = 0, secret = 0, boss = probeBoss }
+            out.fights[#out.fights + 1] = cur
+            ticker = C_Timer.NewTicker(2, function() ns.Safe(Read) end)
+            ns.Safe(Read)
+        elseif cur then
+            if ticker then ticker:Cancel(); ticker = nil end
+            local done = cur
+            cur = nil
+            done.secs = math.floor(GetTime() - done.t0 + 0.5)
+            C_Timer.After(1, function()
+                -- After the fight: the Deaths list's times (seconds into the fight).
+                local ok, r = pcall(dm.GetCombatSessionFromType, 1, MeterType("Deaths", 9))
+                if not ok or type(r) ~= "table" then ok, r = pcall(dm.GetCombatSessionFromType, 2, MeterType("Deaths", 9)) end
+                local times = {}
+                if ok and type(r) == "table" and type(r.combatSources) == "table" then
+                    for _, row in ipairs(r.combatSources) do
+                        local t = type(row) == "table" and row.deathTimeSeconds
+                        times[#times + 1] = (issecretvalue and issecretvalue(t)) and "SECRET" or tostring(t)
+                    end
+                end
+                done.deaths = table.concat(times, ", ")
+                local line = string.format("fight %d%s, %d s: %d reads readable, %d SECRET%s", #out.fights, done.boss and " (BOSS)" or "",
+                    done.secs, done.num, done.secret, done.deaths ~= "" and (", deaths at " .. done.deaths) or "")
+                done.line = line
+                ns.Print("(dev) Fight probe: " .. line .. ". /reload saves it.")
+            end)
+        end
+    end)
+    ns.Print("(dev) Fight probe armed for 15 min: fight a mob, then a dungeon boss. It reads your meter row every 2 s in each fight.")
 end
 --@end-do-not-package@

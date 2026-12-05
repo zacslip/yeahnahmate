@@ -729,33 +729,180 @@ end
 ---------------------------------------------------------------------------------------------------
 -- You
 
+-- You v2 (Zacslip 5 Dec): a raid drop-down (All raids, or one raid: everything on the page follows
+-- it), tabs Overview | Bosses | Loot, a boss's history (graph + kills) when one is clicked, and Back
+-- up / Restore (a code to keep: the numbers live only in the WTF folder).
+local NIGHT_COLS = {
+    { L.RSTATS_COL_DATE, 0, 110 }, { L.RSTATS_COL_RAID, 112, 150 }, { L.RSTATS_COL_KILLS, 264, 50 },
+    { L.RSTATS_COL_WIPES, 316, 50 }, { L.RSTATS_COL_DEATHS, 368, 56 }, { L.RYOU_COL_DAMAGE, 426, 90 },
+    { L.RYOU_COL_HEALING, 518, 90 }, { L.RYOU_COL_ITEMS, 610, 106 } }
+-- The graph's lines: key, label, colour, value from a kill, text.
+local LINES = {
+    { "dps", L.RYOU_LINE_DPS, { 1, 0.55, 0.25 }, function(k) return k.dps end, function(v) return RS().Big(v) end },
+    { "hps", L.RYOU_LINE_HPS, { 0.35, 0.85, 0.45 }, function(k) return k.hps end, function(v) return RS().Big(v) end },
+    { "time", L.RYOU_LINE_TIME, { 0.4, 0.65, 1 }, function(k) return k.secs end, function(v) return RS().Dur(v) end },
+    { "taken", L.RYOU_LINE_TAKEN, { 0.8, 0.5, 1 }, function(k) return k.tps end, function(v) return RS().Big(v) end },
+    { "deaths", L.RYOU_LINE_DEATHS, { 1, 0.3, 0.3 }, function(k) return k.dead end, function(v) return tostring(v) end, true },
+}
+local function Hex(c) return string.format("|cff%02x%02x%02x", c[1] * 255, c[2] * 255, c[3] * 255) end
+local function LineOn(key)
+    local t = ns.settings.raidYouLines
+    return not (type(t) == "table" and t[key] == false)
+end
+
+local function BuildBackup(y, PY)
+    local b = Box(y, 10, PY, PAGE_W - 20, 240)
+    b:SetFrameLevel((y:GetFrameLevel() or 1) + 10)
+    b:SetBackdropColor(0, 0, 0, 0.97)
+    b:EnableMouse(true)
+    b:Hide()
+    Text(b, ns.GOLD .. L.RYOU_BACKUP_HEAD .. "|r", "GameFontNormal", 12, -10, 500)
+    local how = Text(b, L.RYOU_BACKUP_TIP .. "\n\n" .. L.RYOU_BACKUP_HOW, "GameFontHighlightSmall", 12, -30, PAGE_W - 48)
+    how:SetWordWrap(true)
+    how:SetHeight(84)
+    how:SetJustifyV("TOP")
+    b.copy = UI.CopyBox(b, 104, -124, PAGE_W - 150)
+    if b.copy.SetMaxLetters then b.copy:SetMaxLetters(0) end
+    WithTip(Button(b, L.RYOU_BACKUP_MAKE, 90, 10, -122, function()
+        local code = ns.RaidNight.MeBackup()
+        b.copy.SetValue(code)
+        b.copy:SetFocus()
+        b.copy:HighlightText()
+        b.status:SetText(GOOD .. string.format(L.RYOU_BACKUP_MADE, #code) .. "|r")
+    end), { L.RYOU_BACKUP_MAKE, L.RYOU_BACKUP_MAKE_TIP })
+    Text(b, L.RYOU_RESTORE_LABEL, "GameFontHighlightSmall", 12, -160, 140)
+    local paste = CreateFrame("EditBox", nil, b, "InputBoxTemplate")
+    paste:SetSize(PAGE_W - 270, 20)
+    paste:SetPoint("TOPLEFT", 150, -156)
+    paste:SetAutoFocus(false)
+    if paste.SetMaxLetters then paste:SetMaxLetters(0) end
+    paste:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    paste:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    b.paste = paste
+    WithTip(Button(b, L.RYOU_RESTORE, 90, PAGE_W - 116, -154, function()
+        local ok, a1, a2 = ns.RaidNight.MeRestore(paste:GetText() or "")
+        if ok then
+            b.status:SetText(GOOD .. string.format(L.RYOU_RESTORE_DONE, a1, a2) .. "|r")
+            paste:SetText("")
+        elseif a1 == "other" then
+            b.status:SetText(BAD .. string.format(L.RYOU_RESTORE_OTHER, tostring(a2 or "?")) .. "|r")
+        else
+            b.status:SetText(BAD .. L.RYOU_RESTORE_BAD .. "|r")
+        end
+        UI.Dirty()
+    end), { L.RYOU_RESTORE, L.RYOU_RESTORE_TIP })
+    b.status = Text(b, "", "GameFontHighlightSmall", 12, -190, PAGE_W - 140)
+    Button(b, L.RYOU_CLOSE, 80, PAGE_W - 106, -206, function() y.showBackup = nil; UI.Dirty() end)
+    return b
+end
+
 function UI.RaidYouBuild(p)
     local y = Box(p, 0, -BAR_H, PAGE_W, H)
     y.title = Text(y, "", "GameFontNormal", 10, -8, 200)
     y.note = Text(y, ns.GREY .. L.RYOU_NOTE .. "|r", "GameFontDisableSmall", 10, -24, 440)
     y.range = RangeSwitch(y)
     y.tiles = Tiles(y, -40, 5)
-    y.TABS = { "bosses", "nights", "loot" }
-    local _, tb = UI.Choice(y, { L.RYOU_TAB_BOSSES, L.RYOU_TAB_NIGHTS, L.RYOU_TAB_LOOT }, 10, -98, { 76, 70, 56 }, function(i)
+    y.TABS = { "overview", "bosses", "loot" }
+    local _, tb = UI.Choice(y, { L.RYOU_TAB_OVERVIEW, L.RYOU_TAB_BOSSES, L.RYOU_TAB_LOOT }, 10, -98, { 76, 70, 56 }, function(i)
         ns.settings.raidYouTab = y.TABS[i]
+        y.boss = nil
         UI.Dirty()
     end)
     y.tabBtns = tb
+    -- The raid drop-down.
+    Text(y, L.RYOU_RAID, "GameFontNormalSmall", 236, -104, 40)
+    y.raidMenu = UI.PickMenu(y, 190, 10)
+    y.raidBtn = WithTip(Button(y, "", 190, 274, -98, function(self)
+        local list = RS().MeRaids()
+        local labels = { L.RYOU_ALL_RAIDS }
+        for i, r in ipairs(list) do labels[i + 1] = r.name end
+        y.raidMenu.Open(self, labels, function(i)
+            local r = i > 1 and list[i - 1] or nil
+            ns.settings.raidYouRaid = r and r.key or nil
+            y.boss = nil
+            UI.Dirty()
+        end)
+    end), { L.RYOU_RAID_PICK, L.RYOU_RAID_PICK_TIP })
+    y.backupBtn = WithTip(Button(y, L.RYOU_BACKUP, 80, PAGE_W - 90, -98, function()
+        y.showBackup = not y.showBackup or nil
+        UI.Dirty()
+    end), { L.RYOU_BACKUP, L.RYOU_BACKUP_TIP })
     local PY = -126
-    -- Raid by raid (Zacslip, 5 Dec): a gold row per raid with my totals there (click folds it), its
-    -- bosses under it.
+    -- Overview: All raids = a row per raid, then my raid dates; one raid = its raid dates.
+    y.raidRows = Table(y, 10, PY, PAGE_W - 20, 4, {
+        { L.RSTATS_COL_RAID, 0, 220 }, { L.RYOU_COL_RAIDS, 222, 60 }, { L.RSTATS_COL_KILLS, 284, 50 },
+        { L.RYOU_COL_DPS, 336, 66 }, { L.RYOU_COL_BEST, 404, 66 }, { L.RYOU_COL_HPS, 472, 66 },
+        { L.RSTATS_COL_DEATHS, 540, 56 }, { L.RYOU_COL_ITEMS, 598, 118 } })
+    y.nightsAll = Table(y, 10, PY - 106, PAGE_W - 20, 6, NIGHT_COLS)
+    y.nights = Table(y, 10, PY, PAGE_W - 20, 12, NIGHT_COLS)
+    -- Bosses: All raids = a gold row per raid with my totals (click folds it), its bosses under it;
+    -- one raid = its bosses. Click a boss: its history.
     y.bosses = Table(y, 10, PY, PAGE_W - 20, 12, {
         { L.RSTATS_COL_BOSS, 0, 282 }, { L.RSTATS_COL_KILLS, 284, 46 },
         { L.RYOU_COL_DPS, 332, 66 }, { L.RYOU_COL_BEST, 400, 66 }, { L.RYOU_COL_HPS, 468, 66 },
         { L.RSTATS_COL_DEATHS, 536, 52 }, { L.RYOU_COL_LAST, 590, 126 } })
-    y.nights = Table(y, 10, PY, PAGE_W - 20, 12, {
-        { L.RSTATS_COL_DATE, 0, 110 }, { L.RSTATS_COL_RAID, 112, 150 }, { L.RSTATS_COL_KILLS, 264, 50 },
-        { L.RSTATS_COL_WIPES, 316, 50 }, { L.RSTATS_COL_DEATHS, 368, 56 }, { L.RYOU_COL_DAMAGE, 426, 90 },
-        { L.RYOU_COL_HEALING, 518, 90 }, { L.RYOU_COL_ITEMS, 610, 106 } })
     y.loot = Table(y, 10, PY, PAGE_W - 20, 8, {
         { L.RSTATS_COL_ITEM, 0, 300, icon = true }, { L.RSTATS_COL_SLOT, 302, 130 }, { L.RSTATS_COL_SOURCE, 434, 150 },
         { L.RSTATS_COL_RAID, 586, 130 } }, ICON_ROW_H)
+    -- One boss: < Back, its name, the line ticks, the graph, its kills.
+    local d = CreateFrame("Frame", nil, y)
+    d:SetAllPoints()
+    d:Hide()
+    y.detail = d
+    WithTip(Button(d, L.RYOU_BACK, 60, 10, PY, function() y.boss = nil; UI.Dirty() end), { L.RYOU_BACK, L.RYOU_BACK_TIP })
+    d.name = Text(d, "", "GameFontNormal", 78, PY - 4, 250)
+    d.checks = {}
+    local xs = { 330, 400, 470, 566, 648 }
+    for i, ln in ipairs(LINES) do
+        local c = UI.Check(d, Hex(ln[3]) .. ln[2] .. "|r", xs[i], PY + 2, LineOn(ln[1]), function(on)
+            ns.settings.raidYouLines = type(ns.settings.raidYouLines) == "table" and ns.settings.raidYouLines or {}
+            if on then ns.settings.raidYouLines[ln[1]] = nil else ns.settings.raidYouLines[ln[1]] = false end
+            UI.Dirty()
+        end)
+        WithTip(c, { ln[2], L.RYOU_LINE_TIP })
+        d.checks[i] = c
+    end
+    d.graph = UI.LineGraph(d, 10, PY - 26, PAGE_W - 20, 120)
+    d.kills = Table(d, 10, PY - 150, PAGE_W - 20, 3, {
+        { L.RSTATS_COL_DATE, 0, 150 }, { L.RYOU_COL_KILLTIME, 152, 90 }, { L.RYOU_LINE_DPS, 244, 90 },
+        { L.RYOU_LINE_HPS, 336, 90 }, { L.RYOU_COL_TAKEN, 428, 90 }, { L.RSTATS_COL_DEATHS, 520, 60 } })
+    y.backup = BuildBackup(y, PY)
     return y
+end
+
+-- The You page's boss history: the graph and the kills, the tiles for that boss.
+local function RefreshBoss(y, period, raid)
+    local R = RS()
+    local d = y.detail
+    local key = y.boss
+    local since = R.Range(period)
+    local pts = R.MeBossHistory(key, since)
+    local raidKey = key:match("^(.*):[^:]*$")
+    local b
+    for _, x in ipairs(R.MeBosses(period, raidKey)) do if x.key == key then b = x end end
+    local raidName
+    for _, r in ipairs(R.MeRaids()) do if r.key == raidKey then raidName = r.name end end
+    d.name:SetText(ns.GOLD .. (y.bossName or (b and b.name) or "?") .. "|r  " .. ns.GREY .. (raidName or "") .. "|r")
+    y.tiles[1].Set(L.RSTATS_T_KILLS, tostring(b and b.kills or 0), "", { L.RSTATS_T_KILLS, L.RYOU_T_KILLS_TIP })
+    y.tiles[2].Set(L.RYOU_COL_DPS, R.Big(b and b.dps), "", { L.RYOU_COL_DPS, L.RYOU_T_DPS_TIP })
+    y.tiles[3].Set(L.RYOU_COL_BEST, R.Big(b and b.best), "", { L.RYOU_COL_BEST, L.RYOU_T_BEST_TIP })
+    y.tiles[4].Set(L.RYOU_COL_HPS, R.Big(b and b.hps), "", { L.RYOU_COL_HPS, L.RYOU_T_HPS_TIP })
+    y.tiles[5].Set(L.RSTATS_T_DEATHS, tostring(b and b.deaths or 0), "", { L.RSTATS_T_DEATHS, L.RYOU_T_DEATHS_TIP })
+    local shown, all = {}, {}
+    for i, ln in ipairs(LINES) do
+        d.checks[i]:SetChecked(LineOn(ln[1]))
+        local se = { rgb = ln[3], label = ln[2], get = ln[4], fmt = ln[5], dotsOnly = ln[6] }
+        all[#all + 1] = se
+        if LineOn(ln[1]) then shown[#shown + 1] = se end
+    end
+    d.graph.Set(pts, shown, all, L.RYOU_GRAPH_EMPTY)
+    local rows = {}
+    for i = #pts, 1, -1 do
+        local k = pts[i]
+        rows[#rows + 1] = { cells = { date("%a %d %b %Y", k.at), R.Dur(k.secs), R.Big(k.dps), R.Big(k.hps), R.Big(k.tps),
+            (k.dead or 0) > 0 and (BAD .. k.dead .. "|r") or "0" } }
+    end
+    d.kills.Set(rows, L.RYOU_GRAPH_EMPTY)
 end
 
 function UI.RaidYouRefresh(p)
@@ -764,7 +911,33 @@ function UI.RaidYouRefresh(p)
     local period = Period()
     Lit(y.range, PeriodIndex(period))
     y.title:SetText(ns.GOLD .. string.format(L.RYOU_TITLE, ns.me or "?") .. "|r")
-    local s = R.MeSummary(period)
+    -- The picked raid (gone from the list: back to All raids).
+    local raid, raidName = ns.settings.raidYouRaid, nil
+    if raid then
+        for _, r in ipairs(R.MeRaids()) do if r.key == raid then raidName = r.name end end
+        if not raidName then raid = nil; ns.settings.raidYouRaid = nil end
+    end
+    y.raidBtn:SetText((raidName or L.RYOU_ALL_RAIDS) .. "  v")
+    local tab = ns.settings.raidYouTab or "bosses"
+    if tab == "nights" then tab = "overview" end          -- the old Raids tab
+    local ti = 1
+    for i, t in ipairs(y.TABS) do if t == tab then ti = i end end
+    tab = y.TABS[ti]
+    Lit(y.tabBtns, ti)
+    local detail = tab == "bosses" and y.boss ~= nil and not y.showBackup
+    y.backup:SetShown(y.showBackup == true)
+    y.detail:SetShown(detail)
+    local list = not y.showBackup and not detail
+    y.raidRows.frame:SetShown(list and tab == "overview" and raid == nil)
+    y.nightsAll.frame:SetShown(list and tab == "overview" and raid == nil)
+    y.nights.frame:SetShown(list and tab == "overview" and raid ~= nil)
+    y.bosses.frame:SetShown(list and tab == "bosses")
+    y.loot.frame:SetShown(list and tab == "loot")
+    if detail then
+        RefreshBoss(y, period, raid)
+        return
+    end
+    local s = R.MeSummary(period, raid)
     y.tiles[1].Set(L.RSTATS_T_NIGHTS, tostring(s.nights), "", { L.RSTATS_T_NIGHTS, L.RYOU_T_NIGHTS_TIP })
     y.tiles[2].Set(L.RSTATS_T_KILLS, tostring(s.kills), "", { L.RSTATS_T_KILLS, L.RYOU_T_KILLS_TIP })
     y.tiles[3].Set(L.RYOU_T_WEEKS, s.weeksOf and string.format(L.RYOU_OF, s.weeks, s.weeksOf) or tostring(s.weeks),
@@ -772,50 +945,63 @@ function UI.RaidYouRefresh(p)
     y.tiles[4].Set(L.RSTATS_T_DEATHS, tostring(s.deaths), "", { L.RSTATS_T_DEATHS, L.RYOU_T_DEATHS_TIP })
     y.tiles[5].Set(L.RYOU_T_ITEMS, tostring(s.items), s.last and (ns.GREY .. string.format(L.RYOU_LAST, UI.DayText(s.last)) .. "|r") or "",
         { L.RYOU_T_ITEMS, L.RYOU_T_ITEMS_TIP })
-    local tab = ns.settings.raidYouTab or "bosses"
-    local ti = 1
-    for i, t in ipairs(y.TABS) do if t == tab then ti = i end end
-    tab = y.TABS[ti]
-    Lit(y.tabBtns, ti)
-    for _, t in ipairs(y.TABS) do y[t].frame:SetShown(t == tab) end
-    if tab == "bosses" then
+    if y.showBackup then return end
+    if tab == "overview" then
+        local nrows = {}
+        for _, row in ipairs(R.MeNights(period, raid)) do
+            nrows[#nrows + 1] = { cells = { UI.DayText(row.at), ns.GOLD .. row.raid .. "|r", tostring(row.kills),
+                row.wipes > 0 and (BAD .. row.wipes .. "|r") or "0", tostring(row.deaths),
+                row.secs > 0 and R.Big(row.dd) or "-", row.secs > 0 and R.Big(row.hd) or "-", tostring(row.items) } }
+        end
+        if raid then
+            y.nights.Set(nrows, L.RYOU_EMPTY)
+        else
+            local rr = {}
+            for _, r in ipairs(R.MeRaidRows(period)) do
+                rr[#rr + 1] = { mine = true, cells = { ns.GOLD .. r.name .. "|r", tostring(r.nights), tostring(r.kills), R.Big(r.dps),
+                    R.Big(r.best), R.Big(r.hps), tostring(r.deaths), tostring(r.items) },
+                    click = function() ns.settings.raidYouRaid = r.key; UI.Dirty() end,
+                    tip = function() return { r.name, string.format(L.RYOU_ROW_TIP, r.name) } end }
+            end
+            y.raidRows.Set(rr, L.RYOU_EMPTY)
+            y.nightsAll.Set(nrows, "")
+        end
+    elseif tab == "bosses" then
         local rows = {}
-        ns.settings.raidYouFold = ns.settings.raidYouFold or {}
-        local fold = ns.settings.raidYouFold
-        for _, g in ipairs(R.MeBossGroups(period)) do
-            local shut = fold[g.raid] == true
-            rows[#rows + 1] = { mine = true, cells = { (shut and PLUS or MINUS) .. " " .. ns.GOLD .. g.raid .. "|r", tostring(g.kills),
-                R.Big(g.dps), R.Big(g.best), R.Big(g.hps), tostring(g.deaths), ns.GREY .. string.format(L.RYOU_RAID_BOSSES, #g.bosses) .. "|r" },
-                click = function() fold[g.raid] = (not shut) or nil; UI.Dirty() end,
-                tip = function() return { g.raid, string.format(L.RYOU_RAID_TIP, #g.bosses, g.kills, g.wipes) } end }
-            if not shut then
-                for _, b in ipairs(g.bosses) do
-                    local last = ""
-                    if b.vsAvg then
-                        local pc = math.floor((b.vsAvg - 1) * 100 + 0.5)
-                        last = (pc >= 0 and GOOD or BAD) .. string.format(L.RYOU_VS_AVG, (pc >= 0 and "+" or "") .. pc) .. "|r"
-                    end
-                    rows[#rows + 1] = { cells = { "      " .. b.name, tostring(b.kills), R.Big(b.dps), R.Big(b.best), R.Big(b.hps),
-                        tostring(b.deaths), last },
-                        tip = function() return { b.name, string.format(L.RYOU_BOSS_TIP, b.kills, b.wipes, R.Big(b.taken)) } end }
+        local function BossRow(b, indent)
+            local last = ""
+            if b.vsAvg then
+                local pc = math.floor((b.vsAvg - 1) * 100 + 0.5)
+                last = (pc >= 0 and GOOD or BAD) .. string.format(L.RYOU_VS_AVG, (pc >= 0 and "+" or "") .. pc) .. "|r"
+            end
+            return { cells = { indent .. b.name, tostring(b.kills), R.Big(b.dps), R.Big(b.best), R.Big(b.hps), tostring(b.deaths), last },
+                click = function() y.boss, y.bossName = b.key, b.name; UI.Dirty() end,
+                tip = function() return { b.name, string.format(L.RYOU_BOSS_TIP, b.kills, b.wipes, R.Big(b.taken)), L.RYOU_BOSS_CLICK } end }
+        end
+        if raid then
+            for _, b in ipairs(R.MeBosses(period, raid)) do rows[#rows + 1] = BossRow(b, "") end
+        else
+            ns.settings.raidYouFold = ns.settings.raidYouFold or {}
+            local fold = ns.settings.raidYouFold
+            for _, g in ipairs(R.MeBossGroups(period)) do
+                local shut = fold[g.raid] == true
+                rows[#rows + 1] = { mine = true, cells = { (shut and PLUS or MINUS) .. " " .. ns.GOLD .. g.raid .. "|r", tostring(g.kills),
+                    R.Big(g.dps), R.Big(g.best), R.Big(g.hps), tostring(g.deaths), ns.GREY .. string.format(L.RYOU_RAID_BOSSES, #g.bosses) .. "|r" },
+                    click = function() fold[g.raid] = (not shut) or nil; UI.Dirty() end,
+                    tip = function() return { g.raid, string.format(L.RYOU_RAID_TIP, #g.bosses, g.kills, g.wipes) } end }
+                if not shut then
+                    for _, b in ipairs(g.bosses) do rows[#rows + 1] = BossRow(b, "      ") end
                 end
             end
         end
         y.bosses.Set(rows, L.RYOU_EMPTY)
-    elseif tab == "nights" then
-        local rows = {}
-        for _, row in ipairs(R.MeNights(period)) do
-            rows[#rows + 1] = { cells = { UI.DayText(row.at), ns.GOLD .. row.raid .. "|r", tostring(row.kills),
-                row.wipes > 0 and (BAD .. row.wipes .. "|r") or "0", tostring(row.deaths),
-                row.secs > 0 and R.Big(row.dd) or "-", row.secs > 0 and R.Big(row.hd) or "-", tostring(row.items) } }
-        end
-        y.nights.Set(rows, L.RYOU_EMPTY)
     else
         local rows = {}
-        for _, l in ipairs(R.MeLoot(period)) do
+        y.loot.Heads({ L.RSTATS_COL_ITEM, L.RSTATS_COL_SLOT, L.RSTATS_COL_SOURCE, raid and L.RSTATS_COL_DATE or L.RSTATS_COL_RAID })
+        for _, l in ipairs(R.MeLoot(period, raid)) do
             rows[#rows + 1] = { cells = { { text = ItemText(l.i, l.q), icon = ItemIcon(l.i) }, ns.GREY .. R.ItemKind(l.i).slot .. "|r",
                 l.src or (ns.GREY .. L.RSTATS_TRASH .. "|r"),
-                ns.GREY .. l.raid .. ", " .. date("%d %b", l.at) .. "|r" }, item = l.i }
+                ns.GREY .. (raid and date("%d %b", l.at) or (l.raid .. ", " .. date("%d %b", l.at))) .. "|r" }, item = l.i }
         end
         y.loot.Set(rows, L.RYOU_LOOT_EMPTY)
     end

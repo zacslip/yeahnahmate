@@ -477,11 +477,11 @@ end
 ---------------------------------------------------------------------------------------------------
 -- The You page: my own numbers (this character, this PC only)
 
--- My records in the period, newest first.
-function RS.MeList(since)
+-- My records in the period (and raid: a raid key, nil = every raid), newest first.
+function RS.MeList(since, raid)
     local out = {}
     for k, me in pairs(RN().Mine()) do
-        if (not since or (me.at or 0) >= since) and #me.p + #me.l > 0 then
+        if (not since or (me.at or 0) >= since) and #me.p + #me.l > 0 and (not raid or RN().MeRaidKey(me) == raid) then
             me.k = k
             out[#out + 1] = me
         end
@@ -499,9 +499,47 @@ function RS.Streak(weeks)
     return n
 end
 
--- { nights, kills, weeks, streak, last, deaths, items } for me.
-function RS.MeSummary(period)
+-- Does a boss key ("bd:123", "xx/Zone:45") belong to this raid key (nil = every raid)?
+local function InRaid(key, raid) return not raid or key:sub(1, #raid + 1) == raid .. ":" end
+
+-- { nights, kills, weeks, streak, last, deaths, items } for one raid, from my own records.
+local function MeSummaryRaid(since, raid)
+    local s = { nights = 0, kills = 0, weeks = 0, streak = 0, deaths = 0, items = 0 }
+    local weeks, allWeeks = {}, {}
+    for _, me in ipairs(RS.MeList(nil, raid)) do
+        local inside = not since or me.at >= since
+        local killed = false
+        for _, p in ipairs(me.p) do
+            if p.o == 1 then
+                killed = true
+                if inside then s.kills = s.kills + 1 end
+            end
+            if inside then s.deaths = s.deaths + (p.dead or 0) end
+        end
+        if inside then s.items = s.items + #me.l end
+        if killed then
+            allWeeks[RS.Week(me.at)] = true
+            s.last = math.max(s.last or 0, me.at)
+            if inside then s.nights = s.nights + 1; weeks[RS.Week(me.at)] = true end
+        end
+    end
+    for _ in pairs(weeks) do s.weeks = s.weeks + 1 end
+    s.streak = RS.Streak(allWeeks)
+    if not since then
+        local T = RN().MineTotals()
+        s.nights = s.nights + ((T.nightsR or {})[raid] or 0)
+        for k, v in pairs(T.kills or {}) do if InRaid(k, raid) then s.kills = s.kills + v end end
+        for k, v in pairs(T.dead or {}) do if InRaid(k, raid) then s.deaths = s.deaths + v end end
+        s.items = s.items + ((T.itemsR or {})[raid] or 0)
+    end
+    s.weeksOf = since and (RS.Week(Now()) - RS.Week(since) + 1) or nil
+    return s
+end
+
+-- { nights, kills, weeks, streak, last, deaths, items } for me (raid: one raid key, nil = every raid).
+function RS.MeSummary(period, raid)
     local since = RS.Range(period)
+    if raid then return MeSummaryRaid(since, raid) end
     local a = RN().Attendance(since)[ns.me]
     local all = RN().Attendance(nil)[ns.me]
     local s = { nights = a and a.nights or 0, kills = a and a.kills or 0, weeks = a and a.weeks or 0,
@@ -524,18 +562,18 @@ end
 
 -- Per boss: { key, name, raid, kills, wipes, dps (avg on kills), best, hps, taken (per sec), deaths,
 -- lastDps, vsAvg (last kill's dps against the average, 1 = the same) }, raid by raid in boss order.
-function RS.MeBosses(period)
+function RS.MeBosses(period, raid)
     local since = RS.Range(period)
     local by, order = {}, {}
-    local list = RS.MeList(since)
+    local list = RS.MeList(since, raid)
     for i = #list, 1, -1 do                       -- oldest first, so the last kill seen is the newest
         local me = list[i]
-        local raid = RN().RaidName(me)
+        local raidName = RN().RaidName(me)
         for _, p in ipairs(me.p) do
-            local k = (me.r == RN().OTHER and ("xx/" .. (me.zn or "?")) or me.r) .. ":" .. p.i
+            local k = RN().MeRaidKey(me) .. ":" .. p.i
             local b = by[k]
             if not b then
-                b = { key = k, name = p.n, raid = raid, kills = 0, wipes = 0, deaths = 0, dd = 0, hd = 0, td = 0, secs = 0, n = 0 }
+                b = { key = k, name = p.n, raid = raidName, kills = 0, wipes = 0, deaths = 0, dd = 0, hd = 0, td = 0, secs = 0, n = 0 }
                 by[k] = b; order[#order + 1] = b
             end
             b.first = math.min(b.first or math.huge, p.s - me.at)   -- how far into a raid it is reached
@@ -557,16 +595,18 @@ function RS.MeBosses(period)
     if not since then
         local T = RN().MineTotals()
         for k, name in pairs(T.boss or {}) do
-            local b = by[k]
-            if not b then
+            local b = InRaid(k, raid) and by[k] or nil
+            if InRaid(k, raid) and not b then
                 local r = ns.RaidData.BY_CODE[k:match("^([^:]+)") or ""]
                 b = { key = k, name = name, raid = r and r.name or "?", kills = 0, wipes = 0, deaths = 0, dd = 0, hd = 0, td = 0, secs = 0, n = 0 }
                 by[k] = b; order[#order + 1] = b
             end
+            if b then
             b.kills, b.wipes, b.deaths = b.kills + ((T.kills or {})[k] or 0), b.wipes + ((T.wipes or {})[k] or 0), b.deaths + ((T.dead or {})[k] or 0)
             b.dd, b.hd, b.td, b.secs = b.dd + ((T.dd or {})[k] or 0), b.hd + ((T.hd or {})[k] or 0), b.td + ((T.td or {})[k] or 0), b.secs + ((T.secs or {})[k] or 0)
             local best = (T.bestDps or {})[k]
             if best and (not b.best or best > b.best) then b.best = best end
+            end
         end
     end
     for _, b in ipairs(order) do
@@ -584,9 +624,9 @@ end
 
 -- My bosses grouped by raid (the You page's Bosses list, Zacslip 5 Dec): { raid, kills, wipes,
 -- deaths, dps, best, hps, bosses = MeBosses rows }, raids in MeBosses' order.
-function RS.MeBossGroups(period)
+function RS.MeBossGroups(period, raid)
     local groups, by = {}, {}
-    for _, b in ipairs(RS.MeBosses(period)) do
+    for _, b in ipairs(RS.MeBosses(period, raid)) do
         local g = by[b.raid]
         if not g then
             g = { raid = b.raid, kills = 0, wipes = 0, deaths = 0, dd = 0, hd = 0, secs = 0, bosses = {} }
@@ -604,9 +644,9 @@ function RS.MeBossGroups(period)
 end
 
 -- One row per raid: { at, raid, kills, wipes, deaths, dd, hd, secs }.
-function RS.MeNights(period)
+function RS.MeNights(period, raid)
     local out = {}
-    for _, me in ipairs(RS.MeList((RS.Range(period)))) do
+    for _, me in ipairs(RS.MeList((RS.Range(period)), raid)) do
         local row = { at = me.at, raid = RN().RaidName(me), kills = 0, wipes = 0, deaths = 0, dd = 0, hd = 0, secs = 0, items = #me.l }
         local killed = {}
         for _, p in ipairs(me.p) do
@@ -624,14 +664,80 @@ function RS.MeNights(period)
 end
 
 -- My items: { i, q, src (boss or nil = trash), at, raid }, newest first.
-function RS.MeLoot(period)
+function RS.MeLoot(period, raid)
     local out = {}
-    for _, me in ipairs(RS.MeList((RS.Range(period)))) do
+    for _, me in ipairs(RS.MeList((RS.Range(period)), raid)) do
         for j = #me.l, 1, -1 do
             local l = me.l[j]
             out[#out + 1] = { i = l.i, q = l.q, src = l.b, at = me.at, raid = RN().RaidName(me) }
         end
     end
+    return out
+end
+
+-- The raids I have numbers for (the You page's drop-down): { { key, name } }, the guild's three
+-- raids first (always listed), then any others in my records, history or totals.
+function RS.MeRaids()
+    local out, seen = {}, {}
+    for _, code in ipairs({ "bd", "hy", "on" }) do
+        local r = ns.RaidData.BY_CODE[code]
+        if r then out[#out + 1] = { key = code, name = r.name }; seen[code] = true end
+    end
+    local extra = {}
+    local function Note(key, name) if key and not seen[key] then seen[key] = true; extra[#extra + 1] = { key = key, name = name } end end
+    for _, me in pairs(RN().Mine()) do
+        local k = RN().MeRaidKey(me)
+        Note(k, RN().RaidName(me))
+    end
+    local function FromBoss(b)
+        local k = b:match("^(.*):[^:]*$")
+        if k then Note(k, k:match("^xx/(.*)$") or ((ns.RaidData.BY_CODE[k] or {}).name) or k) end
+    end
+    for b in pairs(RN().MineHist()) do FromBoss(b) end
+    for b in pairs(RN().MineTotals().boss or {}) do FromBoss(b) end
+    table.sort(extra, function(a, b) return a.name < b.name end)
+    for _, e in ipairs(extra) do out[#out + 1] = e end
+    return out
+end
+
+-- All raids on the You page's Overview: a row per raid I have numbers for in the period:
+-- { key, name, nights, kills, deaths, items, dps, best, hps }.
+function RS.MeRaidRows(period)
+    local out = {}
+    for _, r in ipairs(RS.MeRaids()) do
+        local s = RS.MeSummary(period, r.key)
+        if s.nights > 0 or s.kills > 0 or s.items > 0 then
+            local g = RS.MeBossGroups(period, r.key)[1] or {}
+            out[#out + 1] = { key = r.key, name = r.name, nights = s.nights, kills = s.kills, deaths = s.deaths, items = s.items,
+                dps = g.dps, best = g.best, hps = g.hps }
+        end
+    end
+    return out
+end
+
+-- One boss's kills for its graph, oldest first: { at, secs, dps, hps, tps, dead } from my full
+-- records and the kept history (older kills), never the same kill twice.
+function RS.MeBossHistory(key, since)
+    local raid, id = key:match("^(.*):([^:]*)$")
+    local out = {}
+    for _, me in ipairs(RS.MeList(since, raid)) do
+        for _, p in ipairs(me.p) do
+            if p.o == 1 and tostring(p.i) == id and p.f and p.s and p.f > p.s then
+                local secs = p.f - p.s
+                out[#out + 1] = { at = p.f, secs = secs, dps = p.dd and p.dd / secs, hps = p.hd and p.hd / secs,
+                    tps = p.td and p.td / secs, dead = p.dead or 0 }
+            end
+        end
+    end
+    local have = {}
+    for _, k in ipairs(out) do have[k.at] = true end
+    for _, h in ipairs(RN().MineHist()[key] or {}) do
+        if (not since or h.at >= since) and not have[h.at] and h.secs and h.secs > 0 then
+            out[#out + 1] = { at = h.at, secs = h.secs, dps = h.dd and h.dd / h.secs, hps = h.hd and h.hd / h.secs,
+                tps = h.td and h.td / h.secs, dead = h.dead or 0 }
+        end
+    end
+    table.sort(out, function(a, b) return a.at < b.at end)
     return out
 end
 

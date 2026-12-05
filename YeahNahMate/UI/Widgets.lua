@@ -428,6 +428,137 @@ function UI.Menu(parent, x, y, w, items, onPick, rowH)
     return btn
 end
 
+-- A line graph (the You page's boss history, Zacslip 5 Dec): several stats over one set of points,
+-- each line scaled to its own best so they overlay. g.Set(points, series):
+--   points = { { at = time, ... } } oldest first; series = { { rgb = {r,g,b}, get = function(pt) ->
+--   number or nil, label, fmt = function(v) -> text, dotsOnly = bool } } (hidden ones left out).
+-- Hovering anywhere over a point's column shows its date and every stat (all series, not just shown).
+-- Lines use CreateLine; a client without it gets dots along each line instead.
+function UI.LineGraph(parent, x, y, w, h)
+    local g = UI.Box(parent, x, y, w, h)
+    local GL, GR, GT, GB = 10, 10, 10, 18          -- plot area insets (dates along the bottom)
+    local pw, ph = w - GL - GR, h - GT - GB
+    local lines, dots, labels, strips = {}, {}, {}, {}
+    local nLine, nDot = 0, 0
+    g.cursor = g:CreateTexture(nil, "BORDER")
+    g.cursor:SetColorTexture(1, 1, 1, 0.12)
+    g.cursor:SetWidth(1)
+    g.cursor:Hide()
+    local function Line(x1, y1, x2, y2, c)
+        if g.CreateLine then
+            nLine = nLine + 1
+            local ln = lines[nLine]
+            if not ln then ln = g:CreateLine(nil, "ARTWORK"); lines[nLine] = ln end
+            if ln then
+                ln:SetThickness(2)
+                ln:SetColorTexture(c[1], c[2], c[3], 0.9)
+                ln:SetStartPoint("BOTTOMLEFT", g, x1, y1)
+                ln:SetEndPoint("BOTTOMLEFT", g, x2, y2)
+                ln:Show()
+                return
+            end
+        end
+        -- No CreateLine: dots every 4 px along the segment.
+        local steps = math.max(1, math.floor(math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2) / 4))
+        for k = 1, steps - 1 do
+            local t = k / steps
+            nDot = nDot + 1
+            local d = dots[nDot] or g:CreateTexture(nil, "ARTWORK")
+            dots[nDot] = d
+            d:SetColorTexture(c[1], c[2], c[3], 0.7)
+            d:SetSize(2, 2)
+            d:ClearAllPoints()
+            d:SetPoint("CENTER", g, "BOTTOMLEFT", x1 + (x2 - x1) * t, y1 + (y2 - y1) * t)
+            d:Show()
+        end
+    end
+    local function Dot(px, py, c, size)
+        nDot = nDot + 1
+        local d = dots[nDot] or g:CreateTexture(nil, "OVERLAY")
+        dots[nDot] = d
+        d:SetColorTexture(c[1], c[2], c[3], 1)
+        d:SetSize(size, size)
+        d:ClearAllPoints()
+        d:SetPoint("CENTER", g, "BOTTOMLEFT", px, py)
+        d:Show()
+    end
+    g.empty = UI.Text(g, "", "GameFontDisable", 12, -h / 2 + 6, w - 24, "CENTER")
+    function g.Set(points, series, all, emptyText)
+        for i = 1, nLine do lines[i]:Hide() end
+        for i = 1, nDot do dots[i]:Hide() end
+        for _, l in ipairs(labels) do l:Hide() end
+        for _, s in ipairs(strips) do s:Hide() end
+        nLine, nDot = 0, 0
+        local n = #points
+        g.empty:SetText(n == 0 and (emptyText or "") or "")
+        if n == 0 then return end
+        local function X(i) return GL + (n == 1 and pw / 2 or (i - 1) * pw / (n - 1)) end
+        for _, s in ipairs(series) do
+            local most = 0
+            for _, pt in ipairs(points) do local v = s.get(pt); if v and v > most then most = v end end
+            local prevX, prevY
+            for i, pt in ipairs(points) do
+                local v = s.get(pt)
+                if v and most > 0 then
+                    local px, py = X(i), GB + ph * v / most
+                    if prevX and not s.dotsOnly then Line(prevX, prevY, px, py, s.rgb) end
+                    if s.dotsOnly then
+                        if v > 0 then Dot(px, py, s.rgb, 6) end
+                    elseif n <= 40 then
+                        Dot(px, py, s.rgb, 4)
+                    end
+                    prevX, prevY = px, py
+                else
+                    prevX, prevY = nil, nil
+                end
+            end
+        end
+        -- Dates: up to 6 along the bottom, first and last always.
+        local want = math.min(n, 6)
+        for k = 1, want do
+            local i = want == 1 and 1 or math.floor(1 + (k - 1) * (n - 1) / (want - 1) + 0.5)
+            local lb = labels[k] or UI.Text(g, "", "GameFontDisableSmall", 0, 0, 60, "CENTER")
+            labels[k] = lb
+            lb:ClearAllPoints()
+            lb:SetPoint("BOTTOM", g, "BOTTOMLEFT", X(i), 3)
+            lb:SetText(date("%d %b", points[i].at))
+            lb:Show()
+        end
+        -- Hover columns: one per point.
+        local cw = n == 1 and pw or pw / (n - 1)
+        for i, pt in ipairs(points) do
+            local s = strips[i]
+            if not s then
+                s = CreateFrame("Frame", nil, g)
+                s:EnableMouse(true)
+                s:SetScript("OnEnter", function(self)
+                    g.cursor:ClearAllPoints()
+                    g.cursor:SetPoint("TOP", g, "TOPLEFT", self.px, -GT)
+                    g.cursor:SetHeight(ph)
+                    g.cursor:Show()
+                    if not GameTooltip or not self.pt then return end
+                    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                    GameTooltip:AddLine(date("%a %d %b %Y", self.pt.at))
+                    for _, se in ipairs(g.all or {}) do
+                        local v = se.get(self.pt)
+                        GameTooltip:AddDoubleLine(se.label, v and se.fmt(v) or "-", se.rgb[1], se.rgb[2], se.rgb[3], 1, 1, 1)
+                    end
+                    GameTooltip:Show()
+                end)
+                s:SetScript("OnLeave", function() g.cursor:Hide(); if GameTooltip then GameTooltip:Hide() end end)
+                strips[i] = s
+            end
+            s.pt, s.px = pt, X(i)
+            s:ClearAllPoints()
+            s:SetPoint("TOPLEFT", g, "TOPLEFT", X(i) - cw / 2, -GT)
+            s:SetSize(math.max(2, cw), ph)
+            s:Show()
+        end
+        g.all = all or series
+    end
+    return g
+end
+
 -- A guildmate's name in their class colour (grey when offline).
 -- After the Lore Master's name, a book (Ask the Guild: most answers that helped, last 30 days);
 -- after the Crafty Bugger's, a wrench (most craft requests made, last 30 days). On all of that

@@ -257,12 +257,17 @@ Tick(30)
 local function Has(t, depth)
     if depth > 8 or type(t) ~= "table" then return false end
     for k, v in pairs(t) do
-        if k == "dead" or k == "raidMe" or v == 30000 or Has(v, depth + 1) then return true end
+        if k == "dead" or k == "raidMe" or k == "raidMeHist" or k == "raidMeTotals" or v == 30000 or Has(v, depth + 1) then return true end
     end
     return false
 end
+-- The kept kill history and a backup code never leave either (5 Dec).
+RN.MineHist()["bd:1"] = { { at = 1, secs = 10, dd = 30000, dead = 0 } }
+local code = RN.MeBackup()
 local leaked = false
 for _, msg in ipairs(OUT) do if Has(msg, 0) then leaked = true end end
+for _, m in ipairs(SENT) do if type(m.text) == "string" and m.text:find("YNMYOU1:", 1, true) then leaked = true end end
+check(type(code) == "string" and code:find("^YNMYOU1:"), "a backup code is made")
 check(not leaked and #OUT > 0, "my own numbers never appear in a sent message")
 -- Loot I got and the night's new key: my record followed Bluey's key (the earlier night).
 local bm = RN.Mine()[theirs.n]
