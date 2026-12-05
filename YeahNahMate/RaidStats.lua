@@ -228,8 +228,9 @@ end
 ---------------------------------------------------------------------------------------------------
 -- The overview's lower panel
 
--- Clear-time trend: the last `weeks` weeks of one raid, oldest first: { week, at, secs, full }.
--- secs = the week's shortest raid (first pull to last pull), full = it killed every known boss.
+-- Clear-time trend: the last `weeks` weeks of one raid, oldest first: { week, at, secs, full, kills, of }.
+-- secs = the week's shortest raid (first pull to last pull), full = it killed every known boss;
+-- kills = bosses that raid killed, of = bosses the guild knows in this raid.
 function RS.Trend(code, weeks)
     local _, of = RS.Learned(code)
     local now = RS.Week(Now())
@@ -241,7 +242,7 @@ function RS.Trend(code, weeks)
         if slot and s.length then
             local full = of > 0 and s.kills >= of
             if (full and not slot.full) or ((full == (slot.full or false)) and (not slot.secs or s.length < slot.secs)) then
-                slot.secs, slot.full = s.length, full
+                slot.secs, slot.full, slot.kills, slot.of = s.length, full, s.kills, of
             end
         end
     end
@@ -579,6 +580,27 @@ function RS.MeBosses(period)
         return a.name < b.name
     end)
     return order
+end
+
+-- My bosses grouped by raid (the You page's Bosses list, Zacslip 5 Dec): { raid, kills, wipes,
+-- deaths, dps, best, hps, bosses = MeBosses rows }, raids in MeBosses' order.
+function RS.MeBossGroups(period)
+    local groups, by = {}, {}
+    for _, b in ipairs(RS.MeBosses(period)) do
+        local g = by[b.raid]
+        if not g then
+            g = { raid = b.raid, kills = 0, wipes = 0, deaths = 0, dd = 0, hd = 0, secs = 0, bosses = {} }
+            by[b.raid] = g; groups[#groups + 1] = g
+        end
+        g.bosses[#g.bosses + 1] = b
+        g.kills, g.wipes, g.deaths = g.kills + b.kills, g.wipes + b.wipes, g.deaths + b.deaths
+        g.dd, g.hd, g.secs = g.dd + b.dd, g.hd + b.hd, g.secs + b.secs
+        if b.best and (not g.best or b.best > g.best) then g.best = b.best end
+    end
+    for _, g in ipairs(groups) do
+        if g.secs > 0 then g.dps, g.hps = g.dd / g.secs, g.hd / g.secs end
+    end
+    return groups
 end
 
 -- One row per raid: { at, raid, kills, wipes, deaths, dd, hd, secs }.

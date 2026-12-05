@@ -87,7 +87,7 @@ check(RS.Card("hy", "4").status == "none" and RS.Card("hy", "4").latest == nil, 
 local tr = RS.Trend("bd", 8)
 local sawA, sawB
 for _, w in ipairs(tr) do
-    if w.secs == 1100 and w.full then sawA = true end
+    if w.secs == 1100 and w.full and w.kills and w.of and w.kills >= w.of then sawA = true end
     if w.secs == 150 and not w.full then sawB = true end
 end
 check(#tr == 8 and sawA and sawB, "clear time: a bar a week, full clears marked")
@@ -146,6 +146,11 @@ local b1
 for _, b in ipairs(mb) do if b.name == "Boss one" then b1 = b end end
 check(b1 and b1.kills == 2 and b1.wipes == 1 and near(b1.dps, 140) and near(b1.best, 200) and near(b1.vsAvg, 200 / 140),
     "my Boss one: 2 kills, 140 average, best 200, last kill 43% over my average")
+local mg = RS.MeBossGroups("4")
+local gb
+for _, g in ipairs(mg) do if g.raid == b1.raid then gb = g end end
+check(gb and #gb.bosses >= 1 and gb.kills >= b1.kills and gb.best and gb.best >= b1.best,
+    "my bosses grouped by raid, with the raid's totals (kills, best)")
 local mn = RS.MeNights("4")
 check(#mn == 2 and mn[1].kills == 2 and mn[1].wipes == 1 and mn[1].deaths == 2 and mn[1].dd == 80100, "my raids, newest first")
 local ml = RS.MeLoot("4")

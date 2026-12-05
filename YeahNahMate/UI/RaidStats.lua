@@ -20,6 +20,8 @@ local PAGE_W, BAR_H, H = 736, 32, 372
 local ROW_H = 17
 local ICON_ROW_H = 24          -- loot tables: rows tall enough for a readable item icon
 local ICON_SIZE = 20
+local PLUS = "|TInterface\\Buttons\\UI-PlusButton-Up:14:14|t"      -- a folded raid on the You page
+local MINUS = "|TInterface\\Buttons\\UI-MinusButton-Up:14:14|t"
 local NO_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"   -- until the game knows the item
 local RAIDS = { "bd", "hy", "on" }
 local PERIOD_LABELS = { "reset", "4", "12", "all" }
@@ -367,7 +369,8 @@ local function RefreshTrend(o, period)
             col.week:SetWidth(cw)
             col.week:SetText((latest and ns.GOLD or "") .. date("%d %b", w.at) .. (latest and "|r" or ""))
             col.tip = w.secs and { string.format(L.RSTATS_TREND_WEEK, date("%d %b", w.at)), RS().Dur(w.secs),
-                w.full and L.RSTATS_TREND_FULL or L.RSTATS_TREND_PART } or { string.format(L.RSTATS_TREND_WEEK, date("%d %b", w.at)), L.RSTATS_TREND_NONE }
+                (w.full and GOOD or "") .. string.format(L.RSTATS_TREND_BOSSES, w.kills or 0, w.of or 0) .. (w.full and "|r" or "") }
+                or { string.format(L.RSTATS_TREND_WEEK, date("%d %b", w.at)), L.RSTATS_TREND_NONE }
         end
     end
 end
@@ -739,8 +742,10 @@ function UI.RaidYouBuild(p)
     end)
     y.tabBtns = tb
     local PY = -126
+    -- Raid by raid (Zacslip, 5 Dec): a gold row per raid with my totals there (click folds it), its
+    -- bosses under it.
     y.bosses = Table(y, 10, PY, PAGE_W - 20, 12, {
-        { L.RSTATS_COL_BOSS, 0, 170 }, { L.RSTATS_COL_RAID, 172, 110 }, { L.RSTATS_COL_KILLS, 284, 46 },
+        { L.RSTATS_COL_BOSS, 0, 282 }, { L.RSTATS_COL_KILLS, 284, 46 },
         { L.RYOU_COL_DPS, 332, 66 }, { L.RYOU_COL_BEST, 400, 66 }, { L.RYOU_COL_HPS, 468, 66 },
         { L.RSTATS_COL_DEATHS, 536, 52 }, { L.RYOU_COL_LAST, 590, 126 } })
     y.nights = Table(y, 10, PY, PAGE_W - 20, 12, {
@@ -775,15 +780,26 @@ function UI.RaidYouRefresh(p)
     for _, t in ipairs(y.TABS) do y[t].frame:SetShown(t == tab) end
     if tab == "bosses" then
         local rows = {}
-        for _, b in ipairs(R.MeBosses(period)) do
-            local last = ""
-            if b.vsAvg then
-                local pc = math.floor((b.vsAvg - 1) * 100 + 0.5)
-                last = (pc >= 0 and GOOD or BAD) .. string.format(L.RYOU_VS_AVG, (pc >= 0 and "+" or "") .. pc) .. "|r"
+        ns.settings.raidYouFold = ns.settings.raidYouFold or {}
+        local fold = ns.settings.raidYouFold
+        for _, g in ipairs(R.MeBossGroups(period)) do
+            local shut = fold[g.raid] == true
+            rows[#rows + 1] = { mine = true, cells = { (shut and PLUS or MINUS) .. " " .. ns.GOLD .. g.raid .. "|r", tostring(g.kills),
+                R.Big(g.dps), R.Big(g.best), R.Big(g.hps), tostring(g.deaths), ns.GREY .. string.format(L.RYOU_RAID_BOSSES, #g.bosses) .. "|r" },
+                click = function() fold[g.raid] = (not shut) or nil; UI.Dirty() end,
+                tip = function() return { g.raid, string.format(L.RYOU_RAID_TIP, #g.bosses, g.kills, g.wipes) } end }
+            if not shut then
+                for _, b in ipairs(g.bosses) do
+                    local last = ""
+                    if b.vsAvg then
+                        local pc = math.floor((b.vsAvg - 1) * 100 + 0.5)
+                        last = (pc >= 0 and GOOD or BAD) .. string.format(L.RYOU_VS_AVG, (pc >= 0 and "+" or "") .. pc) .. "|r"
+                    end
+                    rows[#rows + 1] = { cells = { "      " .. b.name, tostring(b.kills), R.Big(b.dps), R.Big(b.best), R.Big(b.hps),
+                        tostring(b.deaths), last },
+                        tip = function() return { b.name, string.format(L.RYOU_BOSS_TIP, b.kills, b.wipes, R.Big(b.taken)) } end }
+                end
             end
-            rows[#rows + 1] = { cells = { b.name, ns.GREY .. b.raid .. "|r", tostring(b.kills), R.Big(b.dps), R.Big(b.best), R.Big(b.hps),
-                tostring(b.deaths), last },
-                tip = function() return { b.name, string.format(L.RYOU_BOSS_TIP, b.kills, b.wipes, R.Big(b.taken)) } end }
         end
         y.bosses.Set(rows, L.RYOU_EMPTY)
     elseif tab == "nights" then

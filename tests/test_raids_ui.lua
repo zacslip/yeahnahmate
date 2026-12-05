@@ -271,7 +271,13 @@ do
     y.range[2]:Click(); Tick(1)
     check(y.tiles[1].value:GetText() == "1" and y.tiles[2].value:GetText() == "1" and y.tiles[4].value:GetText() == "1"
         and y.tiles[5].value:GetText() == "1", "my tiles: 1 raid, 1 kill, 1 death, 1 item")
-    check(y.bosses.rows[1]:IsShown() and y.bosses.rows[1].cells[4]:GetText() == "300", "my Boss one: 300 damage a second")
+    -- Raid by raid: the raid's gold row first (click folds it), its bosses under it.
+    check(y.bosses.rows[1]:IsShown() and y.bosses.rows[1].data.mine and y.bosses.rows[2]:IsShown()
+        and y.bosses.rows[2].cells[3]:GetText() == "300", "my raid row, then my Boss one under it: 300 damage a second")
+    y.bosses.rows[1]:Click(); Tick(1)
+    check(not y.bosses.rows[2]:IsShown(), "clicking the raid row folds its bosses away")
+    y.bosses.rows[1]:Click(); Tick(1)
+    check(y.bosses.rows[2]:IsShown(), "and again unfolds them")
     y.tabBtns[2]:Click(); Tick(1)
     check(y.nights.rows[1]:IsShown(), "my raids")
     y.tabBtns[3]:Click(); Tick(1)
