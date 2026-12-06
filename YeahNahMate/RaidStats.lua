@@ -13,7 +13,14 @@ RS.ON_TIME = 15 * 60             -- a raid is on time if its record starts this 
 RS.PERIODS = { "reset", "4", "12", "all" }
 
 local function Now() return GetServerTime() end
-local function RN() return ns.RaidNight end
+-- Where the raid records come from: the saved ones, or the Raids tab's early look's examples
+-- (RaidPreview.lua) while that's on.
+local function RN()
+    local P = ns.RaidPreview
+    if P and P.On() then return P.RN end
+    return ns.RaidNight
+end
+RS.RN = RN
 
 ---------------------------------------------------------------------------------------------------
 -- Periods

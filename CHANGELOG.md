@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.31.0
+
+- **Raids: an early look.** The Raids tab is nearly ready, so here's a first look before it goes live. **Everything on it is example data**, made up to show how it works. Have a look and tell us what you think on the guild Discord.
+- **Raids**: posted raids with the day, time, leader and who's In, signed up or on the bench. Open one to see its lineup. Posting raids and signing up open in the next update.
+- **Raid roll**: not switched on yet. It works the same as the clan roll on the Clans tab.
+- **Loot**: who won what in raid rolls, with each item's icon and rarity colour.
+- **Stats**: the guild's raids, boss kills, attendance, wipes, epics and gold, a card for each raid, and lists of recent raids, clear times, guild health, the hardest bosses and loot by class. No player names.
+- **You**: your own raid numbers, only on your PC and never sent. It covers your raids, kills, deaths and items, and every boss with your damage, healing, share of the group, bests and fastest kill. Click a boss for a graph of every kill. A **Back up** button keeps your numbers safe if you reinstall WoW or move to a new PC.
+- A pop-up after you log in points you to the new tab, until you've opened it once.
+- Settings: every control on the General page has a tooltip, and some have clearer names.
+- Calendar: a day with lots of events lists them in a scrolling list.
+- Map: a guildie who leaves the guild no longer stays on your minimap.
+- **Fully close WoW and start it again after updating** (this version has new files, so /reload isn't enough).
+
 ## 0.30.0
 
 - Professions, Recipes: **Shopping** now works. Press it on a recipe to put it on your shopping list, a small window you can move anywhere. Add as many recipes as you like; each gets its own section.

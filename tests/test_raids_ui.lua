@@ -275,7 +275,7 @@ do
     y.tabBtns[2]:Click(); Tick(1)
     check(y.bosses.frame:IsShown() and y.bosses.rows[1]:IsShown() and y.bosses.rows[1].data.mine and y.bosses.rows[2]:IsShown()
         and y.bosses.rows[2].cells[3]:GetText() == "300", "my raid row, then my Boss one under it: 300 damage a second")
-    check(y.bosses.rows[2].cells[8]:GetText():find(">", 1, true) and y.bosses.rows[1].cells[8]:GetText() == ""
+    check(y.bosses.rows[2].cells[8]:GetText():find(L.RYOU_GRAPH_LINK, 1, true) and y.bosses.rows[1].cells[8]:GetText() == ""
         and y.bossHint:IsShown(), "a boss row ends in > (a raid row doesn't), and the hint line shows")
     y.bosses.rows[1]:Click(); Tick(1)
     check(not y.bosses.rows[2]:IsShown(), "clicking the raid row folds its bosses away")

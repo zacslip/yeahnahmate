@@ -60,3 +60,13 @@ for _, tab in ipairs({ "home", "roster", "calendar", "dungeons", "professions", 
     Tick(1)
 end
 check(#ERRORS == 0, "the player version runs without errors (" .. (ERRORS[1] or "none") .. ")")
+
+-- The Raids tab's early look works in the player version too (its made-up names ship in Sim.lua).
+ns.RaidPreview.ON = true
+local pd = ns.RaidPreview.Data()
+local names = {}
+for _, it in ipairs(pd.raids) do for n in pairs(it.e.rs) do names[n] = true end end
+local count = 0
+for _ in pairs(names) do count = count + 1 end
+check(#pd.raids == 4 and count > 5 and #pd.loot == 10 and next(pd.nights) ~= nil, "player version: the early look has its example raids, names, loot and records")
+ns.RaidPreview.ON = false

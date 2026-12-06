@@ -572,9 +572,9 @@ local function BuildReport(s)
 
     -- Step through this raid's records: +1 = older, -1 = newer.
     function s.Step(d)
-        local n = s.night and ns.RaidNight.Nights()[s.night]
+        local n = s.night and RS().RN().Nights()[s.night]
         if not n then return end
-        local list = ns.RaidNight.List(nil, n.r)
+        local list = RS().RN().List(nil, n.r)
         for i, x in ipairs(list) do
             if x.k == n.k and list[i + d] then s.night = list[i + d].k; break end
         end
@@ -584,7 +584,7 @@ end
 
 local function RefreshReport(s, n)
     local r = s.rp
-    local R, RN = RS(), ns.RaidNight
+    local R, RN = RS(), RS().RN()
     local st = R.Night(n)
     local before = R.Before(n)
     local sb = before and R.Night(before) or {}
@@ -736,7 +736,7 @@ end
 
 function UI.RaidStatsRefresh(p)
     local s = p.stats
-    local n = s.night and ns.RaidNight.Nights()[s.night]
+    local n = s.night and RS().RN().Nights()[s.night]
     if not n then s.night = nil end
     s.ov:SetShown(n == nil)
     s.rp:SetShown(n ~= nil)
@@ -855,11 +855,12 @@ function UI.RaidYouBuild(p)
     -- Bosses: All raids = a gold row per raid with my totals (click folds it), its bosses under it;
     -- one raid = its bosses. Click a boss: its history.
     y.bosses = Table(y, 10, PY, PAGE_W - 20, 12, {
-        { L.RSTATS_COL_BOSS, 0, 282 }, { L.RSTATS_COL_KILLS, 284, 46 },
-        { L.RYOU_COL_DPS, 332, 66 }, { L.RYOU_COL_BEST, 400, 66 }, { L.RYOU_COL_HPS, 468, 66 },
-        { L.RSTATS_COL_DEATHS, 536, 52 }, { L.RYOU_COL_LAST, 590, 106 }, { "", 698, 18, "RIGHT" } })
-    -- It isn't obvious a boss can be clicked (Zacslip 6 Dec): a ">" on each boss row and a hint line.
-    y.bossHint = Text(y.bosses.frame, ns.GREY .. L.RYOU_BOSS_HINT .. "|r", "GameFontDisableSmall", 4, -16 - 12 * ROW_H - 1, 400)
+        { L.RSTATS_COL_BOSS, 0, 242 }, { L.RSTATS_COL_KILLS, 244, 46 },
+        { L.RYOU_COL_DPS, 292, 66 }, { L.RYOU_COL_BEST, 360, 66 }, { L.RYOU_COL_HPS, 428, 66 },
+        { L.RSTATS_COL_DEATHS, 496, 52 }, { L.RYOU_COL_LAST, 550, 92 }, { "", 644, 72, "RIGHT" } })
+    -- It isn't obvious a boss can be clicked (Zacslip 6 Dec): a gold "Graph >" on each boss row and a hint line.
+    -- Gold, so it reads as an instruction (Zacslip 6 Dec: still not clear enough).
+    y.bossHint = Text(y.bosses.frame, ns.GOLD .. L.RYOU_BOSS_HINT .. "|r", "GameFontNormalSmall", 4, -16 - 12 * ROW_H - 1, 400)
     y.loot = Table(y, 10, PY, PAGE_W - 20, 8, {
         { L.RSTATS_COL_ITEM, 0, 300, icon = true }, { L.RSTATS_COL_SLOT, 302, 130 }, { L.RSTATS_COL_SOURCE, 434, 150 },
         { L.RSTATS_COL_RAID, 586, 130 } }, ICON_ROW_H)
@@ -1061,7 +1062,7 @@ function UI.RaidYouRefresh(p)
                 last = (pc >= 0 and GOOD or BAD) .. string.format(L.RYOU_VS_AVG, (pc >= 0 and "+" or "") .. pc) .. "|r"
             end
             return { cells = { indent .. b.name, tostring(b.kills), R.Big(b.dps), R.Big(b.best), R.Big(b.hps), tostring(b.deaths), last,
-                ns.GREY .. ">|r" },
+                ns.GOLD .. L.RYOU_GRAPH_LINK .. "|r" },
                 click = function() y.boss, y.bossName = b.key, b.name; UI.Dirty() end,
                 tip = function() return { b.name, string.format(L.RYOU_BOSS_TIP, b.kills, b.wipes, R.Big(b.n > 0 and b.td / b.n or nil)), L.RYOU_BOSS_CLICK } end }
         end

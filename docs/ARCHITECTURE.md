@@ -34,6 +34,7 @@ Load order is the `.toc`. Each feature is one module (logic) plus one UI file.
 | `Report.lua` | `/ynm errors` (version on each error, old ones marked, `clear`) and the copyable error report in the About panel. |
 | `VoiceCleanup.lua` | Proximity voice was removed in 0.22.0: puts back volumes it left turned down and deletes its old settings. |
 | `Breakdown.lua` | The guild breakdown page's numbers. |
+| `RaidPreview.lua` | The Raids tab's early look (0.31.0): example raids, loot, raid records and "my" numbers made in memory (never saved or sent), shown while `RaidPreview.ON` is true; Post a raid and Raid roll off; the release pop-up until the tab is opened. Also the generators the dev console's Fake history / Fake old kills use. |
 | `Sim.lua`, `Probe.lua`, `ClanProbe.lua`, `IdeaProbe.lua`, `RollProbe.lua` | Developer tools (`/ynm dev ...`), left out of the CurseForge build. |
 | `UI/*.lua` | The window, one file per tab, the minimap button, pop-ups (`Toast`), the whisper box. |
 | `libs/` | Third-party libraries, unchanged (`libs/LIBRARIES.md`). |

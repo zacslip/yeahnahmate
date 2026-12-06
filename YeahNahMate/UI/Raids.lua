@@ -42,6 +42,10 @@ local STATUS_COL = { ["in"] = ns.GREEN or "|cff40ff40", signed = "|cffffffff", b
 
 local thePage
 
+-- The early look (RaidPreview.lua): example raids and loot, Post and Raid roll off, warnings.
+local function Preview() return ns.RaidPreview ~= nil and ns.RaidPreview.On() end
+local ALERT_ICON = "Interface\\DialogFrame\\UI-Dialog-Icon-AlertNew"
+
 local function Tip(owner, lines)
     if not GameTooltip then return end
     GameTooltip:SetOwner(owner, "ANCHOR_TOP")
@@ -114,6 +118,24 @@ local function BuildList(p)
     b.shown = Text(b, "", "GameFontDisableSmall", PAGE_W - 220, -H + 18, 208, "RIGHT")
     b:EnableMouseWheel(true)
     b:SetScript("OnMouseWheel", function(_, d) b.offset = math.max(0, b.offset - d * 3); UI.Dirty() end)
+    -- The early look's warning (like the Leveling tab's QuestieDB notice), under the example raids.
+    local w = Box(b, 30, -150, PAGE_W - 60, 200)
+    b.preview = w
+    w.icon = w:CreateTexture(nil, "ARTWORK")
+    w.icon:SetSize(64, 64)
+    w.icon:SetPoint("TOPLEFT", 20, -22)
+    w.icon:SetTexture(ALERT_ICON)
+    w.heading = Text(w, L.RAIDS_PREVIEW_HEAD, "GameFontNormalHuge", 100, -18, PAGE_W - 180)
+    w.text = Text(w, L.RAIDS_PREVIEW_TEXT, "GameFontHighlight", 100, -54, PAGE_W - 180)
+    w.text:SetWordWrap(true)
+    w.text:SetHeight(64)
+    w.text:SetJustifyV("TOP")
+    w.ask = Text(w, "", "GameFontNormalLarge", 100, -126, PAGE_W - 180)
+    w.ask:SetWordWrap(true)
+    w.ask:SetHeight(40)
+    w.ask:SetJustifyV("TOP")
+    w.discord = UI.CopyBox(w, 94, -160, 220)
+    w:Hide()
 end
 
 local function BuildDetail(p)
@@ -140,7 +162,7 @@ local function BuildDetail(p)
         p.role = ({ "t", "h", "d" })[i]
         -- Already on it: the new role goes out with my answer.
         local e = p.SelEvent()
-        local s = e and ns.Raids.StatusOf(e, ns.me)
+        local s = e and not e.preview and ns.Raids.StatusOf(e, ns.me)
         if s and p.role then ns.Raids.Join(p.sel, s == "bench" and "bench" or "in", p.role) end
     end)
     -- The poster's or leader's buttons.
@@ -263,14 +285,14 @@ local function BuildRoll(p)
         local r = Row(g, 4, -56 - (i - 1) * ROW_H, GROUP_W - 8, ROW_H - 1)
         r.name = Text(r, "", "GameFontHighlightSmall", 2, -3, GROUP_W - 12)
         r:SetScript("OnClick", function(self)
-            if not self.key or ns.Raids.MyRollRole() ~= "leader" then return end
+            if not self.key or Preview() or ns.Raids.MyRollRole() ~= "leader" then return end
             local R = ns.Raids
             R.PickLootMaster(R.PickedLootMaster() == self.key and nil or self.key)
             UI.Dirty()
         end)
         r:SetScript("OnEnter", function(self)
             self.hl:Show()
-            if self.key and ns.Raids.MyRollRole() == "leader" then
+            if self.key and not Preview() and ns.Raids.MyRollRole() == "leader" then
                 Tip(self, { self.key, ns.Raids.PickedLootMaster() == self.key and L.RAIDS_UNPICK_LM_TIP or L.RAIDS_PICK_LM_TIP })
             end
         end)
@@ -357,7 +379,25 @@ local function Build(p)
         UI.Dirty()
     end)
     p.post = WithTip(Button(p, L.RAIDS_POST_BTN, 120, PAGE_W - 120, 0, function() p.OpenForm(nil) end, 22),
-        function() return { L.RAIDS_POST_BTN, ns.Calendar.Full() and string.format(L.EVENT_FULL, ns.Calendar.MAX_OWN) or L.RAIDS_POST_TIP } end)
+        function()
+            if Preview() then return { L.RAIDS_POST_BTN, L.RAIDS_PREVIEW_POST_TIP } end
+            return { L.RAIDS_POST_BTN, ns.Calendar.Full() and string.format(L.EVENT_FULL, ns.Calendar.MAX_OWN) or L.RAIDS_POST_TIP }
+        end)
+    -- The early look: a warning mark beside You (Stats and You show example numbers).
+    local ym = CreateFrame("Frame", nil, p)
+    ym:SetSize(110, 22)
+    ym:SetPoint("LEFT", p.viewBtns[#p.viewBtns], "RIGHT", 6, 0)
+    ym.icon = ym:CreateTexture(nil, "ARTWORK")
+    ym.icon:SetSize(20, 20)
+    ym.icon:SetPoint("LEFT", 0, 0)
+    ym.icon:SetTexture(ALERT_ICON)
+    ym.text = ym:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+    ym.text:SetPoint("LEFT", 24, 0)
+    ym.text:SetText(L.RAIDS_PREVIEW_YOU)
+    ym:EnableMouse(true)
+    ym:SetScript("OnEnter", function(self) Tip(self, { L.RAIDS_PREVIEW_YOU, L.RAIDS_PREVIEW_YOU_TIP }) end)
+    ym:SetScript("OnLeave", NoTip)
+    p.youMark = ym
     p.barHint = Text(p, "", "GameFontDisableSmall", 408, -2, PAGE_W - 120 - 414)
     p.barHint:SetWordWrap(true)
     p.barHint:SetHeight(28)
@@ -367,6 +407,21 @@ local function Build(p)
     BuildForm(p)
     BuildRoll(p)
     BuildLoot(p)
+    -- Raid roll is off in the early look: a notice where the roll would be (Zacslip: "just use the
+    -- section where we would have the rolls happen"); the group list beside it shows an example group.
+    local NW = PAGE_W - GROUP_W - 9
+    local rn = Box(p, GROUP_W + 9, -BAR_H, NW, H)
+    p.rollNote = rn
+    rn.icon = rn:CreateTexture(nil, "ARTWORK")
+    rn.icon:SetSize(64, 64)
+    rn.icon:SetPoint("TOPLEFT", 24, -60)
+    rn.icon:SetTexture(ALERT_ICON)
+    Text(rn, L.RAIDS_PREVIEW_ROLL_HEAD, "GameFontNormalHuge", 104, -60, NW - 124)
+    local rt = Text(rn, L.RAIDS_PREVIEW_ROLL_TEXT, "GameFontHighlightLarge", 104, -100, NW - 124)
+    rt:SetWordWrap(true)
+    rt:SetHeight(140)
+    rt:SetJustifyV("TOP")
+    rn:Hide()
     UI.RaidStatsBuild(p)
 
     -- Tooltip lines about a guildie's amulet and lockout for the raid that's open.
@@ -388,6 +443,7 @@ local function Build(p)
     end
 
     function p.SelEvent()
+        if Preview() then return p.sel and ns.RaidPreview.Raid(p.sel) or nil end
         local store = ns.Calendar.Store()
         local e = p.sel and store and store[p.sel]
         if not e or e.x or e.k ~= "r" then return nil end
@@ -399,18 +455,18 @@ local function Build(p)
         return mine ~= "" and mine:sub(1, 1) or "d"
     end
     function p.Join(how)
-        if not p.sel then return end
+        if not p.sel or Preview() then return end
         ns.Raids.Join(p.sel, how, how ~= "off" and p.MyRole() or nil)
         UI.Dirty()
     end
     function p.ToggleIn(person)
-        if not p.canLead or not p.sel then return end
+        if not p.canLead or not p.sel or Preview() then return end
         ns.Raids.SetIn(p.sel, person.name, not person.isIn)
         UI.Dirty()
     end
     function p.Gather()
         local e = p.SelEvent()
-        if not e then return end
+        if not e or Preview() then return end
         local at = ns.Calendar.NextAt(e)
         local G = ns.Gather
         local mine = G.Mine()
@@ -446,6 +502,7 @@ local function Build(p)
         UI.Dirty()
     end
     function p.OpenForm(key)
+        if Preview() then return end                  -- posting is off in the early look
         local f = p.formBox
         p.form = key and "edit" or "new"
         p.editKey = key
@@ -516,8 +573,16 @@ end
 
 local function RefreshList(p)
     local b = p.list
-    local list = ns.Raids.List()
+    local preview = Preview()
+    local list = preview and ns.RaidPreview.Raids() or ns.Raids.List()
     b.title:SetText(string.format(L.RAIDS_ALL_TITLE, #list))
+    b.preview:SetShown(preview)
+    if preview then
+        local dc = ns.Board and ns.Board.Discord and ns.Board.Discord()
+        b.preview.ask:SetText(dc and L.RAIDS_PREVIEW_ASK or L.RAIDS_PREVIEW_ASK_NO_LINK)
+        b.preview.discord:SetShown(dc ~= nil)
+        if dc then b.preview.discord.SetValue(dc) end
+    end
     local off = math.min(b.offset, math.max(0, #list - LIST_ROWS))
     b.offset = off
     b.empty:SetText(L.RAIDS_ALL_EMPTY)
@@ -591,9 +656,10 @@ local function RefreshDetail(p)
         UI.ROLE_ICON.t, c.t, UI.ROLE_ICON.h, c.h, UI.ROLE_ICON.d, c.d, c.signed, c.bench))
     local s = R.StatusOf(e, ns.me, at)
     d.me:SetText(s and (StatusText(s) .. ns.GREY .. "  " .. L["RAIDS_ME_" .. string.upper(s) .. "_TIP"] .. "|r") or (ns.GREY .. L.RAIDS_ME_NONE .. "|r"))
-    d.signup:SetEnabled(s ~= "signed" and s ~= "in")
-    d.bench:SetEnabled(s ~= "bench")
-    d.off:SetEnabled(s ~= nil)
+    local example = e.preview == true                  -- the early look: nothing to join yet
+    d.signup:SetEnabled(not example and s ~= "signed" and s ~= "in")
+    d.bench:SetEnabled(not example and s ~= "bench")
+    d.off:SetEnabled(not example and s ~= nil)
     -- My role: what I answered with, else my Clans tab roles.
     local a = e.rs and e.rs[ns.me]
     local role = (a and a.at == at and a.r) or p.MyRole()
@@ -684,12 +750,15 @@ end
 local function RefreshRoll(p)
     local g = p.group
     local R = ns.Raids
+    local preview = Preview()
     local units = R.Units()
     local list = {}
-    if R.InGroup() then for k in pairs(units) do list[#list + 1] = k end end
-    table.sort(list)
+    if preview then list = ns.RaidPreview.Group()
+    elseif R.InGroup() then for k in pairs(units) do list[#list + 1] = k end end
+    if not preview then table.sort(list) end
     local leader, gameLM, picked = R.Leader(), R.GameLootMaster(), R.PickedLootMaster()
-    local role = R.MyRollRole()
+    if preview then leader, gameLM, picked = list[1], list[2], nil end
+    local role = preview and "member" or R.MyRollRole()
     g.sub:SetText(role == "leader" and L.RAIDS_GROUP_SUB_LEADER or "")
     local off = math.min(g.offset, math.max(0, #list - #g.rows))
     g.offset = off
@@ -708,6 +777,7 @@ local function RefreshRoll(p)
             r:Hide()
         end
     end
+    if preview then return end                       -- the roll panel stays hidden (the notice is there)
     p.roll:Show()
     p.roll.Refresh(R.ROLL)
 end
@@ -743,7 +813,7 @@ end
 
 local function RefreshLoot(p)
     local b = p.loot
-    local all = ns.Raids.Loot()
+    local all = Preview() and ns.RaidPreview.Loot() or ns.Raids.Loot()
     local n = #all
     b.title:SetText(string.format(L.RAIDS_LOOT_TITLE, n))
     local off = math.min(b.offset, math.max(0, n - LOOT_ROWS))
@@ -778,8 +848,11 @@ local function Refresh(p)
     local listView = view == "all"
     local form = listView and p.form ~= nil
     local detail = listView and not form and p.sel ~= nil and RefreshDetail(p)
+    local preview = Preview()
+    if preview then ns.RaidPreview.Seen() end
     p.post:SetShown(listView)
-    p.post:SetEnabled(not ns.Calendar.Full())
+    p.post:SetEnabled(not preview and not ns.Calendar.Full())
+    p.youMark:SetShown(preview)
     p.list:SetShown(listView and not form and not detail)
     p.detail:SetShown(detail and true or false)
     p.lineup:SetShown(detail and p.mode ~= "gather" or false)
@@ -787,11 +860,12 @@ local function Refresh(p)
     p.formBox:SetShown(form)
     p.formHelp:SetShown(form)
     p.group:SetShown(view == "roll")
-    p.roll:SetShown(view == "roll")
+    p.roll:SetShown(view == "roll" and not preview)
+    p.rollNote:SetShown(view == "roll" and preview)
     p.loot:SetShown(view == "loot")
     p.stats:SetShown(view == "stats")
     p.you:SetShown(view == "you")
-    p.barHint:SetText(view == "roll" and L.RAIDS_ROLL_HINT or "")
+    p.barHint:SetText((view == "roll" and not preview) and L.RAIDS_ROLL_HINT or "")
     if form then p.RefreshForm()
     elseif listView and not detail then RefreshList(p)
     elseif view == "roll" then RefreshRoll(p)
@@ -824,6 +898,7 @@ end
 -- Open the Raids tab's Post a raid form (the Calendar's Raid button).
 function UI.PostRaid()
     if View() ~= "all" then ns.settings.raidView = "all" end
+    -- The early look: no posting; the Raids tab opens on its example raids.
     UI.Open("raids")
     if thePage then thePage.OpenForm(nil) end
 end

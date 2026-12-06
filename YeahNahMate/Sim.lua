@@ -26,6 +26,13 @@ local PEOPLE = {
     { "Mick Larrikin",    -3,  "MAGE",    "Thousand Needles",    false, true  },
     { "Stevo Swag",   15,  "ROGUE",   "Tanaris",             false, false },
 }
+-- The made-up people, for the Raids tab's early look (RaidPreview.lua): { { name, class } }.
+function Sim.FakePeople()
+    local out = {}
+    for _, p in ipairs(PEOPLE) do out[#out + 1] = { name = p[1], class = p[3] } end
+    return out
+end
+
 local ZONES = { "Durotar", "The Barrens", "Stonetalon Mountains", "Ashenvale", "Hillsbrad Foothills",
     "Thousand Needles", "Orgrimmar", "Silverpine Forest" }
 

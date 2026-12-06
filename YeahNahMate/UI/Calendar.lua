@@ -306,10 +306,16 @@ local function BuildForm(p)
             -- Raid: posted on the Raids tab (Raids.lua), so the button takes you there.
             local b = kindButtons[i]
             b:SetScript("OnClick", function() p.mode = nil; UI.PostRaid() end)
+            -- The Raids tab's early look (RaidPreview.lua): no posting raids yet.
+            local preview = ns.RaidPreview and ns.RaidPreview.On()
+            if preview then
+                if b.SetMotionScriptsWhileDisabled then b:SetMotionScriptsWhileDisabled(true) end
+                b:Disable()
+            end
             b:SetScript("OnEnter", function(self)
                 if not GameTooltip then return end
                 GameTooltip:SetOwner(self, "ANCHOR_TOP")
-                GameTooltip:AddLine(L.KIND_RAID_TIP, 1, 1, 1, true)
+                GameTooltip:AddLine(preview and L.RAIDS_PREVIEW_POST_TIP or L.KIND_RAID_TIP, 1, 1, 1, true)
                 GameTooltip:Show()
             end)
             b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)

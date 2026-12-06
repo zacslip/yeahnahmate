@@ -50,8 +50,11 @@ Everything is shared only with guildmates who also run the addon. Open it with *
 - **Sort** any quest list by level, name, status, quest giver or location.
 - **Show on map**: click a quest to pin where to go and open the map there.
 
-**Raids**
-- Its own tab, where the raid roster is coming.
+**Raids** (an early look: example data for now)
+- Posted raids with the lineup: who's In, signed up or on the bench.
+- Raid roll, and a Loot list of who won what, with item icons.
+- The guild's raid stats: kills, attendance, wipes, epics, clear times, the hardest bosses. No player names.
+- **You**: your own raid numbers, only on your PC: every boss with your damage, healing, share of the group, bests and a graph of every kill.
 
 **Calendar**
 - Guild events (social nights and dungeon runs; raids coming with the raid roster) with Going, Maybe or Can't, plus your role.

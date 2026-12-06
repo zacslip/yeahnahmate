@@ -469,6 +469,8 @@ end
 -- Load a .toc's files in order (skips blank lines and ## headers). Returns the namespace.
 function LoadAddon(dir, name, ns)
     ns = ns or {}
+    -- The Raids tab's early look (RaidPreview.lua) is off in tests unless one sets RAID_PREVIEW.
+    if ns.raidPreview == nil then ns.raidPreview = RAID_PREVIEW and true or false end
     local toc = assert(io.open(dir .. "/" .. name .. ".toc", "r"), "no toc in " .. dir)
     for line in toc:lines() do
         line = line:gsub("\r", "")
