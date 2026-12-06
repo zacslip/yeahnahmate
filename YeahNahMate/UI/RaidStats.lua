@@ -301,10 +301,13 @@ local function BuildOverview(s)
     end)
     o.tabBtns = tb
     local PY = -188
-    o.recent = Table(o, 10, PY, PAGE_W - 20, 9, {
+    o.recent = Table(o, 10, PY, PAGE_W - 20, 8, {
         { L.RSTATS_COL_DATE, 0, 110 }, { L.RSTATS_COL_RAID, 112, 150 }, { L.RSTATS_COL_BOSSES, 264, 70 },
         { L.RSTATS_COL_LENGTH, 336, 80 }, { L.RSTATS_COL_WIPES, 418, 60 }, { L.RSTATS_COL_DEATHS, 480, 60 },
-        { L.RSTATS_COL_EPICS, 542, 60 }, { L.RSTATS_COL_PLAYERS, 604, 110 } })
+        { L.RSTATS_COL_EPICS, 542, 60 }, { L.RSTATS_COL_PLAYERS, 604, 56 }, { "", 642, 74, "RIGHT" } })
+    -- It should be obvious a raid can be clicked (Zacslip 6 Dec, like You > Bosses' "Graph >"):
+    -- a gold "Details >" on each row and a gold hint line.
+    o.recentHint = Text(o.recent.frame, ns.GOLD .. L.RSTATS_RECENT_HINT .. "|r", "GameFontNormalSmall", 4, -16 - 8 * ROW_H - 1, 400)
     o.health = Table(o, 10, PY, PAGE_W - 20, 4, {
         { L.RSTATS_COL_WHAT, 0, 170 }, { "", 172, 320, bar = true }, { L.RSTATS_COL_MEANS, 494, 222 } })
     o.walls = Table(o, 10, PY, PAGE_W - 20, 9, {
@@ -440,11 +443,13 @@ local function RefreshOverview(s, period)
             rows[#rows + 1] = { cells = { UI.DayText(n.at), ns.GOLD .. ns.RaidNight.RaidName(n) .. "|r",
                 n.r == ns.RaidNight.OTHER and tostring(ns_.kills) or (ns_.kills .. "/" .. math.max(of, ns_.kills)),
                 R.Dur(ns_.length), ns_.wipes > 0 and (BAD .. ns_.wipes .. "|r") or "0",
-                ns_.hasMeter and tostring(ns_.deaths) or "-", tostring(ns_.epics), tostring(ns_.players) },
+                ns_.hasMeter and tostring(ns_.deaths) or "-", tostring(ns_.epics), tostring(ns_.players),
+                ns.GOLD .. L.RSTATS_DETAILS_LINK .. "|r" },
                 tip = function() return { ns.RaidNight.RaidName(n) .. ", " .. UI.DayText(n.at), L.RSTATS_OPEN_TIP } end,
                 click = function() s.OpenNight(key) end }
         end
         o.recent.Set(rows, L.RSTATS_EMPTY)
+        o.recentHint:SetShown(#rows > 0)
     elseif tab == "trend" then
         RefreshTrend(o, period)
     elseif tab == "health" then
