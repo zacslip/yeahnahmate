@@ -14,6 +14,12 @@ local ADDON, ns = ...
 local T = {}
 ns.RaidTeams = T
 
+-- Teams is still an experiment (Zacslip, 8 Dec): off in released builds, so nothing a guild sees
+-- mentions Discord, Raid-Helper or the Raid Link app. Tests switch it on with ns.raidTeams = true;
+-- a copy installed from source can with /ynm dev teams on (the CurseForge build leaves that out).
+T.ON = ns.raidTeams == true
+function T.On() return T.ON == true end
+
 local MAX_RAIDS, MAX_PEOPLE, MAX_TEXT = 12, 80, 80
 local INVITE_GAP = 60                    -- seconds before the same person can be invited again
 local AWAY = { absence = true, Absence = true }
@@ -272,6 +278,16 @@ function T.Counts(team)
 end
 
 --@do-not-package@
+-- Dev builds only: the saved switch counts too (/ynm dev teams on|off; the Raids bar is built once,
+-- so it needs a /reload).
+function T.On() return T.ON == true or (ns.settings ~= nil and ns.settings.devRaidTeams == true) end
+ns.devCommands.teams = function(arg)
+    if arg == "on" or arg == "off" then ns.settings.devRaidTeams = (arg == "on") or nil end
+    ns.Print(string.format("(dev) Raids > Teams: %s%s", T.On() and "on" or "off",
+        (arg == "on" or arg == "off") and " (/reload to apply)" or " (/ynm dev teams on|off)"))
+    return T.On()
+end
+
 -- /ynm dev raidlink   what was read from the YNM Raid Link app: raids, people, matched (linked or
 -- guessed). Returns the numbers too (the dev console shows them).
 ns.devCommands.raidlink = function()

@@ -1,6 +1,7 @@
 -- Raids tab (Raids.lua has the rules). Laid out like the Clans tab: one bar along the top, the view
 -- under it.
---   Bar:   Raids | Teams | Raid roll | Loot | Stats | You (kept after /reload), and Post a raid on the right.
+--   Bar:   Raids | Raid roll | Loot | Stats | You (kept after /reload), and Post a raid on the right.
+--          (Raids | Teams | ... in dev builds with Teams switched on: RaidTeams.On())
 --   Raids: every raid that's on or to come, soonest first: day, time, raid, leader, In against the
 --          size, signed up, bench, and where I stand. Mine (posted, lead, joined) are gold rows with a
 --          gold edge (one list since 4 Dec: My raids was barely used). Click one to open it.
@@ -13,7 +14,7 @@
 --          make them loot master), the roll panel on the right (UI/ClanRoll.lua, the raid copy).
 --   Loot: every raid roll's winner the guild has heard of, newest first; mine can be taken out. Each
 --          item has its icon (a question mark until the game knows it) and its rarity colour.
---   Teams: teams from the guild Discord's Raid-Helper, through the YNM Raid Link app (UI/RaidTeams.lua).
+--   Teams: an experiment, dev builds only (RaidTeams.On()): teams from Discord's Raid-Helper (UI/RaidTeams.lua).
 --   Stats: the guild's raid stats, no player names; You: my own raid numbers, only on this PC
 --          (both in UI/RaidStats.lua). The old Attendance table is gone (Zacslip, 4 Dec): You replaced it.
 local ADDON, ns = ...
@@ -34,7 +35,7 @@ local LOOT_ROW_H = 24          -- tall enough for a readable item icon
 local LOOT_ICON_SIZE = 20
 local NO_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"   -- until the game knows the item
 local SURE_FOR = 5
-local VIEWS = { "all", "teams", "roll", "loot", "stats", "you" }
+local VIEWS = { "all", "roll", "loot", "stats", "you" }   -- Build adds "teams" when RaidTeams.On()
 local TICK = "|TInterface\\RaidFrame\\ReadyCheck-Ready:12:12|t"
 local LEADER_ICON = "|TInterface\\GroupFrame\\UI-Group-LeaderIcon:12:12|t"
 local LOOT_ICON = "|TInterface\\GroupFrame\\UI-Group-MasterLooter:12:12|t"
@@ -74,6 +75,7 @@ local function View()
     local v = ns.settings.raidView
     if v == nil or v == "mine" then return "all" end     -- My raids is part of Raids now
     if v == "att" then return "you" end                  -- Attendance became the You page
+    if v == "teams" and VIEWS[2] ~= "teams" then return "all" end      -- Teams is off (or on since the bar was built)
     return v
 end
 
@@ -370,9 +372,18 @@ end
 local function Build(p)
     thePage = p
     UI.raidsPage = p
-    local labels = { L.RAIDS_VIEW_ALL, L.RAIDS_VIEW_TEAMS, L.RAIDS_VIEW_ROLL, L.RAIDS_VIEW_LOOT, L.RAIDS_VIEW_STATS,
-        L.RAIDS_VIEW_YOU }
-    p.pickView, p.viewBtns = UI.Choice(p, labels, 0, 0, { 66, 56, 76, 54, 56, 48 }, function(i)
+    local teams = ns.RaidTeams.On()
+    local labels = { L.RAIDS_VIEW_ALL, L.RAIDS_VIEW_ROLL, L.RAIDS_VIEW_LOOT, L.RAIDS_VIEW_STATS, L.RAIDS_VIEW_YOU }
+    local widths = { 70, 80, 56, 60, 50 }
+    if teams then
+        VIEWS = { "all", "teams", "roll", "loot", "stats", "you" }
+        labels = { L.RAIDS_VIEW_ALL, L.RAIDS_VIEW_TEAMS, L.RAIDS_VIEW_ROLL, L.RAIDS_VIEW_LOOT, L.RAIDS_VIEW_STATS,
+            L.RAIDS_VIEW_YOU }
+        widths = { 66, 56, 76, 54, 56, 48 }
+    end
+    local barW = 0
+    for _, w in ipairs(widths) do barW = barW + w end
+    p.pickView, p.viewBtns = UI.Choice(p, labels, 0, 0, widths, function(i)
         ns.settings.raidView = VIEWS[i]
         -- Back to the top of that view: out of an open raid or the post form (even if it's already picked).
         p.form, p.sel, p.sureCancel = nil, nil, nil
@@ -401,7 +412,7 @@ local function Build(p)
     ym:SetScript("OnLeave", NoTip)
     p.youMark = ym
     -- Only on Raid roll, where Post a raid and the early-look mark aren't shown.
-    p.barHint = Text(p, "", "GameFontDisableSmall", 382, -2, PAGE_W - 382 - 6)
+    p.barHint = Text(p, "", "GameFontDisableSmall", barW + 26, -2, PAGE_W - barW - 32)
     p.barHint:SetWordWrap(true)
     p.barHint:SetHeight(28)
     p.barHint:SetJustifyV("TOP")
@@ -426,7 +437,7 @@ local function Build(p)
     rt:SetJustifyV("TOP")
     rn:Hide()
     UI.RaidStatsBuild(p)
-    UI.RaidTeamsBuild(p)
+    if teams then UI.RaidTeamsBuild(p) end
 
     -- Tooltip lines about a guildie's amulet and lockout for the raid that's open.
     function p.ReadyLines(name)
@@ -869,7 +880,7 @@ local function Refresh(p)
     p.loot:SetShown(view == "loot")
     p.stats:SetShown(view == "stats")
     p.you:SetShown(view == "you")
-    p.teams:SetShown(view == "teams")
+    if p.teams then p.teams:SetShown(view == "teams") end
     p.barHint:SetText((view == "roll" and not preview) and L.RAIDS_ROLL_HINT or "")
     if form then p.RefreshForm()
     elseif listView and not detail then RefreshList(p)

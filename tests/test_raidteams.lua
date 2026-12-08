@@ -26,7 +26,9 @@ YeahNahMateLinkData = { v = 1, at = NOW - 600, raids = {
     "junk", { title = "no id" },
 } }
 
+RAID_TEAMS = true                         -- Teams is off in released builds; switched on for this test
 local ns = LoadAddon("YeahNahMate", "YeahNahMate")
+RAID_TEAMS = nil
 LOGGED_IN = true
 FireEvent("PLAYER_LOGIN")
 ns.settings.sharePosition, ns.settings.shareProfessions = false, false

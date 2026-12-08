@@ -70,3 +70,23 @@ local count = 0
 for _ in pairs(names) do count = count + 1 end
 check(#pd.raids == 4 and count > 5 and #pd.loot == 10 and next(pd.nights) ~= nil, "player version: the early look has its example raids, names, loot and records")
 ns.RaidPreview.ON = false
+
+-- Raids > Teams is an experiment (8 Dec): the player version can't switch it on, even with the dev
+-- setting saved, and has no Teams button; the Raid Link app and its YeahNahMateLink addon never ship.
+ns.settings.devRaidTeams = true
+check(ns.devCommands.teams == nil and not ns.RaidTeams.On(), "player version: Teams stays off (no dev switch)")
+ns.settings.devRaidTeams = nil
+ns.UI.Select("raids")
+Tick(1)
+local rp = ns.UI.raidsPage
+local teamsBtn = false
+for _, b in ipairs(rp and rp.viewBtns or {}) do if b:GetText() == ns.L.RAIDS_VIEW_TEAMS then teamsBtn = true end end
+check(rp ~= nil and not teamsBtn and rp.teams == nil, "player version: no Teams button or page on the Raids tab")
+local pkg = read(".pkgmeta")
+check(pkg:find("\n%s*%- tools%s*\n") ~= nil, ".pkgmeta leaves tools/ (the Raid Link app) out of the zip")
+local linkInAddon = false
+for _, f in ipairs(LIST_LUA("YeahNahMate")) do
+    if f:find("YeahNahMateLink", 1, true) then linkInAddon = true end
+end
+check(not linkInAddon, "no YeahNahMateLink files inside the addon folder")
+check(#ERRORS == 0, "player version: the Raids tab opens without errors (" .. (ERRORS[1] or "none") .. ")")

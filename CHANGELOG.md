@@ -3,7 +3,6 @@
 ## Unreleased
 
 - **Raids are live**: the early look's example data and warnings are gone. Post a raid, sign up and Raid roll are switched on, and Stats and You show real raids.
-- **Raids > Teams**: the teams the raid leader builds in the guild Discord's Raid-Helper, brought in by the YNM Raid Link app on a guildie's PC. Each team with its groups, who's in your group, and an Invite next button. Discord names are matched to guildies; click anyone who isn't matched to pick their character.
 
 ## 0.31.0
 

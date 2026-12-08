@@ -58,16 +58,16 @@ check(not p.detail.signup:IsEnabled() and not p.detail.bench:IsEnabled() and not
 p.Join("in"); p.detail.roleBtns[1]:Click(); Tick(2)
 p.detail.back:Click(); Tick(1)
 -- Raid roll: the notice instead.
-p.viewBtns[3]:Click(); Tick(1)
+p.viewBtns[2]:Click(); Tick(1)
 check(p.rollNote:IsShown() and not p.roll:IsShown() and p.group:IsShown() and p.group.rows[1]:IsShown(),
     "Raid roll: the notice where the roll would be, an example group beside it")
 -- Loot: example winners.
-p.viewBtns[4]:Click(); Tick(1)
+p.viewBtns[3]:Click(); Tick(1)
 check(p.loot.rows[1]:IsShown() and p.loot.rows[10]:IsShown(), "ten example loot winners")
 -- Stats and You: example numbers.
-p.viewBtns[5]:Click(); Tick(1)
+p.viewBtns[4]:Click(); Tick(1)
 check(p.stats.ov.tiles[1].value:GetText() ~= "0", "Stats: example raids counted (" .. tostring(p.stats.ov.tiles[1].value:GetText()) .. ")")
-p.viewBtns[6]:Click(); Tick(1)
+p.viewBtns[5]:Click(); Tick(1)
 local y = p.you
 y.range[4]:Click(); Tick(1)
 check(tonumber(y.tiles[2].value:GetText()) and tonumber(y.tiles[2].value:GetText()) > 0, "You: example boss kills")
@@ -107,6 +107,6 @@ P.ON = false
 UI.Open("raids"); Tick(1)
 p.viewBtns[1]:Click(); Tick(1)
 check(not p.list.preview:IsShown() and p.post:IsEnabled() and not p.youMark:IsShown(), "off: no warning, Post works, no mark")
-p.viewBtns[3]:Click(); Tick(1)
+p.viewBtns[2]:Click(); Tick(1)
 check(p.roll:IsShown() and not p.rollNote:IsShown(), "off: Raid roll is back")
 check(#ERRORS == 0, "no errors (" .. tostring(ERRORS[1]) .. ")")
