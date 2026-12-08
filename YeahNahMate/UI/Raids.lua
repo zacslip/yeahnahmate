@@ -628,7 +628,7 @@ local function RefreshList(p)
         for _, plan in ipairs(ns.RaidPlan.All()) do
             if plan.source == "discord" then merged[#merged + 1] = { plan = plan, key = plan.id, at = plan.start } end
         end
-        table.sort(merged, function(a, b) if a.at ~= b.at then return a.at < b.at end return a.key < b.key end)
+        table.sort(merged, function(x, y) if x.at ~= y.at then return x.at < y.at end return x.key < y.key end)
         list = merged
     end
     b.title:SetText(string.format(L.RAIDS_ALL_TITLE, #list))
