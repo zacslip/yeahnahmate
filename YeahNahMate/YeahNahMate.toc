@@ -51,6 +51,7 @@ Raids.lua
 RaidNight.lua
 RaidStats.lua
 RaidPreview.lua
+RaidTeams.lua
 ClanRoll.lua
 Recruit.lua
 Breakdown.lua
@@ -91,6 +92,7 @@ UI\GM.lua
 UI\Settings.lua
 UI\Leveling.lua
 UI\RaidStats.lua
+UI\RaidTeams.lua
 UI\Raids.lua
 UI\Recruit.lua
 UI\GuildButton.lua

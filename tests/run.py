@@ -46,6 +46,18 @@ def main():
         if err:
             print(f"  ERROR {err}", flush=True)
         total += fails
+    # The Raid-Helper companion app (tools/raidlink): Python, so it runs in its own process.
+    if not words or "raidlink" in words:
+        print("== tools/raidlink/test_raidlink.py", flush=True)
+        import subprocess
+        r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "raidlink", "test_raidlink.py")],
+                           capture_output=True, text=True, encoding="utf-8")
+        for line in r.stdout.splitlines():
+            if not line.startswith("PASS"):
+                print("  " + line, flush=True)
+        if r.returncode != 0:
+            print(r.stderr, flush=True)
+            total += 1
     # Several real copies of the addon talking to each other (tests/multi.py).
     if not words or "multi" in words:
         print("== multi.py (6 players, 8 runs of 2 game hours each)", flush=True)

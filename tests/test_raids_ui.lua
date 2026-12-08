@@ -78,7 +78,7 @@ check(Raids.StatusOf(e, "Bluey Heeler") == "signed", "a second click takes Bluey
 p.detail.back:Click(); Tick(1)
 check(p.list:IsShown() and p.list.rows[1]:IsShown() and p.list.rows[1].cells[3]:GetText():find("Onyxia", 1, true), "Raids lists it")
 check(p.list.rows[1].mine and p.list.rows[1].edge:IsShown() and p.list.hint:IsShown(), "it's mine: a gold row with the gold edge, and the hint says so")
-check(#p.viewBtns == 5 and p.viewBtns[1]:GetText() == L.RAIDS_VIEW_ALL, "one Raids button (no My raids)")
+check(#p.viewBtns == 6 and p.viewBtns[1]:GetText() == L.RAIDS_VIEW_ALL, "one Raids button (no My raids)")
 p.list.rows[1]:Click(); Tick(1)
 check(p.detail:IsShown() and p.sel == key, "clicking the row opens it")
 
@@ -117,7 +117,7 @@ p.detail.cancel:Click(); Tick(1)
 check(e.x and p.list:IsShown(), "the second cancels it, back to the list")
 
 -- Raid roll view: not in a group.
-p.viewBtns[2]:Click(); Tick(1)
+p.viewBtns[3]:Click(); Tick(1)
 check(p.group:IsShown() and p.roll:IsShown() and p.group.empty:IsShown(), "Raid roll view: not in a group")
 check(not p.roll.start:IsEnabled() and p.roll.title:GetText():find(L.RAIDS_VIEW_ROLL, 1, true), "Start greyed; titled Raid roll")
 check(not p.roll.others:IsShown() and not p.roll.skip:IsShown(), "no clan ticks on the raid roll")
@@ -153,7 +153,7 @@ local loot = Raids.Loot()
 check(#loot == 1 and loot[1].winner == "Bingo Heeler" and loot[1].item == link and loot[1].roll == 91, "the win is in Loot")
 local rlh = Sent("RLH", before + 1)
 check(#rlh == 1 and rlh[1].w == "Bingo Heeler", "and sent to the guild")
-p.viewBtns[3]:Click(); Tick(1)
+p.viewBtns[4]:Click(); Tick(1)
 check(p.loot:IsShown() and p.loot.rows[1]:IsShown() and p.loot.rows[1].cells[3]:GetText():find("Bingo", 1, true), "the Loot view lists it")
 
 -- Someone else's win arrives; mine can be taken out (two right-clicks), theirs can't.
@@ -207,9 +207,9 @@ do
         x = {}, l = {}, g = 0, e = { { i = 1, n = "Boss one", s = at - 7 * 86400, f = at - 7 * 86400 + 150, o = 1 } } }
     RN.Mine()["a@1"] = { r = "bd", at = at, p = { { i = 1, n = "Boss one", o = 1, s = at + 600, f = at + 700, dd = 30000, hd = 100, td = 500, dead = 1 } },
         l = { { i = 5003, q = 4, b = "Boss one" } } }
-    check(#p.viewBtns == 5 and p.viewBtns[4]:GetText() == L.RAIDS_VIEW_STATS and p.viewBtns[5]:GetText() == L.RAIDS_VIEW_YOU,
+    check(#p.viewBtns == 6 and p.viewBtns[5]:GetText() == L.RAIDS_VIEW_STATS and p.viewBtns[6]:GetText() == L.RAIDS_VIEW_YOU,
         "the bar: Raids, Raid roll, Loot, Stats, You")
-    p.viewBtns[4]:Click(); Tick(1)
+    p.viewBtns[5]:Click(); Tick(1)
     local st = p.stats
     check(st:IsShown() and st.ov:IsShown() and not st.rp:IsShown() and not p.loot:IsShown() and not p.you:IsShown(), "Stats opens on the overview")
     local o = st.ov
@@ -265,7 +265,7 @@ do
     r.back:Click(); Tick(1)
     check(st.ov:IsShown() and st.night == nil, "< Overview goes back")
     -- You.
-    p.viewBtns[5]:Click(); Tick(1)
+    p.viewBtns[6]:Click(); Tick(1)
     local y = p.you
     check(y:IsShown() and not st:IsShown(), "You shows")
     y.range[2]:Click(); Tick(1)
@@ -323,11 +323,11 @@ do
     check(not text:find("Heeler", 1, true), "no other player's name on the You page")
     -- An old Attendance setting opens You.
     ns.settings.raidView = "att"; UI.Dirty(); Tick(1)
-    check(p.you:IsShown() and p.viewBtns[5].sel:IsShown(), "a saved Attendance view opens You")
+    check(p.you:IsShown() and p.viewBtns[6].sel:IsShown(), "a saved Attendance view opens You")
     -- Stats again from a raid report: back to the overview.
-    p.viewBtns[4]:Click(); Tick(1)
+    p.viewBtns[5]:Click(); Tick(1)
     st.OpenNight("a@1"); Tick(1)
-    p.viewBtns[4]:Click(); Tick(1)
+    p.viewBtns[5]:Click(); Tick(1)
     check(st.ov:IsShown(), "Stats again: back to the overview")
     nights["a@1"], nights["b@1"], RN.Mine()["a@1"] = nil, nil, nil
     p.viewBtns[1]:Click(); Tick(1)

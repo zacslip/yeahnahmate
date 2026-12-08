@@ -35,6 +35,7 @@ Load order is the `.toc`. Each feature is one module (logic) plus one UI file.
 | `VoiceCleanup.lua` | Proximity voice was removed in 0.22.0: puts back volumes it left turned down and deletes its old settings. |
 | `Breakdown.lua` | The guild breakdown page's numbers. |
 | `RaidPreview.lua` | The Raids tab's early look (0.31.0): example raids, loot, raid records and "my" numbers made in memory (never saved or sent), shown while `RaidPreview.ON` is true; Post a raid and Raid roll off; the release pop-up until the tab is opened. Also the generators the dev console's Fake history / Fake old kills use. |
+| `RaidTeams.lua`, `UI/RaidTeams.lua`, `tools/raidlink/` | Raids > Teams: raids from the guild Discord's Raid-Helper bot. Addons can't go on the internet, so the YNM Raid Link app (`tools/raidlink/raidlink.py`, Python, on one guildie's PC) reads Raid-Helper's public API (one raid at a time from its Web View link, no key) and writes the tiny `YeahNahMateLink` addon's `Data.lua` (every value an escaped string or whole number, so a Discord name can't become code); the addon reads its `YeahNahMateLinkData` global at log-in or /reload and checks every value. Teams = the comp's groups, split where a group number is skipped. Discord names are matched to guildies by a saved link (`raidLinks`, by Discord id) or a guess from the name; invites are one click each. Nothing is sent yet. |
 | `Sim.lua`, `Probe.lua`, `ClanProbe.lua`, `IdeaProbe.lua`, `RollProbe.lua` | Developer tools (`/ynm dev ...`), left out of the CurseForge build. |
 | `UI/*.lua` | The window, one file per tab, the minimap button, pop-ups (`Toast`), the whisper box. |
 | `libs/` | Third-party libraries, unchanged (`libs/LIBRARIES.md`). |
@@ -123,7 +124,7 @@ at the same local time instead would make players in different time zones disagr
 ## Saved data
 
 `YeahNahMateDB` (per account): `settings`, `window`, `chars` (per character: my group, my
-availability, my recipes, milestones done), `guilds[<guild name>]` (everything shared), `errors` and
+availability, my recipes, milestones done), `guilds[<guild name>]` (everything shared, and `raidLinks`: Discord id -> character for Raids > Teams, kept on this PC), `errors` and
 `log` (the last 50 errors and 300 message log lines, for bug reports), `voice` (only until `VoiceCleanup.lua` has put old volumes back).
 Positions are never saved.
 

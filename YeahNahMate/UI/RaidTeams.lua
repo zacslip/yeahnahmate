@@ -1,0 +1,297 @@
+-- The Raids tab's Teams view: raids from Discord (Raid-Helper) through the YNM Raid Link app on a PC
+-- (RaidTeams.lua has the rules). Fits the 736 x 372 page under the bar.
+--   Top:   < raid > (when there are several), its day and time, leader, channel, when it was read.
+--   Teams: a button per team (Team A, Team B, ..., Not placed) with how many are matched.
+--   List:  two columns: group, Discord name, the guildie it matched (class colour, grey offline;
+--          "?" = guessed from the name), spec, and a state (in group, invited, offline).
+--          Click a matched, online person to invite them; click anyone else (or right-click) to link
+--          them to a guildie in the link box. Invite next / Make raid on the right.
+--   No app yet: how to get it, in plain words.
+local ADDON, ns = ...
+local L = ns.L
+local UI = ns.UI
+local Text, Button, Row, Box = UI.Text, UI.Button, UI.Row, UI.Box
+
+local PAGE_W, BAR_H, H = 736, 32, 372
+local ROW_H, ROWS = 18, 14
+local COL_W = 360
+local MAX_TEAMS = 6
+local COLS = { { "grp", 4, 20 }, { "discord", 26, 104 }, { "char", 132, 120 }, { "spec", 254, 64 }, { "state", 318, 40 } }
+local TANK_CLASS = { Protection = "WARRIOR", Protection1 = "PALADIN", Guardian = "DRUID" }
+local GREEN, GREY = "|cff40ff40", "|cff808080"
+
+local T = function() return ns.RaidTeams end
+
+local function Tip(owner, lines)
+    if not GameTooltip then return end
+    GameTooltip:SetOwner(owner, "ANCHOR_TOP")
+    for i, line in ipairs(lines) do
+        if i == 1 then GameTooltip:AddLine(line) else GameTooltip:AddLine(line, 1, 1, 1, true) end
+    end
+    GameTooltip:Show()
+end
+local function NoTip() if GameTooltip then GameTooltip:Hide() end end
+
+-- Raid-Helper's class (or a tank's spec) in its class colour.
+local function ClassColoured(p, text)
+    local token = p.class:upper()
+    if p.class == "Tank" then token = TANK_CLASS[p.spec] or "WARRIOR" end
+    return "|c" .. ns.ClassHex(token) .. text .. "|r"
+end
+
+local STATE_TEXT = {
+    me = GREEN .. L.RTEAMS_STATE_ME .. "|r", group = GREEN .. L.RTEAMS_STATE_GROUP .. "|r",
+    invited = "|cffe6c35c" .. L.RTEAMS_STATE_INVITED .. "|r", offline = GREY .. L.RTEAMS_STATE_OFF .. "|r",
+}
+
+---------------------------------------------------------------------------------------------------
+-- Build
+
+local function BuildLinkBox(v)
+    local lb = Box(v, PAGE_W - 250, -96, 244, 260)
+    lb:SetFrameLevel((v:GetFrameLevel() or 1) + 20)
+    lb:SetBackdropColor(0, 0, 0, 0.97)
+    lb:EnableMouse(true)
+    lb:Hide()
+    v.linkBox = lb
+    lb.title = Text(lb, "", "GameFontNormal", 10, -8, 224)
+    Text(lb, L.RTEAMS_LINK_TYPE, "GameFontHighlightSmall", 10, -28, 224)
+    local eb = CreateFrame("EditBox", nil, lb, "InputBoxTemplate")
+    eb:SetSize(214, 20)
+    eb:SetPoint("TOPLEFT", 16, -44)
+    eb:SetAutoFocus(false)
+    eb:SetMaxLetters(40)
+    eb:SetScript("OnTextChanged", function() v.RefreshLink() end)
+    eb:SetScript("OnEscapePressed", function(self) self:ClearFocus(); lb:Hide() end)
+    lb.edit = eb
+    lb.rows = {}
+    for i = 1, 8 do
+        local r = Row(lb, 8, -68 - (i - 1) * ROW_H, 228, ROW_H - 1)
+        r.text = Text(r, "", "GameFontHighlightSmall", 6, -3, 216)
+        r:SetScript("OnClick", function(self)
+            if self.key and lb.person then T().Link(lb.person.uid, self.key) end
+            lb:Hide()
+        end)
+        lb.rows[i] = r
+    end
+    lb.none = Text(lb, "", "GameFontDisableSmall", 10, -72, 224)
+    lb.notGuildie = Button(lb, L.RTEAMS_LINK_NONE, 112, 8, -228, function()
+        if lb.person then T().Link(lb.person.uid, false) end
+        lb:Hide()
+    end, 22)
+    lb.forget = Button(lb, L.RTEAMS_LINK_FORGET, 112, 124, -228, function()
+        if lb.person then T().Link(lb.person.uid, nil) end
+        lb:Hide()
+    end, 22)
+    lb:SetScript("OnHide", function() lb.person = nil; eb:ClearFocus() end)
+end
+
+function UI.RaidTeamsBuild(p)
+    local v = Box(p, 0, -BAR_H, PAGE_W, H)
+    p.teams = v
+    v.offset = 0
+    v.prev = Button(v, "<", 24, 8, -6, function() v.raid = (v.raid or 1) - 1; v.team, v.offset = 1, 0; UI.Dirty() end, 20)
+    v.next = Button(v, ">", 24, 34, -6, function() v.raid = (v.raid or 1) + 1; v.team, v.offset = 1, 0; UI.Dirty() end, 20)
+    v.title = Text(v, "", "GameFontNormalLarge", 64, -8, 460)
+    v.read = Text(v, "", "GameFontDisableSmall", PAGE_W - 220, -10, 210, "RIGHT")
+    v.info = Text(v, "", "GameFontHighlightSmall", 10, -32, PAGE_W - 20)
+
+    v.teamBtns = {}
+    for i = 1, MAX_TEAMS do
+        local b = Button(v, "", 104, 8 + (i - 1) * 108, -52, function() v.team, v.offset = i, 0; v.linkBox:Hide(); UI.Dirty() end, 22)
+        b.sel = b:CreateTexture(nil, "OVERLAY")
+        b.sel:SetColorTexture(1, 0.82, 0, 1)
+        b.sel:SetPoint("BOTTOMLEFT", 6, 2)
+        b.sel:SetPoint("BOTTOMRIGHT", -6, 2)
+        b.sel:SetHeight(2)
+        b.sel:Hide()
+        v.teamBtns[i] = b
+    end
+    v.invite = Button(v, L.RTEAMS_INVITE_NEXT, 104, PAGE_W - 220, -52, function()
+        local team = v.shownTeam
+        if team then T().InviteNext(team) end
+        UI.Dirty()
+    end, 22)
+    v.invite:SetScript("OnEnter", function(self) Tip(self, { L.RTEAMS_INVITE_NEXT, L.RTEAMS_INVITE_TIP }) end)
+    v.invite:SetScript("OnLeave", NoTip)
+    v.makeRaid = Button(v, L.MAKE_RAID, 104, PAGE_W - 112, -52, function()
+        ns.Gather.MakeRaid()
+        UI.Dirty()
+    end, 22)
+
+    local heads = { L.RTEAMS_COL_GRP, L.RTEAMS_COL_DISCORD, L.RTEAMS_COL_CHAR, L.RTEAMS_COL_SPEC, "" }
+    for c = 0, 1 do
+        for j, col in ipairs(COLS) do
+            Text(v, ns.GOLD .. heads[j] .. "|r", "GameFontNormalSmall", 8 + c * (COL_W + 8) + col[2], -80, col[3])
+        end
+    end
+    local line = v:CreateTexture(nil, "ARTWORK")
+    line:SetColorTexture(0.9, 0.76, 0.36, 0.5)
+    line:SetPoint("TOPLEFT", 6, -94)
+    line:SetSize(PAGE_W - 12, 1)
+
+    v.rows = {}
+    for i = 1, ROWS * 2 do
+        local c = (i > ROWS) and 1 or 0
+        local y = -98 - ((i - 1) % ROWS) * ROW_H
+        local r = Row(v, 6 + c * (COL_W + 8), y, COL_W, ROW_H - 1)
+        r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        r.cells = {}
+        for j, col in ipairs(COLS) do r.cells[j] = Text(r, "", "GameFontHighlightSmall", col[2], -3, col[3]) end
+        r:SetScript("OnClick", function(self, button)
+            local pp = self.person
+            if not pp then return end
+            if button ~= "RightButton" and self.key and self.state == "online" then
+                T().Invite(self.key)
+                UI.Dirty()
+                return
+            end
+            v.OpenLink(self, pp)
+        end)
+        r:SetScript("OnEnter", function(self)
+            self.hl:Show()
+            if self.tip then Tip(self, self.tip) end
+        end)
+        r:SetScript("OnLeave", function(self) self.hl:Hide(); NoTip() end)
+        v.rows[i] = r
+    end
+    v.hint = Text(v, L.RTEAMS_HINT, "GameFontDisableSmall", 10, -H + 18, PAGE_W - 20)
+    v.empty = Text(v, "", "GameFontHighlight", 24, -60, PAGE_W - 48)
+    v.empty:SetWordWrap(true)
+    v.empty:SetHeight(200)
+    v.empty:SetJustifyV("TOP")
+    v:EnableMouseWheel(true)
+    v:SetScript("OnMouseWheel", function(_, d) v.offset = math.max(0, v.offset - d * 2); UI.Dirty() end)
+    BuildLinkBox(v)
+
+    function v.OpenLink(row, person)
+        local lb = v.linkBox
+        lb.person = person
+        lb.title:SetText(string.format(L.RTEAMS_LINK_TITLE, person.name))
+        local key = T().Match(person)
+        lb.edit:SetText(key or "")
+        lb:Show()
+        lb.edit:SetFocus()
+        v.RefreshLink()
+    end
+    function v.RefreshLink()
+        local lb = v.linkBox
+        if not lb:IsShown() then return end
+        local found = T().Find(lb.edit:GetText(), #lb.rows)
+        for i, r in ipairs(lb.rows) do
+            local m = found[i]
+            r.key = m and m.name
+            r.text:SetText(m and UI.Name(m, true) or "")
+            r:SetShown(m ~= nil)
+        end
+        lb.none:SetText(#found == 0 and L.RTEAMS_LINK_EMPTY or "")
+    end
+end
+
+---------------------------------------------------------------------------------------------------
+-- Refresh
+
+local function Ago(at)
+    if not at or at == 0 then return "" end
+    local mins = math.max(0, math.floor((GetServerTime() - at) / 60))
+    if mins < 60 then return string.format(L.RTEAMS_READ_MINS, mins) end
+    if mins < 48 * 60 then return string.format(L.RTEAMS_READ_HOURS, math.floor(mins / 60)) end
+    return string.format(L.RTEAMS_READ_DAYS, math.floor(mins / 1440))
+end
+
+local function ShowEmpty(v, text)
+    v.empty:SetText(text)
+    v.empty:Show()
+    for _, b in ipairs(v.teamBtns) do b:Hide() end
+    for _, r in ipairs(v.rows) do r:Hide() end
+    v.prev:Hide(); v.next:Hide(); v.invite:Hide(); v.makeRaid:Hide(); v.hint:Hide()
+    v.title:SetText(L.RTEAMS_TITLE)
+    v.info:SetText("")
+    v.read:SetText("")
+    v.shownTeam = nil
+end
+
+function UI.RaidTeamsRefresh(p)
+    local v = p.teams
+    local list = T().Raids()
+    if #list == 0 then
+        ShowEmpty(v, T().HasApp() and L.RTEAMS_EMPTY_NO_RAIDS or L.RTEAMS_EMPTY_NO_APP)
+        return
+    end
+    v.empty:Hide()
+    v.hint:Show()
+    v.raid = v.raid or T().NextIndex() or 1
+    v.raid = math.max(1, math.min(v.raid, #list))
+    local r = list[v.raid]
+    v.prev:SetShown(#list > 1); v.next:SetShown(#list > 1)
+    v.prev:SetEnabled(v.raid > 1); v.next:SetEnabled(v.raid < #list)
+    v.title:SetText(r.title)
+    local when = r.start > 0 and (UI.DayText(r.start) .. ", " .. UI.TimeText(r.start)) or ""
+    local parts = { when }
+    if r.leader ~= "" then parts[#parts + 1] = string.format(L.RTEAMS_LEADER, r.leader) end
+    if r.channel ~= "" then parts[#parts + 1] = r.channel end
+    parts[#parts + 1] = string.format(L.RTEAMS_SIGNED, #r.signups - T().Away(r), T().Away(r))
+    if not r.hasComp then parts[#parts + 1] = "|cffe6c35c" .. L.RTEAMS_NO_COMP .. "|r" end
+    v.info:SetText(table.concat(parts, "   "))
+    v.read:SetText(Ago(r.read))
+
+    local teams = T().Teams(r)
+    v.team = math.max(1, math.min(v.team or 1, math.max(1, #teams)))
+    for i, b in ipairs(v.teamBtns) do
+        local t = teams[i]
+        b:SetShown(t ~= nil)
+        if t then
+            local c = T().Counts(t)
+            b:SetText(t.rest and string.format("%s (%d)", t.label, c.total) or string.format("%s %d/%d", t.label, c.group, c.total))
+            if i == v.team then b:LockHighlight(); b.sel:Show() else b:UnlockHighlight(); b.sel:Hide() end
+        end
+    end
+    local team = teams[v.team]
+    v.shownTeam = team
+    local nextKey = team and T().Next(team)
+    v.invite:SetShown(team ~= nil)
+    v.invite:SetEnabled(nextKey ~= nil)
+    v.makeRaid:SetShown(ns.Gather.CanMakeRaid())
+
+    local people = team and team.people or {}
+    local maxOff = math.max(0, #people - ROWS * 2)
+    v.offset = math.min(v.offset, maxOff)
+    local inGroup = ns.Gather.GroupKeys()
+    for i, row in ipairs(v.rows) do
+        local pp = people[i + v.offset]
+        row.person = pp
+        row:SetShown(pp ~= nil)
+        if pp then
+            local key, how = T().Match(pp)
+            local m = key and ns.Guild.Get(key)
+            local state = T().State(key, inGroup)
+            row.key, row.state = key, state
+            row.cells[1]:SetText(pp.group and tostring(pp.group) or "")
+            row.cells[2]:SetText(ClassColoured(pp, pp.name))
+            local char
+            if m then
+                char = UI.Name(m, true) .. (how == "name" and (GREY .. " ?|r") or "")
+            elseif key then
+                char = GREY .. key .. "|r"
+            else
+                char = "|cffff6060" .. L.RTEAMS_UNMATCHED .. "|r"
+            end
+            row.cells[3]:SetText(char)
+            row.cells[4]:SetText(ClassColoured(pp, pp.spec ~= "" and pp.spec or pp.class))
+            row.cells[5]:SetText(STATE_TEXT[state] or "")
+            local tip = { pp.name }
+            if m then
+                tip[#tip + 1] = string.format(how == "link" and L.RTEAMS_TIP_LINKED or L.RTEAMS_TIP_GUESSED, m.name)
+                if state == "online" then tip[#tip + 1] = L.RTEAMS_TIP_INVITE end
+            else
+                tip[#tip + 1] = how == "none" and L.RTEAMS_TIP_NONE or L.RTEAMS_TIP_UNMATCHED
+            end
+            tip[#tip + 1] = L.RTEAMS_TIP_LINK
+            row.tip = tip
+        end
+    end
+    v.RefreshLink()
+end
+
+ns.Listen("RAID_TEAMS", function() if UI.Showing("raids") then UI.Dirty() end end)
+ns.Listen("ROSTER", function() if UI.Showing("raids") and ns.settings.raidView == "teams" then UI.Dirty() end end)

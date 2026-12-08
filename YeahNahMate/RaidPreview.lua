@@ -17,7 +17,7 @@ local P = {}
 ns.RaidPreview = P
 
 -- Tests load the addon with ns.raidPreview = false (tests/wow_stub.lua) unless they test this.
-P.ON = ns.raidPreview ~= false
+P.ON = ns.raidPreview == true          -- off since 8 Dec (Zacslip: too confusing beside real changes)
 function P.On() return P.ON == true end
 
 local DAY = 86400

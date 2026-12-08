@@ -1,0 +1,595 @@
+"""YNM Raid Link: brings a guild's Raid-Helper raids (Discord) into Yeah Nah Mate.
+
+WoW addons can't reach the internet, so this small app on one guildie's PC reads Raid-Helper and
+writes the raids into a tiny data-only addon, AddOns/YeahNahMateLink/Data.lua. Yeah Nah Mate reads it
+at log-in or /reload and shows the teams on Raids > Teams.
+
+    python tools/raidlink/raidlink.py                 the window: paste a raid's Web View link, Get
+    python tools/raidlink/raidlink.py add <link>      the same without the window
+    python tools/raidlink/raidlink.py refresh         read every saved raid again
+    python tools/raidlink/raidlink.py list            what's saved
+    python tools/raidlink/raidlink.py remove <id>     forget one raid
+
+A raid's Web View link is the "Web View" button on its Raid-Helper post in Discord, like
+https://raid-helper.xyz/event/1234567890123456789. A pasted link uses Raid-Helper's public reads (no
+API key). The first time, WoW needs a full restart to see the new addon; after that
+/reload picks up new data.
+
+What it reads (public, no key):
+    GET https://raid-helper.xyz/api/v4/events/<id>   the raid: title, time, leader, sign-ups
+    GET https://raid-helper.xyz/api/v4/comps/<id>    its comp: who's in which group (may not exist)
+
+Data.lua is written by lua_value() only: every text is an escaped Lua string, so a Discord name can't
+put code into the file. It's written to a temp file and swapped in, so WoW never reads half a file.
+
+The API key (optional, from a Discord admin's /apikey) lets the app find every raid by itself:
+    GET https://raid-helper.xyz/api/v4/servers/<server>/events   (key in the Authorization header,
+        StartTimeFilter header = only raids still to come; answers {postedEvents: [...]})
+Documented at https://raid-helper.xyz/documentation/api (the page is drawn by script: read it in a
+browser). The server number comes from a raid already saved. Each raid found is then read like a pasted link.
+    python tools/raidlink/raidlink.py find            every coming raid (needs the key)
+    python tools/raidlink/raidlink.py key             is one saved?
+    python tools/raidlink/raidlink.py key set         paste it (typed in hidden, never on the command line)
+    python tools/raidlink/raidlink.py key clear       delete it
+It's kept only in this PC's user folder (%APPDATA%/YNMRaidLink/key.txt), never in the AddOns folder,
+the repo, Data.lua or raids.json. The key can change raids on the server, so this app only ever READS:
+every request goes through request(), which refuses anything but GET, and the key is only ever sent
+to raid-helper.xyz.
+"""
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+
+API = "https://raid-helper.xyz/api/v4"
+USER_AGENT = "YeahNahMate-RaidLink/1"
+FOLDER = "YeahNahMateLink"
+INTERFACE = "16001"          # the same as YeahNahMate.toc
+DATA_VERSION = 1
+MAX_RAIDS = 12
+MAX_TEXT = 80                # longest name or title kept
+
+TOC = f"""## Interface: {INTERFACE}
+## Title: Yeah Nah Mate Link
+## Notes: Raid-Helper raids for Yeah Nah Mate, written by the YNM Raid Link app on this PC.
+## Author: zacslip
+## X-License: MIT
+
+Data.lua
+"""
+
+###################################################################################################
+# Reading a link
+
+
+def raid_id(text):
+    """The raid's number from a Web View or Comp link, or a bare number; None if there isn't one."""
+    if not isinstance(text, str):
+        return None
+    text = text.strip()
+    m = re.search(r"raid-helper\.(?:xyz|dev)/(?:event|raidplan|events|comp|comps)/(\d{15,22})", text)
+    if m:
+        return m.group(1)
+    if re.fullmatch(r"\d{15,22}", text):
+        return text
+    return None
+
+
+API_HOST = "raid-helper.xyz"
+
+
+EXTRA_HEADERS = {"StartTimeFilter", "EndTimeFilter", "Page"}     # Raid-Helper's list filters
+
+
+def request(url, key=None, extra=None):
+    """The only way this app builds a request: GET only, and the key only to Raid-Helper."""
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme != "https" or parts.hostname != API_HOST:
+        raise ValueError(f"not a Raid-Helper address: {url}")
+    headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
+    for k, v in (extra or {}).items():
+        if k not in EXTRA_HEADERS:
+            raise ValueError(f"not a list filter: {k}")
+        headers[k] = str(int(v))
+    if key:
+        headers["Authorization"] = key
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    if req.get_method() != "GET":          # belt and braces: this app never changes anything
+        raise ValueError("YNM Raid Link only reads")
+    return req
+
+
+def get_json(url, opener=None, key=None, extra=None):
+    """(status, data): data is the JSON, or None for a 404 / not JSON."""
+    req = request(url, key, extra)
+    try:
+        with (opener or urllib.request.urlopen)(req, timeout=20) as r:
+            body = r.read()
+            status = r.status
+    except urllib.error.HTTPError as e:
+        return e.code, None
+    try:
+        return status, json.loads(body.decode("utf-8"))
+    except ValueError:
+        return status, None
+
+
+def fetch(rid, getter=get_json):
+    """The raid and its comp from Raid-Helper. Raises ValueError with a plain reason if it can't."""
+    status, event = getter(f"{API}/events/{rid}")
+    if status == 404 or not isinstance(event, dict) or event.get("status") == "failed":
+        raise ValueError("Raid-Helper doesn't know that raid. Copy the Web View link from the raid's post.")
+    if status != 200:
+        raise ValueError(f"Raid-Helper answered {status}. Try again in a minute.")
+    status, comp = getter(f"{API}/comps/{rid}")
+    if status != 200 or not isinstance(comp, dict):
+        comp = None
+    return event, comp
+
+
+###################################################################################################
+# Raid-Helper's data -> ours (only what the addon uses)
+
+
+def _text(v):
+    if v is None:
+        return ""
+    s = str(v).strip()
+    return s[:MAX_TEXT]
+
+
+def _int(v):
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return 0
+    return n if 0 <= n < 2 ** 40 else 0
+
+
+def raid_from(event, comp, now=None):
+    """One raid as the addon reads it. Discord ids stay text: they're too big for Lua numbers."""
+    signups = []
+    for s in event.get("signUps") or []:
+        if not isinstance(s, dict):
+            continue
+        signups.append({
+            "u": _text(s.get("userId")), "n": _text(s.get("name")),
+            "c": _text(s.get("className")), "s": _text(s.get("specName")),
+            "r": _text(s.get("roleName")), "st": _text(s.get("status")),
+            "p": _int(s.get("position")),
+        })
+    slots = []
+    for s in (comp or {}).get("slots") or []:
+        if not isinstance(s, dict) or not _int(s.get("groupNumber")):
+            continue
+        slots.append({
+            "u": _text(s.get("userId")), "n": _text(s.get("name")),
+            "c": _text(s.get("className")), "s": _text(s.get("specName")),
+            "g": _int(s.get("groupNumber")), "o": _int(s.get("slotNumber")),
+        })
+    slots.sort(key=lambda s: (s["g"], s["o"]))
+    return {
+        "id": _text(event.get("id")),
+        "server": _text(event.get("serverId")),
+        "title": _text(event.get("displayTitle") or event.get("title")),
+        "start": _int(event.get("startTime")),
+        "leader": _text(event.get("leaderName")),
+        "channel": _text(event.get("channelName")),
+        "updated": _int(event.get("lastUpdated")),
+        "read": int(now if now is not None else time.time()),
+        "hasComp": comp is not None,
+        "signups": signups,
+        "slots": slots,
+    }
+
+
+###################################################################################################
+# Writing Lua safely
+
+
+def lua_string(s):
+    """A Lua 5.1 string literal for any text: quotes, backslashes and control characters escaped."""
+    out = ['"']
+    for ch in s:
+        o = ord(ch)
+        if ch == "\\":
+            out.append("\\\\")
+        elif ch == '"':
+            out.append('\\"')
+        elif o < 32 or o == 127:
+            out.append("\\%03d" % o)
+        else:
+            out.append(ch)
+    out.append('"')
+    return "".join(out)
+
+
+_KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_LUA_WORDS = {"and", "break", "do", "else", "elseif", "end", "false", "for", "function", "if", "in",
+              "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while"}
+
+
+def lua_value(v, indent=""):
+    """Lua source for a value made of dicts, lists, text, whole numbers and booleans. Anything else
+    is refused, so nothing but data can ever be written."""
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, int):
+        return str(v)
+    if isinstance(v, str):
+        return lua_string(v)
+    inner = indent + "  "
+    if isinstance(v, list):
+        if not v:
+            return "{}"
+        return "{\n" + "".join(f"{inner}{lua_value(x, inner)},\n" for x in v) + indent + "}"
+    if isinstance(v, dict):
+        if not v:
+            return "{}"
+        parts = []
+        for k, x in v.items():
+            if not (isinstance(k, str) and _KEY.fullmatch(k) and k not in _LUA_WORDS):
+                raise ValueError(f"not a plain key: {k!r}")
+            parts.append(f"{inner}{k} = {lua_value(x, inner)},\n")
+        return "{\n" + "".join(parts) + indent + "}"
+    raise ValueError(f"can't write {type(v).__name__} to Lua")
+
+
+def data_lua(raids, now=None):
+    data = {"v": DATA_VERSION, "at": int(now if now is not None else time.time()), "raids": raids}
+    return ("-- Written by YNM Raid Link (tools/raidlink in the Yeah Nah Mate repo). Don't edit: it's\n"
+            "-- replaced each time the app reads Raid-Helper.\n"
+            "YeahNahMateLinkData = " + lua_value(data) + "\n")
+
+
+###################################################################################################
+# The addon folder
+
+
+def addons_folder():
+    from install import wow_folder
+    return os.path.join(wow_folder(), "Interface", "AddOns")
+
+
+class Store:
+    """The saved raids (raids.json beside Data.lua) and writing them out for the addon."""
+
+    def __init__(self, folder):
+        self.folder = folder
+        self.path = os.path.join(folder, "raids.json")
+
+    def load(self):
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                raids = json.load(f)
+            return [r for r in raids if isinstance(r, dict) and r.get("id")]
+        except (OSError, ValueError):
+            return []
+
+    def install(self):
+        """Make the folder and its .toc (first run). True if it was new: WoW needs a full restart."""
+        new = not os.path.isfile(os.path.join(self.folder, f"{FOLDER}.toc"))
+        os.makedirs(self.folder, exist_ok=True)
+        _write(os.path.join(self.folder, f"{FOLDER}.toc"), TOC)
+        return new
+
+    def save(self, raids, now=None):
+        raids = sorted(raids, key=lambda r: r.get("start", 0))[-MAX_RAIDS:]
+        self.install()
+        _write(self.path, json.dumps(raids, ensure_ascii=False, indent=1))
+        _write(os.path.join(self.folder, "Data.lua"), data_lua(raids, now))
+        return raids
+
+
+def _write(path, text):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+###################################################################################################
+# The API key: only on this PC, in the user's own folder
+
+
+_KEY_TEXT = re.compile(r"[A-Za-z0-9_.\-]{16,200}")
+
+
+def key_folder():
+    base = os.environ.get("APPDATA") or os.path.expanduser("~")
+    return os.path.join(base, "YNMRaidLink")
+
+
+class KeyFile:
+    def __init__(self, folder=None):
+        self.path = os.path.join(folder or key_folder(), "key.txt")
+
+    def load(self):
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                k = f.read().strip()
+            return k if _KEY_TEXT.fullmatch(k) else None
+        except OSError:
+            return None
+
+    def save(self, text):
+        k = (text or "").strip()
+        if not _KEY_TEXT.fullmatch(k):
+            raise ValueError("That doesn't look like a Raid-Helper key (letters and numbers, no spaces).")
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        _write(self.path, k)
+        return k
+
+    def clear(self):
+        try:
+            os.remove(self.path)
+            return True
+        except OSError:
+            return False
+
+    def describe(self):
+        k = self.load()
+        return f"Key saved (ends ...{k[-4:]})." if k else "No key saved."
+
+
+def add(store, link, getter=get_json, now=None):
+    """Read one raid and save it (replacing an older copy). Returns the raid."""
+    rid = raid_id(link)
+    if not rid:
+        raise ValueError("That isn't a Raid-Helper link. Use the raid's Web View link.")
+    event, comp = fetch(rid, getter)
+    raid = raid_from(event, comp, now)
+    raids = [r for r in store.load() if r["id"] != raid["id"]] + [raid]
+    store.save(raids, now)
+    return raid
+
+
+def refresh(store, getter=get_json, now=None):
+    """Read every saved raid again. Returns (raids, problems)."""
+    raids, problems = [], []
+    for old in store.load():
+        try:
+            event, comp = fetch(old["id"], getter)
+            raids.append(raid_from(event, comp, now))
+        except (ValueError, OSError) as e:
+            raids.append(old)
+            problems.append(f"{old.get('title') or old['id']}: {e}")
+    store.save(raids, now)
+    return raids, problems
+
+
+PAST = 3 * 3600                 # a raid stays this long after its start time
+
+
+def _listed(data):
+    """The raids in Raid-Helper's server list: {pages, currentPage, eventsOverall, eventsTransmitted,
+    postedEvents: [{id, channelId, title, startTime, ...}]} (raid-helper.xyz/documentation/api)."""
+    events = data.get("postedEvents") if isinstance(data, dict) else None
+    if not isinstance(events, list):
+        return None
+    return [e for e in events if isinstance(e, dict) and raid_id(str(e.get("id", "")))]
+
+
+def find_raids(store, key, getter=get_json, now=None):
+    """With the API key: every coming raid on the Discord server, read and saved like a pasted link.
+    The server comes from a raid already saved. Returns (raids, problems)."""
+    now = int(now if now is not None else time.time())
+    if not key:
+        raise ValueError("No API key saved yet.")
+    saved = store.load()
+    server = next((r.get("server") for r in saved if re.fullmatch(r"\d{15,22}", r.get("server") or "")), None)
+    if not server:
+        raise ValueError("Get one raid by its Web View link first, so the app knows your Discord server.")
+    url = f"{API}/servers/{server}/events"
+    # Only raids still to come (or under way): Raid-Helper filters by start time itself.
+    status, data = getter(url, key=key, extra={"StartTimeFilter": now - PAST})
+    if status in (401, 403):
+        raise ValueError("Raid-Helper didn't accept the key. Ask the admin for a new one.")
+    listed = _listed(data) if status == 200 else None
+    if listed is None:
+        raise ValueError(f"Raid-Helper's raid list didn't come back right ({status}). Try again later.")
+    keep = {r["id"]: r for r in saved if r.get("start", 0) + PAST >= now}
+    problems = []
+    for e in listed:
+        rid = str(e["id"])
+        start = _int(e.get("startTime"))
+        if start and start + PAST < now:
+            continue
+        try:
+            ev, comp = fetch(rid, getter)
+            keep[rid] = raid_from(ev, comp, now)
+        except (ValueError, OSError) as err:
+            problems.append(f"{_text(e.get('title')) or rid}: {err}")
+    raids = sorted(keep.values(), key=lambda r: r.get("start", 0))[:MAX_RAIDS]
+    store.save(raids, now)
+    return raids, problems
+
+
+def remove(store, rid):
+    raids = store.load()
+    left = [r for r in raids if r["id"] != rid]
+    store.save(left)
+    return len(left) < len(raids)
+
+
+def describe(r):
+    when = time.strftime("%a %d %b %I:%M %p", time.localtime(r["start"])) if r.get("start") else "?"
+    groups = sorted({s["g"] for s in r.get("slots", [])})
+    comp = f"{len(r.get('slots', []))} in groups {', '.join(map(str, groups))}" if groups else "no comp yet"
+    return f"{when}  {r.get('title') or r['id']}  ({len(r.get('signups', []))} signed up, {comp})"
+
+
+###################################################################################################
+# The window
+
+
+def window(store, keys=None):
+    import tkinter as tk
+    from tkinter import ttk
+
+    keys = keys or KeyFile()
+    root = tk.Tk()
+    root.title("YNM Raid Link")
+    root.geometry("720x460")
+    frm = ttk.Frame(root, padding=10)
+    frm.pack(fill="both", expand=True)
+
+    ttk.Label(frm, text="Paste a raid's Web View link from its Raid-Helper post in Discord:").pack(anchor="w")
+    row = ttk.Frame(frm)
+    row.pack(fill="x", pady=(4, 8))
+    link = ttk.Entry(row)
+    link.pack(side="left", fill="x", expand=True)
+    listbox = tk.Listbox(frm, height=10)
+    status = ttk.Label(frm, text="", wraplength=680, justify="left")
+    shown = []
+
+    def show(msg=""):
+        shown.clear()
+        listbox.delete(0, "end")
+        for r in store.load():
+            shown.append(r["id"])
+            listbox.insert("end", describe(r))
+        status.config(text=msg)
+
+    def busy(msg):
+        status.config(text=msg)
+        root.update_idletasks()
+
+    def on_get(_=None):
+        busy("Reading Raid-Helper...")
+        new = not os.path.isfile(os.path.join(store.folder, f"{FOLDER}.toc"))
+        try:
+            r = add(store, link.get())
+        except (ValueError, OSError) as e:
+            show(f"Couldn't read it: {e}")
+            return
+        link.delete(0, "end")
+        after = "Restart WoW fully (first time only)" if new else "In game type /reload"
+        show(f"Got {r['title']}. {after}, then open Raids > Teams.")
+
+    def on_refresh():
+        busy("Reading every raid again...")
+        _, problems = refresh(store)
+        show(("Problems: " + "; ".join(problems)) if problems else "All raids read again. In game type /reload.")
+
+    def on_find():
+        busy("Asking Raid-Helper for every coming raid...")
+        try:
+            raids, problems = find_raids(store, keys.load())
+        except (ValueError, OSError) as e:
+            show(f"Couldn't find raids: {e}")
+            return
+        msg = f"{len(raids)} raids. In game type /reload."
+        show(msg + ((" Problems: " + "; ".join(problems)) if problems else ""))
+
+    def on_remove():
+        sel = listbox.curselection()
+        if sel:
+            remove(store, shown[sel[0]])
+            show("Removed. In game type /reload.")
+
+    ttk.Button(row, text="Get", command=on_get).pack(side="left", padx=(6, 0))
+    link.bind("<Return>", on_get)
+    listbox.pack(fill="both", expand=True)
+    btns = ttk.Frame(frm)
+    btns.pack(fill="x", pady=6)
+    ttk.Button(btns, text="Read all again", command=on_refresh).pack(side="left")
+    ttk.Button(btns, text="Remove", command=on_remove).pack(side="left", padx=6)
+    ttk.Button(btns, text="Find all raids (needs the key)", command=on_find).pack(side="left")
+    status.pack(anchor="w")
+
+    # The API key box: hidden while typed, kept only on this PC.
+    keyBox = ttk.LabelFrame(frm, text="Raid-Helper API key (optional, from a Discord admin's /apikey)",
+                            padding=6)
+    keyBox.pack(fill="x", pady=(10, 0))
+    krow = ttk.Frame(keyBox)
+    krow.pack(fill="x")
+    keyEntry = ttk.Entry(krow, show="*")
+    keyEntry.pack(side="left", fill="x", expand=True)
+    keyStatus = ttk.Label(keyBox, text=keys.describe(), wraplength=680, justify="left")
+
+    def on_key_save(_=None):
+        try:
+            keys.save(keyEntry.get())
+        except (ValueError, OSError) as e:
+            keyStatus.config(text=str(e))
+            return
+        keyEntry.delete(0, "end")
+        keyStatus.config(text=keys.describe() + " Kept only on this PC. You can delete the DM now.")
+
+    def on_key_clear():
+        keyEntry.delete(0, "end")
+        keyStatus.config(text="Key deleted from this PC." if keys.clear() else keys.describe())
+
+    ttk.Button(krow, text="Save key", command=on_key_save).pack(side="left", padx=(6, 0))
+    ttk.Button(krow, text="Delete key", command=on_key_clear).pack(side="left", padx=(6, 0))
+    keyEntry.bind("<Return>", on_key_save)
+    keyStatus.pack(anchor="w", pady=(4, 0))
+
+    show(f"Saving to {store.folder}")
+    link.focus()
+    root.mainloop()
+
+
+def key_command(argv, keys):
+    sub = argv[1] if len(argv) > 1 else ""
+    if sub == "set":
+        import getpass
+        keys.save(getpass.getpass("Paste the key (it won't show): "))
+        print(keys.describe() + " Kept only on this PC.")
+    elif sub == "clear":
+        print("Key deleted from this PC." if keys.clear() else "No key saved.")
+    else:
+        print(keys.describe())
+
+
+def main(argv):
+    if argv and argv[0] == "key":
+        try:
+            key_command(argv, KeyFile())
+        except ValueError as e:
+            sys.exit(str(e))
+        return
+    store = Store(os.path.join(addons_folder(), FOLDER))
+    if not os.path.isdir(os.path.dirname(store.folder)):
+        sys.exit(f"WoW Forever's AddOns folder isn't at {os.path.dirname(store.folder)}.\n"
+                 "Set WOW_FOREVER or tools/wow_path.txt (see tools/install.py).")
+    cmd = argv[0] if argv else ""
+    try:
+        if cmd == "add" and len(argv) > 1:
+            print("Got: " + describe(add(store, argv[1])))
+        elif cmd == "refresh":
+            raids, problems = refresh(store)
+            for r in raids:
+                print(describe(r))
+            for p in problems:
+                print("Problem: " + p)
+        elif cmd == "find":
+            raids, problems = find_raids(store, KeyFile().load())
+            for r in raids:
+                print(describe(r))
+            for p in problems:
+                print("Problem: " + p)
+        elif cmd == "list":
+            for r in store.load():
+                print(r["id"], describe(r))
+        elif cmd == "remove" and len(argv) > 1:
+            print("Removed." if remove(store, argv[1]) else "Not saved.")
+        elif cmd == "":
+            window(store)
+        else:
+            print(__doc__)
+    except ValueError as e:
+        sys.exit(str(e))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
