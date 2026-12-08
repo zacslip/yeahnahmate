@@ -52,6 +52,7 @@ RaidNight.lua
 RaidStats.lua
 RaidPreview.lua
 RaidTeams.lua
+RaidPlan.lua
 ClanRoll.lua
 Recruit.lua
 Breakdown.lua
