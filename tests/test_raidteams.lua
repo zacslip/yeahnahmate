@@ -2,7 +2,7 @@
 -- Raid Link app's Data.lua (the YeahNahMateLinkData global). Teams split at a skipped group, Not
 -- placed, Discord names matched to guildies (whole name, first word, a "(note)" or " - note" left
 -- off, a link that's kept), Not a guildie / Forget, invites one click at a time, Make raid, two raids
--- with < >, bad data ignored, and the page with no app / no raids.
+-- in the Raids list (click in, < Back), bad data ignored, and the page with no app / no raids.
 math.randomseed(31)
 YeahNahMateDB = nil
 FAKE.myRank = 4
@@ -94,12 +94,19 @@ check(not T.Invite("Bandit Heeler") and #INVITES == 1, "offline: no invite")
 -- The page.
 UI.Open("raids"); Tick(1)
 local p = UI.raidsPage
-check(#p.viewBtns == 6 and p.viewBtns[2]:GetText() == L.RAIDS_VIEW_TEAMS, "a Teams button after Raids")
-p.viewBtns[2]:Click(); Tick(1)
+-- One Raids list on top (Zacslip, 8 Dec): no Teams button; Discord raids are rows, a click drills in.
+check(#p.viewBtns == 5, "no Teams button")
+p.viewBtns[1]:Click(); Tick(1)
+local rows = p.list.rows
+check(rows[1]:IsShown() and rows[2]:IsShown() and not rows[3]:IsShown()
+    and rows[1].cells[3]:GetText():find(L.RAIDS_DISCORD_TAG, 1, true), "both Discord raids in the Raids list, tagged Discord")
+check(rows[1].cells[5]:GetText():find(string.format(L.RAIDS_DISCORD_TEAMS, 2), 1, true), "the first: placed, 2 teams")
+check(rows[2].cells[5]:GetText():find(L.RAIDS_DISCORD_NO_COMP, 1, true), "the second: no comp yet")
+rows[1]:Click(); Tick(1)
 local v = p.teams
-check(v:IsShown() and not p.list:IsShown() and ns.settings.raidView == "teams", "Teams shows")
+check(v:IsShown() and not p.list:IsShown() and not p.detail:IsShown(), "a click opens its teams page")
 check(v.title:GetText() == "WED - Test Deeps - 10" and v.info:GetText():find("Leader Lead Person", 1, true), "the raid's title and leader")
-check(v.prev:IsShown() and not v.prev:IsEnabled() and v.next:IsEnabled(), "< > for two raids")
+check(v.back:IsShown() and not v.prev:IsShown() and not v.next:IsShown(), "< Back, no < > arrows")
 check(v.teamBtns[1]:IsShown() and v.teamBtns[3]:IsShown() and not v.teamBtns[4]:IsShown(), "three team buttons")
 check(v.teamBtns[1]:GetText():find("2/4", 1, true), "Team A: 2 of 4 in my group")
 check(v.rows[1]:IsShown() and v.rows[4]:IsShown() and not v.rows[5]:IsShown(), "Team A's four people")
@@ -132,11 +139,17 @@ check(v.makeRaid:IsShown(), "Make raid when leading a party")
 v.makeRaid:Click(); Tick(1)
 check(FAKE.raid == true, "Make raid converts")
 
--- The other raid.
-v.next:Click(); Tick(1)
+-- Back, then the other raid.
+v.back:Click(); Tick(1)
+check(p.list:IsShown() and not v:IsShown() and p.sel == nil, "< Back: the Raids list again")
+p.list.rows[2]:Click(); Tick(1)
 check(v.title:GetText() == "SAT - Test Lair - 20" and v.info:GetText():find(L.RTEAMS_NO_COMP, 1, true), "the second raid: no comp yet")
 check(v.teamBtns[1]:GetText():find(L.RTEAMS_NOT_PLACED, 1, true), "only Not placed")
 
+-- The open raid went from the data: says so, Back still there.
+YeahNahMateLinkData = { v = 1, at = NOW, raids = { { id = "77", title = "Other", start = NOW + 86400, signups = {}, slots = {} } } }
+T.Load(); UI.Dirty(); Tick(1)
+check(v:IsShown() and v.empty:GetText() == L.RTEAMS_GONE and v.back:IsShown(), "a raid gone from the data: says so, Back shows")
 -- No raids, then no app.
 YeahNahMateLinkData = { v = 1, at = NOW, raids = {} }
 T.Load(); UI.Dirty(); Tick(1)

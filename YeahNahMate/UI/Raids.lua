@@ -1,7 +1,6 @@
 -- Raids tab (Raids.lua has the rules). Laid out like the Clans tab: one bar along the top, the view
 -- under it.
 --   Bar:   Raids | Raid roll | Loot | Stats | You (kept after /reload), and Post a raid on the right.
---          (Raids | Teams | ... in dev builds with Teams switched on: RaidTeams.On())
 --   Raids: every raid that's on or to come, soonest first: day, time, raid, leader, In against the
 --          size, signed up, bench, and where I stand. Mine (posted, lead, joined) are gold rows with a
 --          gold edge (one list since 4 Dec: My raids was barely used). Click one to open it.
@@ -14,7 +13,9 @@
 --          make them loot master), the roll panel on the right (UI/ClanRoll.lua, the raid copy).
 --   Loot: every raid roll's winner the guild has heard of, newest first; mine can be taken out. Each
 --          item has its icon (a question mark until the game knows it) and its rarity colour.
---   Teams: an experiment, dev builds only (RaidTeams.On()): teams from Discord's Raid-Helper (UI/RaidTeams.lua).
+--   Discord raids (an experiment, dev builds only: RaidTeams.On()): Raid-Helper's raids join the Raids
+--          list (RaidPlan.lua), tagged Discord; one opens on its teams page (UI/RaidTeams.lua), < Back to
+--          the list. No Teams button (Zacslip, 8 Dec: one list on top, drill into a raid).
 --   Stats: the guild's raid stats, no player names; You: my own raid numbers, only on this PC
 --          (both in UI/RaidStats.lua). The old Attendance table is gone (Zacslip, 4 Dec): You replaced it.
 local ADDON, ns = ...
@@ -35,7 +36,7 @@ local LOOT_ROW_H = 24          -- tall enough for a readable item icon
 local LOOT_ICON_SIZE = 20
 local NO_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"   -- until the game knows the item
 local SURE_FOR = 5
-local VIEWS = { "all", "roll", "loot", "stats", "you" }   -- Build adds "teams" when RaidTeams.On()
+local VIEWS = { "all", "roll", "loot", "stats", "you" }
 local TICK = "|TInterface\\RaidFrame\\ReadyCheck-Ready:12:12|t"
 local LEADER_ICON = "|TInterface\\GroupFrame\\UI-Group-LeaderIcon:12:12|t"
 local LOOT_ICON = "|TInterface\\GroupFrame\\UI-Group-MasterLooter:12:12|t"
@@ -75,7 +76,7 @@ local function View()
     local v = ns.settings.raidView
     if v == nil or v == "mine" then return "all" end     -- My raids is part of Raids now
     if v == "att" then return "you" end                  -- Attendance became the You page
-    if v == "teams" and VIEWS[2] ~= "teams" then return "all" end      -- Teams is off (or on since the bar was built)
+    if v == "teams" then return "all" end                -- Teams was a button for a day (8 Dec); now in the list
     return v
 end
 
@@ -113,7 +114,10 @@ local function BuildList(p)
         r.cells = {}
         for j, c in ipairs(cols) do r.cells[j] = Text(r, "", "GameFontHighlightSmall", c[2] - 4, -3, c[3]) end
         r:SetScript("OnClick", function(self) if self.key then p.sel = self.key; p.form = nil; UI.Dirty() end end)
-        r:SetScript("OnEnter", function(self) self.hl:Show(); if self.key then Tip(self, { L.RAIDS_OPEN_TIP }) end end)
+        r:SetScript("OnEnter", function(self)
+            self.hl:Show()
+            if self.key then Tip(self, { self.discord and L.RAIDS_OPEN_DISCORD_TIP or L.RAIDS_OPEN_TIP }) end
+        end)
         r:SetScript("OnLeave", function(self) self.hl:Hide(); NoTip() end)
         b.rows[i] = r
     end
@@ -375,12 +379,6 @@ local function Build(p)
     local teams = ns.RaidTeams.On()
     local labels = { L.RAIDS_VIEW_ALL, L.RAIDS_VIEW_ROLL, L.RAIDS_VIEW_LOOT, L.RAIDS_VIEW_STATS, L.RAIDS_VIEW_YOU }
     local widths = { 70, 80, 56, 60, 50 }
-    if teams then
-        VIEWS = { "all", "teams", "roll", "loot", "stats", "you" }
-        labels = { L.RAIDS_VIEW_ALL, L.RAIDS_VIEW_TEAMS, L.RAIDS_VIEW_ROLL, L.RAIDS_VIEW_LOOT, L.RAIDS_VIEW_STATS,
-            L.RAIDS_VIEW_YOU }
-        widths = { 66, 56, 76, 54, 56, 48 }
-    end
     local barW = 0
     for _, w in ipairs(widths) do barW = barW + w end
     p.pickView, p.viewBtns = UI.Choice(p, labels, 0, 0, widths, function(i)
@@ -586,10 +584,53 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Refresh
 
+-- A Discord raid's row: day, time, raid (tagged Discord), leader (Discord name), placed against the
+-- size (or no comp), signed up, bench, and me (found by my character, matched or linked).
+local function DiscordRow(r, plan, i)
+    local sum = ns.RaidPlan.Summary(plan)
+    local t = ns.RaidPlan.Teams(plan)
+    local signed, bench, me = 0, 0, nil
+    for _, q in ipairs(t.bench) do
+        if q.status == "bench" then bench = bench + 1 else signed = signed + 1 end
+    end
+    for _, q in ipairs(plan.people) do if q.key and q.key == ns.me then me = q end end
+    local info = ns.RaidPlan.RaidFromTitle(plan.title)
+    local name = (info and info.name or plan.title) .. ns.GREY .. " " .. L.RAIDS_DISCORD_TAG .. "|r"
+    local inText
+    if sum.noComp then inText = ns.GREY .. L.RAIDS_DISCORD_NO_COMP .. "|r"
+    else
+        inText = plan.size and (sum.placed .. "/" .. plan.size) or tostring(sum.placed)
+        if sum.teams > 1 then inText = inText .. ns.GREY .. " " .. string.format(L.RAIDS_DISCORD_TEAMS, sum.teams) .. "|r" end
+    end
+    local meText = ""
+    if me then
+        meText = StatusText(me.status == "in" and "in" or (me.status == "bench" and "bench" or (me.status == "signed" and "signed" or nil)))
+        if me.group > 0 then meText = meText .. ns.GREY .. " " .. string.format(L.RAIDS_DISCORD_GROUP, me.group) .. "|r" end
+    end
+    local vals = { UI.DayText(plan.start), UI.TimeText(plan.start), ns.GOLD .. name .. "|r", plan.leader,
+        inText, tostring(signed), tostring(bench), meText }
+    for j, cell in ipairs(r.cells) do cell:SetText(vals[j]) end
+    r.mine = me ~= nil and me.status ~= "away"
+    r.edge:SetShown(r.mine)
+    if r.mine then r.stripe:SetColorTexture(1, 0.82, 0.2, 0.13)
+    else r.stripe:SetColorTexture(1, 1, 1, (i % 2 == 0) and 0.04 or 0) end
+    r:Show()
+end
+
 local function RefreshList(p)
     local b = p.list
     local preview = Preview()
     local list = preview and ns.RaidPreview.Raids() or ns.Raids.List()
+    -- Discord's raids (dev builds with Teams on): in the same list, by start time.
+    if not preview and ns.RaidTeams.On() then
+        local merged = {}
+        for _, it in ipairs(list) do merged[#merged + 1] = it end
+        for _, plan in ipairs(ns.RaidPlan.All()) do
+            if plan.source == "discord" then merged[#merged + 1] = { plan = plan, key = plan.id, at = plan.start } end
+        end
+        table.sort(merged, function(a, b) if a.at ~= b.at then return a.at < b.at end return a.key < b.key end)
+        list = merged
+    end
     b.title:SetText(string.format(L.RAIDS_ALL_TITLE, #list))
     b.preview:SetShown(preview)
     if preview then
@@ -606,7 +647,10 @@ local function RefreshList(p)
     for i, r in ipairs(b.rows) do
         local it = list[off + i]
         r.key = it and it.key
-        if it then
+        r.discord = it and it.plan ~= nil
+        if it and it.plan then
+            DiscordRow(r, it.plan, i)
+        elseif it then
             local e = it.e
             local c = ns.Raids.Counts(e, it.at)
             local size = ns.Raids.Size(e)
@@ -862,13 +906,15 @@ local function Refresh(p)
     end
     local listView = view == "all"
     local form = listView and p.form ~= nil
-    local detail = listView and not form and p.sel ~= nil and RefreshDetail(p)
+    -- A Discord raid opened from the list (its key is "d:<id>"): its teams page.
+    local dsel = listView and not form and p.teams ~= nil and type(p.sel) == "string" and p.sel:sub(1, 2) == "d:"
+    local detail = listView and not form and p.sel ~= nil and not dsel and RefreshDetail(p)
     local preview = Preview()
     if preview then ns.RaidPreview.Seen() end
     p.post:SetShown(listView)
     p.post:SetEnabled(not preview and not ns.Calendar.Full())
     p.youMark:SetShown(preview)
-    p.list:SetShown(listView and not form and not detail)
+    p.list:SetShown(listView and not form and not detail and not dsel)
     p.detail:SetShown(detail and true or false)
     p.lineup:SetShown(detail and p.mode ~= "gather" or false)
     if not detail then p.gatherFrame:Hide() end
@@ -880,15 +926,15 @@ local function Refresh(p)
     p.loot:SetShown(view == "loot")
     p.stats:SetShown(view == "stats")
     p.you:SetShown(view == "you")
-    if p.teams then p.teams:SetShown(view == "teams") end
+    if p.teams then p.teams:SetShown(dsel) end
     p.barHint:SetText((view == "roll" and not preview) and L.RAIDS_ROLL_HINT or "")
     if form then p.RefreshForm()
+    elseif dsel then p.teams.raidId = p.sel:sub(3); UI.RaidTeamsRefresh(p)
     elseif listView and not detail then RefreshList(p)
     elseif view == "roll" then RefreshRoll(p)
     elseif view == "loot" then RefreshLoot(p)
     elseif view == "stats" then UI.RaidStatsRefresh(p)
-    elseif view == "you" then UI.RaidYouRefresh(p)
-    elseif view == "teams" then UI.RaidTeamsRefresh(p) end
+    elseif view == "you" then UI.RaidYouRefresh(p) end
 end
 
 UI.AddPage("raids", Build, Refresh)

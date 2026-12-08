@@ -1,6 +1,7 @@
 -- The Raids tab's Teams view: raids from Discord (Raid-Helper) through the YNM Raid Link app on a PC
 -- (RaidTeams.lua has the rules). Fits the 736 x 372 page under the bar.
---   Top:   < raid > (when there are several), its day and time, leader, channel, when it was read.
+--   Top:   < Back (to the Raids list, where a Discord raid is opened: v.raidId), its day and time,
+--          leader, channel, when it was read. The old < > raid arrows stay only for a page with no raidId.
 --   Teams: a button per team (Team A, Team B, ..., Not placed) with how many are matched.
 --   List:  two columns: group, Discord name, the guildie it matched (class colour, grey offline;
 --          "?" = guessed from the name), spec, and a state (in group, invited, offline).
@@ -92,7 +93,13 @@ function UI.RaidTeamsBuild(p)
     v.offset = 0
     v.prev = Button(v, "<", 24, 8, -6, function() v.raid = (v.raid or 1) - 1; v.team, v.offset = 1, 0; UI.Dirty() end, 20)
     v.next = Button(v, ">", 24, 34, -6, function() v.raid = (v.raid or 1) + 1; v.team, v.offset = 1, 0; UI.Dirty() end, 20)
-    v.title = Text(v, "", "GameFontNormalLarge", 64, -8, 460)
+    v.back = Button(v, "< " .. L.BACK, 56, 8, -6, function()
+        p.sel, v.raidId, v.team, v.offset = nil, nil, 1, 0
+        v.linkBox:Hide()
+        UI.Dirty()
+    end, 20)
+    v.back:Hide()
+    v.title = Text(v, "", "GameFontNormalLarge", 70, -8, 454)
     v.read = Text(v, "", "GameFontDisableSmall", PAGE_W - 220, -10, 210, "RIGHT")
     v.info = Text(v, "", "GameFontHighlightSmall", 10, -32, PAGE_W - 20)
 
@@ -205,6 +212,7 @@ local function ShowEmpty(v, text)
     for _, b in ipairs(v.teamBtns) do b:Hide() end
     for _, r in ipairs(v.rows) do r:Hide() end
     v.prev:Hide(); v.next:Hide(); v.invite:Hide(); v.makeRaid:Hide(); v.hint:Hide()
+    v.back:SetShown(v.raidId ~= nil)
     v.title:SetText(L.RTEAMS_TITLE)
     v.info:SetText("")
     v.read:SetText("")
@@ -220,10 +228,20 @@ function UI.RaidTeamsRefresh(p)
     end
     v.empty:Hide()
     v.hint:Show()
+    -- Opened from the Raids list: that raid (it may have gone since: back to the list).
+    if v.raidId then
+        local found
+        for i, it in ipairs(list) do if it.id == v.raidId then found = i end end
+        if not found then ShowEmpty(v, L.RTEAMS_GONE); return end
+        if v.shownId ~= v.raidId then v.team, v.offset = 1, 0 end
+        v.raid = found
+    end
+    v.shownId = v.raidId
     v.raid = v.raid or T().NextIndex() or 1
     v.raid = math.max(1, math.min(v.raid, #list))
     local r = list[v.raid]
-    v.prev:SetShown(#list > 1); v.next:SetShown(#list > 1)
+    v.back:SetShown(v.raidId ~= nil)
+    v.prev:SetShown(#list > 1 and not v.raidId); v.next:SetShown(#list > 1 and not v.raidId)
     v.prev:SetEnabled(v.raid > 1); v.next:SetEnabled(v.raid < #list)
     v.title:SetText(r.title)
     local when = r.start > 0 and (UI.DayText(r.start) .. ", " .. UI.TimeText(r.start)) or ""
