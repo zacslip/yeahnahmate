@@ -71,17 +71,17 @@ for _ in pairs(names) do count = count + 1 end
 check(#pd.raids == 4 and count > 5 and #pd.loot == 10 and next(pd.nights) ~= nil, "player version: the early look has its example raids, names, loot and records")
 ns.RaidPreview.ON = false
 
--- Raids > Teams is an experiment (8 Dec): the player version can't switch it on, even with the dev
--- setting saved, and has no Teams button; the Raid Link app and its YeahNahMateLink addon never ship.
+-- Raids > Teams is on for everyone (9 Dec) but the dev switch isn't shipped, there's no Teams button
+-- (a Discord raid opens from the list), and the Raid Link app and its YeahNahMateLink addon never ship.
 ns.settings.devRaidTeams = true
-check(ns.devCommands.teams == nil and not ns.RaidTeams.On(), "player version: Teams stays off (no dev switch)")
+check(ns.devCommands.teams == nil and ns.RaidTeams.On(), "player version: Teams is on (no dev switch)")
 ns.settings.devRaidTeams = nil
 ns.UI.Select("raids")
 Tick(1)
 local rp = ns.UI.raidsPage
 local teamsBtn = false
 for _, b in ipairs(rp and rp.viewBtns or {}) do if b:GetText() == ns.L.RAIDS_VIEW_TEAMS then teamsBtn = true end end
-check(rp ~= nil and not teamsBtn and rp.teams == nil, "player version: no Teams button or page on the Raids tab")
+check(rp ~= nil and not teamsBtn, "player version: no Teams button on the Raids tab")
 local pkg = read(".pkgmeta")
 check(pkg:find("\n%s*%- tools%s*\n") ~= nil, ".pkgmeta leaves tools/ (the Raid Link app) out of the zip")
 local linkInAddon = false

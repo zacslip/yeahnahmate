@@ -20,7 +20,7 @@ for i = 1, 20 do
     local uid = "b" .. i
     bdSign[#bdSign + 1] = U("Raider" .. i, uid, i == 1 and "Tank" or "Mage", i == 1 and "Protection" or "Frost",
         i == 1 and "Tanks" or "Ranged")
-    bdSlots[#bdSlots + 1] = S("Raider" .. i, uid, "Mage", "Frost", g, (i - 1) % 5 + 1)
+    bdSlots[#bdSlots + 1] = S("Raider" .. i, uid, i == 1 and "Tank" or "Mage", i == 1 and "Protection" or "Frost", g, (i - 1) % 5 + 1)
 end
 bdSign[#bdSign + 1] = U("Spare One", "s1", "Priest", "Holy", "Healers")
 bdSign[#bdSign + 1] = U("Spare Two", "s2", "Rogue", "Combat", "Melee", "bench")

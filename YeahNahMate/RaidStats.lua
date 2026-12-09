@@ -1,8 +1,8 @@
 -- Raid stats: every number on the Raids tab's Stats pages and the You page, one small function each.
 -- Read only: everything comes from the raid records (RaidNight.lua) and the all-time totals folded
--- from records too old to keep. The guild pages never show a player's name: they count by class or
--- role. Damage and healing are class averages, every class shown. Loot shows the class it went to (Zacslip:
--- fine as it is). The You page is the player's own numbers, kept on their PC only (RN.Mine).
+-- from records too old to keep. The guild pages count by class or role, except loot: each drop shows
+-- who got it by name, in their class colour (Zacslip, 9 Dec). Damage and healing are class averages,
+-- every class shown. The You page is the player's own numbers, kept on their PC only (RN.Mine).
 local ADDON, ns = ...
 
 local RS = {}
@@ -459,7 +459,8 @@ function RS.ItemKind(id)
     return k
 end
 
--- Loot rows from some nights: { i, q, src (boss name or nil = trash), c (class), at, n (night) },
+-- Loot rows from some nights: { i, q, src (boss name or nil = trash), c (class), w (name, or nil in older
+-- records), at, n (night) },
 -- filtered by "all" / "boss" / "trash" / "epic" / "mat"; plus counts of everything (unfiltered).
 function RS.Loot(nights, filter)
     local rows, counts = {}, { total = 0, epic = 0, set = 0, boe = 0, mat = 0, gold = 0 }
@@ -475,7 +476,7 @@ function RS.Loot(nights, filter)
             if k.mat then counts.mat = counts.mat + 1 end
             local keep = filter == nil or filter == "all" or (filter == "boss" and src ~= nil) or (filter == "trash" and src == nil)
                 or (filter == "epic" and l.q >= 4) or (filter == "mat" and k.mat)
-            if keep then rows[#rows + 1] = { i = l.i, q = l.q, src = src, c = l.c, at = n.at, n = n } end
+            if keep then rows[#rows + 1] = { i = l.i, q = l.q, src = src, c = l.c, w = l.w, at = n.at, n = n } end
         end
     end
     return rows, counts

@@ -1,8 +1,7 @@
--- Raids > Teams shared with the guild (RaidTeams.lua "Sharing"): the app holder (a manager) sends the
--- Discord raids, one message per raid (8 KB each at most), and the Who is links; a member's copies
--- are dropped, a manager's taken; a newer read replaces the set (a raid gone from Discord goes), an
--- older one is ignored. Who is: only the guild master and managers change it, everyone else sees it.
--- Invite: only for someone listed in the raid (a team or Not placed).
+-- Raids > Teams shared with the guild (RaidTeams.lua "Sharing"): anyone with the app sends the
+-- Discord raids, one message per raid (8 KB each at most); a newer read replaces the set (a raid gone
+-- from Discord goes), an older one is ignored. Who is: anyone changes it, merged person by person
+-- (the newest change wins). Invite: only for someone listed in the raid (a team or Not placed).
 math.randomseed(41)
 YeahNahMateDB = nil
 FAKE.myRank = 0                           -- I'm Ned Jones, the guild master
@@ -94,13 +93,8 @@ local function Send(m, from)
 end
 for _, m in ipairs(rdc) do Send(m, "Bluey Heeler") end
 Tick(2)
-check(#T.Raids() == 0, "a member's (Bluey isn't a manager) raids are dropped")
-B.SetManager("Bluey Heeler", true)
-Tick(1)
-for _, m in ipairs(rdc) do Send(m, "Bluey Heeler") end
-Tick(2)
 local shared = Snapshot()
-check(#T.Raids() == 2 and shared == fromApp, "a manager's raids: the same raids, teams, Away and Discord link as the app's")
+check(#T.Raids() == 2 and shared == fromApp, "a member's raids (Bluey isn't a manager): the same raids, teams, Away and Discord link as the app's")
 check(T.sharedBy == "Bluey Heeler", "shared by Bluey")
 check(ns.RaidPlan.DiscordMode(), "and Discord raids show for a guildie without the app")
 
@@ -118,7 +112,7 @@ Tick(2)
 check(#T.Raids() == 2, "the rest of that read adds to it")
 Send({ t = "BRD", k = "rdc", d = rdc[1].d, ev = rdc[1].ev + 60 }, "Chilli Heeler")
 Tick(2)
-check(T.sharedBy == "Bluey Heeler", "the same read from a member changes nothing")
+check(T.sharedBy == "Bluey Heeler", "the same read from someone else changes nothing")
 Send({ t = "BRD", k = "rdc", d = "junk", ev = rdc[1].ev + 120 }, "Bluey Heeler")
 Send({ t = "BRD", k = "rdc", d = { id = 5, p = "junk" }, ev = rdc[1].ev + 120 }, "Bluey Heeler")
 Tick(2)
@@ -136,37 +130,44 @@ local function Raid(id)
     for _, r in ipairs(T.Raids()) do if r.id == id then return r end end
 end
 
--- Who is links: I'm the guild master, my links go out (a few seconds after, once for several).
+-- Who is links: my links go out (a few seconds after, once for several).
+local function E(key, at, by) return key .. "\31" .. at .. "\31" .. by end
 local nLinks = #Of("rdl")
-check(T.CanLink(), "the guild master can change Who is")
+check(T.CanLink(), "I can change Who is")
 check(T.Link("1", "Bluey Heeler") and T.Link("7", false), "two links")
 Tick(1)
 check(#Of("rdl") == nLinks, "not sent at once")
 Tick(T.LINK_SEND_GAP + 1)
 local rdl = Of("rdl")
-check(#rdl == nLinks + 1 and rdl[#rdl].l["1"] == "Bluey Heeler" and rdl[#rdl].l["7"] == false, "then once, with both")
+local mine = rdl[#rdl]
+check(#rdl == nLinks + 1 and mine.l["1"]:find("^Bluey Heeler\31%d+\31Ned Jones$") and mine.l["7"]:find("^%-\31"), "then once, with both")
 
--- A member's links are dropped; a manager's newer links are taken (all of them, replacing mine).
+-- Anyone's links are taken, person by person: a newer change wins, an older one doesn't, and the
+-- people they didn't touch keep mine.
 local r1 = Raid("900000000000000001")
 local spare = r1.signups[3]
-Send({ t = "BRD", k = "rdl", l = { ["7"] = "Chilli Heeler" }, ev = GetServerTime() + 5 }, "Chilli Heeler")
+local now = GetServerTime()
+Send({ t = "BRD", k = "rdl", l = { ["7"] = E("Chilli Heeler", now + 1, "Chilli Heeler") }, ev = now + 1 }, "Chilli Heeler")
 Tick(2)
 local key, how = T.Match(spare)
-check(key == nil and how == "none", "a member's links are dropped")
-Send({ t = "BRD", k = "rdl", l = { ["7"] = "Bingo Heeler", ["1"] = "Bluey Heeler", ["x"] = "Bad", ["8"] = 5 },
-    ev = GetServerTime() + 5 }, "Bluey Heeler")
+check(key == "Chilli Heeler" and how == "link", "a member's newer link is taken")
+check(T.Match(r1.signups[2]) == "Bluey Heeler", "and my link for Bluey stays")
+Send({ t = "BRD", k = "rdl", l = { ["7"] = E("Bingo Heeler", now - 100, "Bingo Heeler"), ["x"] = E("Bad", now, "X"),
+    ["8"] = 5, ["9"] = "junk" }, ev = now + 2 }, "Bingo Heeler")
+Tick(2)
+check(T.Match(spare) == "Chilli Heeler", "an older change is ignored")
+check(B.Store().rdl.l["x"] == nil and B.Store().rdl.l["8"] == nil and B.Store().rdl.l["9"] == nil, "bad entries left out")
+Send({ t = "BRD", k = "rdl", l = { ["7"] = E("", now + 3, "Bingo Heeler") }, ev = now + 3 }, "Bingo Heeler")
 Tick(2)
 key, how = T.Match(spare)
-check(key == "Bingo Heeler" and how == "link", "a manager's links are taken")
-check(B.Store().rdl.l["x"] == nil and B.Store().rdl.l["8"] == nil, "bad entries left out")
-Send({ t = "BRD", k = "rdl", l = {}, ev = GetServerTime() - 3600 }, "Bluey Heeler")
+check(how ~= "link", "a newer forget is taken (back to guessing)")
+Send({ t = "BRD", k = "rdl", l = { ["7"] = E("Bingo Heeler", now + 4, "Bingo Heeler") }, ev = now + 4 }, "Bingo Heeler")
 Tick(2)
-check(T.Match(spare) == "Bingo Heeler", "older links are ignored")
+check(T.Match(spare) == "Bingo Heeler", "(Bingo sets Spare Guy)")
 
--- A member sees Who is but can't change it.
+-- A member can change Who is too, and sees the edit box.
 B.simRank = 4
-check(not T.CanLink() and T.Link("7", "Chilli Heeler") == false and T.Match(spare) == "Bingo Heeler",
-    "a member can't change a link")
+check(T.CanLink(), "a member can change Who is")
 UI.Open("raids"); Tick(1)
 local p = UI.raidsPage
 p.viewBtns[1]:Click(); Tick(1)
@@ -189,20 +190,10 @@ check(spareRow ~= nil, "Spare Guy is on the page (Not placed)")
 if spareRow then
     spareRow:Click(); Tick(1)
     v.menu.rows[3]:Click(); Tick(1)
-    local lb = v.linkBox
-    check(lb:IsShown() and lb.readOnly:IsShown() and not lb.edit:IsShown() and not lb.notGuildie:IsShown()
-        and not lb.forget:IsShown(), "a member's Who is: read only")
-    check(lb.readOnly:GetText():find("Bingo Heeler", 1, true) and lb.readOnly:GetText():find(L.RTEAMS_LINK_READONLY, 1, true),
-        "it says who and that only the guild master or a manager can change it")
-    lb.close:Click(); Tick(1)
-end
-B.simRank = nil
-if spareRow then
-    spareRow:Click(); Tick(1)
-    v.menu.rows[3]:Click(); Tick(1)
-    check(v.linkBox.edit:IsShown() and not v.linkBox.readOnly:IsShown(), "the guild master's Who is: the edit box")
+    check(v.linkBox.edit:IsShown() and not v.linkBox.readOnly:IsShown(), "a member's Who is: the edit box")
     v.linkBox.close:Click(); Tick(1)
 end
+B.simRank = nil
 
 -- Invite: only for someone listed in the raid. I'm Ned Jones, in Team A of the Wednesday raid.
 check(T.Listed(r1), "I'm listed in the Wednesday raid")
@@ -237,12 +228,25 @@ if row40 then
     check(MenuFor(row40):find(L.INVITE, 1, true) and v.menu.rows[2] ~= nil, "(Whisper and Who is stay)")
 end
 
--- Links made before sharing (this PC only) move into the guild's.
+-- Links made before sharing (this PC only): they move into the guild's and go out (not over a link
+-- the guild has).
 local g = ns.GuildData()
-B.Store().rdl = nil
-g.raidLinks = { ["6"] = { k = "Ned Jones", at = GetServerTime() } }
-check(T.Match(r1.signups[1]) == "Ned Jones" and g.raidLinks == nil and B.Store().rdl.l["6"].k == "Ned Jones",
-    "old links move in")
+Tick(T.LINK_SEND_GAP + 1)                 -- (the link above goes out first)
+local before = #Of("rdl")
+B.Store().rdl.l["7"] = { k = "Bingo Heeler", at = GetServerTime(), by = "Bingo Heeler" }
+g.raidLinks = { ["6"] = { k = "Ned Jones", at = GetServerTime() }, ["7"] = { k = "Chilli Heeler" }, ["5"] = { none = true } }
+FireEvent("GUILD_ROSTER_UPDATE")
+Tick(T.LINK_SEND_GAP + 2)
+check(g.raidLinks == nil and B.Store().rdl.l["6"].k == "Ned Jones" and B.Store().rdl.l["5"].none
+    and B.Store().rdl.l["7"].k == "Bingo Heeler", "old links move in, not over the guild's")
+check(#Of("rdl") == before + 1 and Of("rdl")[#Of("rdl")].l["6"]:find("^Ned Jones\31"), "and go out (" .. before .. " -> " .. #Of("rdl") .. ")")
+
+-- Lots of links go in parts (a message is 8 KB at most), each merged on its own.
+for i = 1, 150 do B.Store().rdl.l[string.format("5000000000000%05d", i)] = { k = "Somebody Longname", at = GetServerTime(), by = "Somebody Longname" } end
+local parts = T.LinksMessages(B.Store().rdl)
+local big = 0
+for _, m in ipairs(parts) do big = math.max(big, #Ser:Serialize(m)) end
+check(#parts >= 3 and big < 7400, "150+ links: " .. #parts .. " parts, the biggest " .. big .. " bytes")
 
 -- A raid too big for one message (80 sign-ups, long names): names shortened, then the last sign-ups
 -- left off; the comp's 40 are always kept.

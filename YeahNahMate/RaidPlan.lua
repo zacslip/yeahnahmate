@@ -20,8 +20,21 @@ local PAST = 3 * 3600                    -- a raid stays listed for 3 hours afte
 
 local CLASS = { WARRIOR = true, PALADIN = true, HUNTER = true, ROGUE = true, PRIEST = true, SHAMAN = true,
     MAGE = true, WARLOCK = true, DRUID = true, DEATHKNIGHT = true, MONK = true, DEMONHUNTER = true, EVOKER = true }
--- Raid-Helper puts tanks under a "Tank" class with the spec telling which.
-local TANK_SPEC = { Protection = "WARRIOR", Protection1 = "PALADIN", Guardian = "DRUID" }
+-- Raid-Helper's spec names, each one class (a 1 on the end tells two classes' same name apart) and a
+-- role. Its "class" is often a role or a state (Tank, Healer, Melee, Ranged, Tentative), so the spec
+-- says more. Someone has one sign-up with one spec; the leader can place them in the comp as another
+-- (an off-spec), and then the comp's spec is the one that counts (FromDiscord).
+local SPEC = {
+    Protection = { "WARRIOR", "t" }, Arms = { "WARRIOR", "d" }, Fury = { "WARRIOR", "d" },
+    Protection1 = { "PALADIN", "t" }, Holy1 = { "PALADIN", "h" }, Retribution = { "PALADIN", "d" },
+    Guardian = { "DRUID", "t" }, Feral = { "DRUID", "d" }, Balance = { "DRUID", "d" }, Restoration = { "DRUID", "h" },
+    Restoration1 = { "SHAMAN", "h" }, Elemental = { "SHAMAN", "d" }, Enhancement = { "SHAMAN", "d" },
+    Holy = { "PRIEST", "h" }, Discipline = { "PRIEST", "h" }, Shadow = { "PRIEST", "d" },
+    Assassination = { "ROGUE", "d" }, Combat = { "ROGUE", "d" }, Subtlety = { "ROGUE", "d" },
+    Affliction = { "WARLOCK", "d" }, Demonology = { "WARLOCK", "d" }, Destruction = { "WARLOCK", "d" },
+    Arcane = { "MAGE", "d" }, Fire = { "MAGE", "d" }, Frost = { "MAGE", "d" },
+    Beastmastery = { "HUNTER", "d" }, Marksmanship = { "HUNTER", "d" }, Survival = { "HUNTER", "d" },
+}
 local RH_STATUS = { absence = "away", bench = "bench", tentative = "signed", late = "signed" }
 
 ---------------------------------------------------------------------------------------------------
@@ -30,11 +43,12 @@ local RH_STATUS = { absence = "away", bench = "bench", tentative = "signed", lat
 -- (class token, role) from a Raid-Helper person (class, spec, role names as Raid-Helper writes them).
 function RP.ClassRole(class, spec, role)
     class, spec, role = class or "", spec or "", (role or ""):lower()
+    local known = SPEC[spec]
+    if known then return known[1], known[2] end
     local token = class:upper():gsub("%s", "")
     local r = "d"
     if class == "Tank" or role:find("^tank") then
         r = "t"
-        if not CLASS[token] then token = TANK_SPEC[spec] or "" end
     elseif class == "Healer" or role:find("^heal") then
         r = "h"
     end
@@ -89,11 +103,13 @@ function RP.FromDiscord(r)
     for _, s in ipairs(r.slots) do if s.uid ~= "" then slotOf[s.uid] = s end end
     local seen = {}
     local function Add(p, s)
-        local class, role = RP.ClassRole(p.class, p.spec, p.role)
+        -- Placed: as the comp has them (an off-spec counts as what they're placed as).
+        local as = (s and s.spec ~= "") and s or p
+        local class, role = RP.ClassRole(as.class, as.spec, as == p and p.role or "")
         local st = RH_STATUS[(p.status or ""):lower()] or RH_STATUS[(p.class or ""):lower()]
         if s then st = "in" end
         local person = { key = nil, name = p.name, uid = p.uid, class = class, role = role,
-            group = s and s.group or 0, slot = s and s.slot or 0, status = st or "signed", spec = p.spec }
+            group = s and s.group or 0, slot = s and s.slot or 0, status = st or "signed", spec = as.spec }
         person.key = ns.RaidTeams.Match(person)
         plan.people[#plan.people + 1] = person
     end
@@ -271,6 +287,25 @@ function RP.DiscordRole(id, key)
         end
     end
     return ""
+end
+
+-- Placed against the raid's size, per team (Zacslip, 9 Dec: "20/10 (2 teams)" read as over-full):
+-- "10/10" one team, "10/10 x2" teams the same, "10/10, 8/10" otherwise; no size known: "10 + 8".
+-- No comp: nil.
+function RP.PlacedText(plan)
+    if plan.source == "discord" and not plan.hasGroups then return nil end
+    local t = RP.Teams(plan)
+    local counts, same = {}, true
+    for i, team in ipairs(t.teams) do
+        counts[i] = #team.people
+        if counts[i] ~= counts[1] then same = false end
+    end
+    if #counts == 0 then counts[1] = 0 end
+    if not plan.size then return table.concat(counts, " + ") end
+    if #counts > 1 and same then return string.format(ns.L.RAIDS_PLACED_TIMES, counts[1], plan.size, #counts) end
+    local parts = {}
+    for i, n in ipairs(counts) do parts[i] = n .. "/" .. plan.size end
+    return table.concat(parts, ", ")
 end
 
 -- What the Raids list shows for a plan: placed, signed up (incl. bench), away, teams (0 = no comp).

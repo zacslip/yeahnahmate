@@ -404,7 +404,8 @@ end)
 --   RST { am, lk }   my status, GUILD: am = 1/0 (the amulet, in the bags or worn), lk = { [raid code]
 --                    = { k = bosses down, n = bosses, r = reset (server time) } } for the raids I'm saved
 --                    to. Sent when it changes (at most every STATUS_GAP s), only while I'm signed up for
---                    a raid to come. My hello carries it too (rst), so guildies who log in later see it.
+--                    a raid to come (posted in the addon, or a Discord raid I'm listed in: a team or Not
+--                    placed). My hello carries it too (rst), so guildies who log in later see it.
 -- Kept per guild (raidStatus), by sender. A lockout past its reset time is ignored.
 Raids.AMULET = 16309
 Raids.STATUS_GAP = 30
@@ -449,13 +450,28 @@ local function SameStatus(a, b)
     return true
 end
 
--- Am I signed up (or benched, or In) for a raid to come?
+-- Am I signed up (or benched, or In) for a raid to come? Discord raids count when I'm listed in one.
 function Raids.SignedUpAny()
     for _, it in ipairs(Raids.List()) do
         if Raids.StatusOf(it.e, ns.me, it.at) then return true end
     end
+    local T = ns.RaidTeams
+    if T and T.On() then
+        local now = GetServerTime()
+        for _, r in ipairs(T.Raids()) do
+            if r.start + 3 * 3600 >= now and T.Listed(r) then return true end
+        end
+    end
     return false
 end
+-- Discord raids arriving (or my link changing) can make me listed: send my status then.
+local pendingSendSoon = false
+ns.Listen("RAID_TEAMS", function()
+    if not pendingSendSoon then
+        pendingSendSoon = true
+        C_Timer.After(5, function() pendingSendSoon = false; ns.Safe(Raids.SendStatus) end)
+    end
+end)
 
 local function Clean(st)
     if type(st) ~= "table" then return nil end

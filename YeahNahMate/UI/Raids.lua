@@ -13,7 +13,7 @@
 --          make them loot master), the roll panel on the right (UI/ClanRoll.lua, the raid copy).
 --   Loot: every raid roll's winner the guild has heard of, newest first; mine can be taken out. Each
 --          item has its icon (a question mark until the game knows it) and its rarity colour.
---   Discord raids (an experiment, dev builds only: RaidTeams.On()): Raid-Helper's raids join the Raids
+--   Discord raids (on for everyone since 9 Dec: RaidTeams.On()): Raid-Helper's raids join the Raids
 --          list (RaidPlan.lua), tagged Discord; one opens on its teams page (UI/RaidTeams.lua), < Back to
 --          the list. No Teams button (Zacslip, 8 Dec: one list on top, drill into a raid).
 --   Stats: the guild's raid stats, no player names; You: my own raid numbers, only on this PC
@@ -94,7 +94,9 @@ local function BuildList(p)
     local b = Box(p, 0, -BAR_H, PAGE_W, H)
     p.list = b
     b.offset = 0
-    b.title = Text(b, "", "GameFontNormal", 10, -8, 200)
+    b.title = Text(b, "", "GameFontNormal", 10, -8, 80)
+    -- Zacslip, 9 Dec: the list is new; Discord is the one to trust for now.
+    b.warn = Text(b, "|T" .. ALERT_ICON .. ":14:14|t |cffffb040" .. L.RAIDS_LIST_WARN .. "|r", "GameFontNormalSmall", 92, -9, 360)
     b.hint = Text(b, L.RAIDS_MINE_HINT, "GameFontDisableSmall", 214, -10, PAGE_W - 224, "RIGHT")
     local cols = { { L.RAIDS_COL_DAY, 8, 92 }, { L.RAIDS_COL_TIME, 102, 60 }, { L.RAIDS_COL_RAID, 164, 128 },
         { L.RAIDS_COL_LEADER, 294, 136 }, { L.RAIDS_COL_IN, 432, 56 }, { L.RAIDS_COL_SIGNED, 490, 70 },
@@ -602,10 +604,7 @@ local function DiscordRow(r, plan, i)
     local name = ns.RaidData.IconText(info) .. " " .. (info and info.name or plan.title) .. ns.GREY .. " " .. L.RAIDS_DISCORD_TAG .. "|r"
     local inText
     if sum.noComp then inText = ns.GREY .. L.RAIDS_DISCORD_NO_COMP .. "|r"
-    else
-        inText = plan.size and (sum.placed .. "/" .. plan.size) or tostring(sum.placed)
-        if sum.teams > 1 then inText = inText .. ns.GREY .. " " .. string.format(L.RAIDS_DISCORD_TEAMS, sum.teams) .. "|r" end
-    end
+    else inText = ns.RaidPlan.PlacedText(plan) end
     local meText = ""
     if me then
         meText = StatusText(me.status == "in" and "in" or (me.status == "bench" and "bench" or (me.status == "signed" and "signed" or nil)))

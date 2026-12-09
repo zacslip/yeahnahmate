@@ -72,6 +72,13 @@ local function ClassText(c)
     if c == "?" or not c then return ns.GREY .. L.RSTATS_CLASS_UNKNOWN .. "|r" end
     return "|c" .. ns.ClassHex(c) .. ns.ClassName(c) .. "|r"
 end
+-- Who a drop went to: their name in their class colour (Zacslip, 9 Dec), else the class (older
+-- records kept only that).
+local function LooterText(w, c)
+    if not w then return ClassText(c) end
+    if c == "?" or not c then return w end
+    return "|c" .. ns.ClassHex(c) .. w .. "|r"
+end
 
 local function ItemText(id, q)
     local name = ns.Prof and ns.Prof.ItemName(id) or nil
@@ -692,7 +699,7 @@ local function RefreshReport(s, n)
         for _, l in ipairs(rows_) do
             rows[#rows + 1] = { cells = { { text = ItemText(l.i, l.q), icon = ItemIcon(l.i) }, ns.GREY .. R.ItemKind(l.i).slot .. "|r",
                 l.src or (ns.GREY .. L.RSTATS_TRASH .. "|r") .. (all and (ns.GREY .. "  " .. date("%d %b", l.at) .. "|r") or ""),
-                ClassText(l.c) }, item = l.i }
+                LooterText(l.w, l.c) }, item = l.i }
         end
         r.loot.Set(rows, L.RSTATS_LOOT_EMPTY)
         r.lootCounts:SetText(string.format(L.RSTATS_LOOT_COUNTS, counts.total, counts.epic, counts.set, counts.boe, counts.mat, R.Gold(counts.gold)))

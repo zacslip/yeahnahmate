@@ -10,7 +10,8 @@
 --   members (guildies, credit) with class and role; classes of raiders not in the guild (no names);
 --   every boss pull: id, name, start, end, kill or wipe, who was there at a kill (indexes into members,
 --   none = everyone), the group's meter totals (dd damage, hd healing, td taken, dn deaths,
---   md the meter's fight length); loot from the loot lines (item, quality, which boss or trash, the looter's class);
+--   md the meter's fight length); loot from the loot lines (item, quality, which boss or trash, the looter's
+--   class and name);
 --   gold (about: my share times the group); the raid post it belongs to (its time, In and sign-up counts):
 --   a raid posted in the addon, else the Discord raid and team the group is in (LinkDiscord).
 -- Nothing comes from the combat log (Blizzard's only on Forever). Fight numbers come from the game's own
@@ -22,6 +23,10 @@
 --       after each pull ends, from the night's recorder only: the group leader if they have the addon,
 --       else the loot master, else the first addon user in the group. Everyone else in the group sends
 --       their own copy only if nothing came within FALLBACK seconds. Held during a boss fight (Comm).
+--   RNP { n, nv, i, of, s }   a record too big for one message (8 KB, Comm.lua): the RN message,
+--       serialised, cut into parts (s = part i of `of`). The receiver puts them back together (same
+--       sender, n and nv; parts kept PART_WAIT seconds) and reads it as an RN. Small ones still go as
+--       RN, so older versions get them.
 --   RNQ { h }   after log-in, to one guildie whose hello says they hold other nights: h = my nights of
 --       the last SYNC_DAYS (key -> nv). The answer: their nights I lack or hold older, as RN whispers.
 -- A night from GUILD counts only from a guildie in its members; one from a whisper only from a guildie.
@@ -307,12 +312,34 @@ local function Packed(n)
         ro = n.ro, x = n.x, e = n.e, l = n.l, g = n.g, nv = n.nv }
 end
 
+local Ser = LibStub("AceSerializer-3.0")
+RN.ONE_MAX = 7400                -- an RN up to this goes whole; bigger goes in parts of PART_SIZE
+RN.PART_SIZE = 3800              -- a part's text is escaped again inside its message (each ^, ~ or space
+                                 -- doubles): even all doubled it stays under 8 KB
+RN.MAX_PARTS = 16
+RN.PART_WAIT = 180
+
 function RN.Send(n, channel, target)
     if not n or n.dev then
         if n then ns.Log("(dev) raid record kept on this screen") end
         return false
     end
-    return ns.Comm.Send(Packed(n), channel or "GUILD", target, channel == "WHISPER" and "BULK" or nil)
+    channel = channel or "GUILD"
+    local prio = channel == "WHISPER" and "BULK" or nil
+    local msg = Packed(n)
+    msg.v = ns.PROTOCOL
+    local text = Ser:Serialize(msg)
+    if #text <= RN.ONE_MAX then return ns.Comm.Send(msg, channel, target, prio) end
+    local of = math.ceil(#text / RN.PART_SIZE)
+    if of > RN.MAX_PARTS then
+        ns.Log("raid record: too big to send (" .. #text .. " bytes)")
+        return false
+    end
+    for i = 1, of do
+        ns.Comm.Send({ t = "RNP", n = n.k, nv = n.nv, i = i, of = of,
+            s = text:sub((i - 1) * RN.PART_SIZE + 1, i * RN.PART_SIZE) }, channel, target, prio or "BULK")
+    end
+    return true
 end
 
 -- A pull ended: send it now if I record the night, else only if the recorder stays quiet.
@@ -656,7 +683,9 @@ function RN.OnLoot(link, looter)
     local src = Source(n)
     if q < (src > 0 and 2 or 3) then return false end
     if #n.l >= RN.MAX_L then return false end
-    n.l[#n.l + 1] = { i = id, e = src, c = ClassOfLooter(looter), q = q }
+    -- Who got it, by name (Zacslip, 9 Dec: names on loot across the stats).
+    local w = type(looter) == "string" and looter ~= "" and ns.Key((looter:gsub("[|%c]", ""))) or nil
+    n.l[#n.l + 1] = { i = id, e = src, c = ClassOfLooter(looter), q = q, w = w and ns.CutLetters(w, 40) or nil }
     if looter == ns.me then
         local me = RN.MeFor(n)
         if #me.l < RN.MAX_L then me.l[#me.l + 1] = { i = id, q = q, b = src > 0 and n.e[src].n or nil } end
@@ -791,7 +820,9 @@ function RN.Clean(msg)
             local l = msg.l[i]
             local id = type(l) == "table" and Num(l.i, 1, 2 ^ 31)
             if id then
-                n.l[#n.l + 1] = { i = id, e = Num(l.e, 0, #n.e) or 0, c = Class(l.c), q = Num(l.q, 0, 7) or 0 }
+                local w = type(l.w) == "string" and ns.Key((l.w:gsub("[|%c]", ""))) or nil
+                n.l[#n.l + 1] = { i = id, e = Num(l.e, 0, #n.e) or 0, c = Class(l.c), q = Num(l.q, 0, 7) or 0,
+                    w = w and ns.CutLetters(w, 40) or nil }
             end
         end
     end
@@ -858,7 +889,7 @@ function RN.Take(n, from)
     return true
 end
 
-ns.Comm.On("RN", function(msg, from, channel, isSelf)
+local function OnRN(msg, from, channel, isSelf)
     if isSelf or (channel ~= "GUILD" and channel ~= "WHISPER") or not ns.Guild.IsMember(from) then return end
     local n = RN.Clean(msg)
     if not n then ns.Log("dropped: a raid record from " .. from .. " that doesn't add up") return end
@@ -867,6 +898,36 @@ ns.Comm.On("RN", function(msg, from, channel, isSelf)
         return
     end
     RN.Take(n, from)
+end
+ns.Comm.On("RN", OnRN)
+
+-- Parts of a big record: kept by sender, record and version until all are here.
+local parts = {}
+ns.Comm.On("RNP", function(msg, from, channel, isSelf)
+    if isSelf or (channel ~= "GUILD" and channel ~= "WHISPER") or not ns.Guild.IsMember(from) then return end
+    local of, i = Num(msg.of, 2, RN.MAX_PARTS), Num(msg.i, 1, RN.MAX_PARTS)
+    if type(msg.n) ~= "string" or #msg.n > 80 or not Num(msg.nv, 0, 2 ^ 40) or not of or not i or i > of
+        or type(msg.s) ~= "string" or #msg.s > RN.PART_SIZE then return end
+    local now = GetTime()
+    for k, b in pairs(parts) do if now - b.at > RN.PART_WAIT then parts[k] = nil end end
+    local key = from .. "|" .. msg.n .. "|" .. msg.nv
+    local b = parts[key]
+    if not b or b.of ~= of then
+        local mine = 0
+        for _, x in pairs(parts) do if x.from == from then mine = mine + 1 end end
+        if mine >= 4 then return end                  -- a few records at once per sender, no more
+        b = { from = from, of = of, got = 0, s = {}, at = now }
+        parts[key] = b
+    end
+    if not b.s[i] then b.s[i], b.got = msg.s, b.got + 1 end
+    if b.got < of then return end
+    parts[key] = nil
+    local ok, whole = Ser:Deserialize(table.concat(b.s))
+    if not ok or type(whole) ~= "table" or whole.t ~= "RN" or whole.n ~= msg.n or whole.v ~= ns.PROTOCOL then
+        ns.Log("dropped: a raid record in parts from " .. from .. " that doesn't add up")
+        return
+    end
+    OnRN(whole, from, channel, false)
 end)
 
 ---------------------------------------------------------------------------------------------------

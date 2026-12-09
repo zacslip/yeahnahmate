@@ -1,9 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.32.0
 
 - **Raids are live**: the early look's example data and warnings are gone. Raid roll is switched on, and Stats and You show real raids. Raids are organised on the guild Discord, so Post a raid stays greyed out.
+- Raids > Teams: the guild Discord's raids and their teams show in the addon. Click a name to invite them (if you're in the raid), whisper them, or see which character they are. This is new, so trust Discord if they don't match.
+- Who is this?: anyone can match a Discord name to a character, and everyone sees it. If you know who someone is, please match them.
 - Raids: each raid has its own icon beside its name in the list and on its page.
+- Raids > Stats: each loot drop now shows who got it, by name in their class colour (older raids show the class).
+- Raid records from long raids (lots of pulls) now reach the whole guild. Before, a record too big for one message wasn't shared.
 
 ## 0.31.0
 

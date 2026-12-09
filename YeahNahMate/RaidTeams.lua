@@ -1,16 +1,17 @@
 -- Raid teams from Discord (Raid-Helper), shown on Raids > Teams.
 -- The YNM Raid Link app (tools/raidlink) runs on one guildie's PC, reads Raid-Helper and writes the
 -- raids into the tiny YeahNahMateLink addon's Data.lua, which sets the global YeahNahMateLinkData.
--- It's read here at log-in or /reload. Shared with the guild (Zacslip, 9 Dec): the app holder's addon
--- sends the raids, and the guild master's and managers' Who is links, on the guild board's sync
--- (Board.kinds rdc and rdl: asking, copies, log-in catch-up). Only a manager's copies are taken.
+-- It's read here at log-in or /reload. Shared with the guild (Zacslip, 9 Dec): anyone's addon with
+-- the app sends its raids (the newest read wins), and anyone's Who is links (merged one person at a
+-- time, the newest change wins), on the guild board's sync (Board.kinds rdc and rdl: asking, copies,
+-- log-in catch-up).
 --   A raid: title, start, leader, channel, its sign-ups and its comp (slots with a group number).
 --   Teams: the comp's groups, split by the same rule as the Raids list and stats (RaidPlan.SplitsAt:
 --          more placed than the raid holds = teams of its size, e.g. a 10 with groups 1-2 and 4-5 = two
 --          teams); people signed up but in no group are "Not placed".
 --   Names: Raid-Helper gives Discord names. A person is matched to a guildie by a link saved here
---          (Discord id -> character, the guild board's rdl, shared; only the guild master and managers
---          change them), else by name if exactly one guildie fits ("guessed"); else unmatched.
+--          (Discord id -> character, the guild board's rdl, shared; anyone can change them), else by
+--          name if exactly one guildie fits ("guessed"); else unmatched.
 --   Invites: one click per invite, the game's own invite (UI.Invite), like the lineup's Gather. Only
 --          someone listed in the raid (a team or Not placed) gets Invite (Zacslip, 9 Dec).
 local ADDON, ns = ...
@@ -18,10 +19,9 @@ local ADDON, ns = ...
 local T = {}
 ns.RaidTeams = T
 
--- Teams is still an experiment (Zacslip, 8 Dec): off in released builds, so nothing a guild sees
--- mentions Discord, Raid-Helper or the Raid Link app. Tests switch it on with ns.raidTeams = true;
--- a copy installed from source can with /ynm dev teams on (the CurseForge build leaves that out).
-T.ON = ns.raidTeams == true
+-- On for everyone (Zacslip, 9 Dec): raids are organised on the guild Discord. Guildies get the raids
+-- and Who is matches from whoever shared them last (the board's rdc and rdl).
+T.ON = true
 function T.On() return T.ON == true end
 
 local MAX_RAIDS, MAX_PEOPLE, MAX_TEXT = 12, 80, 80
@@ -128,13 +128,22 @@ local LETTERS = "ABCDEFGH"
 -- { { label = "Team A", groups = {1, 2}, people = {...} }, ... }, then Not placed (if any) last.
 -- The split is RaidPlan's (one rule everywhere); its size from the raid's name.
 function T.Teams(r)
+    -- Each person once, as RaidPlan.FromDiscord counts them: a Discord id twice in the comp is the
+    -- first slot; a sign-up without an id is never "placed" by someone else's empty id.
+    local slots, inComp = {}, {}
+    for _, p in ipairs(r.slots) do
+        if p.uid == "" or not inComp[p.uid] then
+            if p.uid ~= "" then inComp[p.uid] = true end
+            slots[#slots + 1] = p
+        end
+    end
     local info = ns.RaidPlan.RaidFromTitle(r.title)
-    local teams = ns.RaidPlan.SplitsAt(r.slots, info and info.size or nil, #r.slots > 0)
+    local teams = ns.RaidPlan.SplitsAt(slots, info and info.size or nil, #slots > 0)
     if not teams then
         teams = {}
-        if #r.slots > 0 then
+        if #slots > 0 then
             local one, last = { groups = {}, people = {} }, nil
-            for _, p in ipairs(r.slots) do
+            for _, p in ipairs(slots) do
                 if p.group ~= last then one.groups[#one.groups + 1] = p.group; last = p.group end
                 one.people[#one.people + 1] = p
             end
@@ -144,77 +153,123 @@ function T.Teams(r)
     for i, t in ipairs(teams) do
         t.label = string.format(ns.L.RTEAMS_TEAM, LETTERS:sub(i, i) ~= "" and LETTERS:sub(i, i) or tostring(i))
     end
-    local placed = {}
-    for _, p in ipairs(r.slots) do placed[p.uid] = true end
-    local rest = { label = ns.L.RTEAMS_NOT_PLACED, rest = true, people = {} }
+    local rest, seen = { label = ns.L.RTEAMS_NOT_PLACED, rest = true, people = {} }, {}
     for _, p in ipairs(r.signups) do
-        if not placed[p.uid] and not AWAY[p.status] and not AWAY[p.class] then rest.people[#rest.people + 1] = p end
+        local dup = p.uid ~= "" and seen[p.uid]
+        if p.uid ~= "" then seen[p.uid] = true end
+        if not dup and not inComp[p.uid] and not AWAY[p.status] and not AWAY[p.class] then rest.people[#rest.people + 1] = p end
     end
     if #rest.people > 0 then teams[#teams + 1] = rest end
     return teams
 end
 
--- How many signed up as away (Raid-Helper's Absence).
+-- How many signed up as away (Raid-Helper's Absence), each once.
 function T.Away(r)
-    local n = 0
-    for _, p in ipairs(r.signups) do if AWAY[p.status] or AWAY[p.class] then n = n + 1 end end
+    local n, seen = 0, {}
+    for _, p in ipairs(r.signups) do
+        local dup = p.uid ~= "" and seen[p.uid]
+        if p.uid ~= "" then seen[p.uid] = true end
+        if not dup and (AWAY[p.status] or AWAY[p.class]) then n = n + 1 end
+    end
     return n
 end
 
 ---------------------------------------------------------------------------------------------------
 -- Names: Discord -> guildie
 
--- The guild's links: the board's rdl = { l = { [Discord id] = { k = key } or { none = true } }, by, ev,
--- direct }. Links made before sharing (g.raidLinks, this PC only) move in as mine.
+-- The guild's links: the board's rdl = { l = { [Discord id] = entry }, by, ev, direct }; an entry is
+-- { k = key, at, by } (a guildie), { none = true, at, by } ("not a guildie") or { at, by } (forgotten).
+-- Each person's entry stands alone: the newest at wins (Zacslip, 9 Dec: anyone sets the names), so
+-- two people changing different names both keep theirs.
 local function Links()
     local b = BoardStore()
     if not b then return {} end
     if type(b.rdl) ~= "table" or type(b.rdl.l) ~= "table" then
-        local g = ns.GuildData()
-        local old = g and type(g.raidLinks) == "table" and g.raidLinks or {}
-        b.rdl = { l = old, by = ns.me, ev = next(old) and GetServerTime() or 0, direct = true }
-        if g then g.raidLinks = nil end
+        b.rdl = { l = {}, by = ns.me, ev = 0, direct = true }
     end
     return b.rdl.l
 end
 
--- Who can change Who is: the guild master and the managers they named (GM tab), as for the clan ranks.
-function T.CanLink() return ns.Board ~= nil and ns.Board.CanManage() end
+-- Anyone in the guild can change Who is (Zacslip, 9 Dec).
+function T.CanLink() return IsInGuild() and true or false end
 
 local linkTimer
-local function LinksMessage(rdl)
-    local l = {}
-    for uid, e in pairs(rdl.l) do
+local LINKS_PER_MESSAGE = 60          -- ~6 KB: a message is 8 KB at most (Comm.lua)
+-- The links as messages, LINKS_PER_MESSAGE each: { t = "BRD", k = "rdl", l = { [id] = "key\31at\31by" },
+-- ev } (key "" = forgotten, "-" = not a guildie). Each person merges on its own, so parts are independent.
+local function LinksMessages(rdl)
+    local out, l, n = {}, {}, 0
+    local ids = {}
+    for uid in pairs(rdl.l) do ids[#ids + 1] = uid end
+    table.sort(ids)
+    for _, uid in ipairs(ids) do
+        local e = rdl.l[uid]
         if type(e) == "table" then
-            if type(e.k) == "string" then l[uid] = e.k elseif e.none then l[uid] = false end
+            local key = type(e.k) == "string" and e.k or (e.none and "-" or "")
+            l[uid] = table.concat({ key, tostring(math.floor(tonumber(e.at) or 0)), type(e.by) == "string" and e.by or "" }, "\31")
+            n = n + 1
+            if n >= LINKS_PER_MESSAGE then
+                out[#out + 1] = { t = "BRD", k = "rdl", l = l, ev = rdl.ev }
+                l, n = {}, 0
+            end
         end
     end
-    return { t = "BRD", k = "rdl", l = l, ev = rdl.ev }
+    if n > 0 or #out == 0 then out[#out + 1] = { t = "BRD", k = "rdl", l = l, ev = rdl.ev } end
+    return out
 end
+T.LinksMessages = LinksMessages
 local function SendLinks()
     linkTimer = nil
     local b = BoardStore()
-    if b and b.rdl and b.rdl.by == ns.me then ns.Board.Send(LinksMessage(b.rdl)) end
+    -- Mine went in (a newer version from someone else since only merged with them): send all I hold.
+    if b and b.rdl then
+        for _, m in ipairs(LinksMessages(b.rdl)) do ns.Board.Send(m) end
+    end
+end
+local function LinksChanged()
+    local b = BoardStore()
+    if not (b and b.rdl) then return end
+    b.rdl.by, b.rdl.ev, b.rdl.direct = ns.me, ns.Board.NextVersion(b.rdl.ev), true
+    if linkTimer then linkTimer:Cancel() end
+    linkTimer = C_Timer.NewTimer(T.LINK_SEND_GAP, function() ns.Safe(SendLinks) end)
 end
 
 -- Link a Discord id to a guildie (key), or key = false: "not a guildie, don't guess", or nil: forget.
--- Shared with the guild a few seconds later (one message for several links in a row).
+-- Shared with the guild a few seconds later (one send for several links in a row).
 function T.Link(uid, key)
     if type(uid) ~= "string" or uid == "" or not T.CanLink() then return false end
     local l = Links()
-    if key == nil then l[uid] = nil
-    elseif key == false then l[uid] = { none = true, at = GetServerTime() }
-    else l[uid] = { k = key, at = GetServerTime() } end
-    local b = BoardStore()
-    if b and b.rdl then
-        b.rdl.by, b.rdl.ev, b.rdl.direct = ns.me, ns.Board.NextVersion(b.rdl.ev), true
-        if linkTimer then linkTimer:Cancel() end
-        linkTimer = C_Timer.NewTimer(T.LINK_SEND_GAP, function() ns.Safe(SendLinks) end)
-    end
+    local now = math.max(GetServerTime(), (type(l[uid]) == "table" and tonumber(l[uid].at) or 0) + 1)
+    if key == nil then l[uid] = { at = now, by = ns.me }
+    elseif key == false then l[uid] = { none = true, at = now, by = ns.me }
+    else l[uid] = { k = key, at = now, by = ns.me } end
+    LinksChanged()
     ns.Fire("RAID_TEAMS")
     return true
 end
 T.LINK_SEND_GAP = 5
+
+-- Links made before sharing (g.raidLinks, this PC only) move into the guild's where the guild has
+-- nothing for that person yet, and go out.
+function T.MoveOldLinks()
+    local g = ns.GuildData()
+    if not g or type(g.raidLinks) ~= "table" or not ns.Guild.complete then return false end
+    local old = g.raidLinks
+    g.raidLinks = nil
+    local l, moved = Links(), false
+    for uid, e in pairs(old) do
+        if type(uid) == "string" and type(e) == "table" and not l[uid] then
+            local at = tonumber(e.at) or 1
+            if type(e.k) == "string" then l[uid] = { k = e.k, at = at, by = ns.me }; moved = true
+            elseif e.none then l[uid] = { none = true, at = at, by = ns.me }; moved = true end
+        end
+    end
+    if not moved then return false end
+    LinksChanged()
+    ns.Fire("RAID_TEAMS")
+    return true
+end
+ns.Listen("ROSTER", function() ns.Safe(T.MoveOldLinks) end)
 
 -- Each Discord name's possible character names, best first: the whole name, then without a
 -- " - note" / "(note)" / " | note" on the end.
@@ -236,7 +291,7 @@ local function Candidates(name)
     return out, first
 end
 
-local index, indexAt                      -- lower name -> key; lower first word -> key (false if 2+)
+local index, indexAt                      -- lower name -> key; lower first word -> { keys }
 local function Index()
     local now = GetTime()
     if index and indexAt and now - indexAt < 5 then return index end
@@ -246,10 +301,29 @@ local function Index()
         index.full[low] = key
         local f = low:match("^(%S+)")
         if f then
-            if index.first[f] == nil then index.first[f] = key else index.first[f] = false end
+            index.first[f] = index.first[f] or {}
+            table.insert(index.first[f], key)
         end
     end
     return index
+end
+
+-- The one key in a first-word list: alone, or the only one of the class they signed up as (Raid-Helper's
+-- spec says the class), so "Wombat" signed up Protection is Wombat the warrior, not Wombat the shaman.
+local function OneOf(list, p)
+    if not list then return nil end
+    if #list == 1 then return list[1] end
+    local token = ns.RaidPlan.ClassRole(p.class, p.spec, p.role)
+    if token == "" then return nil end
+    local found
+    for _, key in ipairs(list) do
+        local m = ns.Guild.members[key]
+        if m and m.class == token then
+            if found then return nil end
+            found = key
+        end
+    end
+    return found
 end
 
 -- (key or nil, how): how = "link" (someone linked them), "name" (guessed from the name) or nil.
@@ -265,7 +339,7 @@ function T.Match(p)
     end
     for _, c in ipairs(cands) do
         local f = c:lower():match("^(%S+)")
-        local k = f and ix.first[f]
+        local k = f and OneOf(ix.first[f], p)
         if k then return k, "name" end
     end
     return nil, nil
@@ -354,12 +428,12 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Sharing with the guild (Board.kinds rdc and rdl)
 --   rdc { d = raid, ev = when the app read Raid-Helper }: one raid each (a message is 8 KB at most),
---       from the app holder (a manager). A newer ev starts a new set (raids gone from Discord go);
+--       from anyone with the app. A newer ev starts a new set (raids gone from Discord go);
 --       the same ev adds to it. A raid: { id, title, start, leader, channel, server, chan, updated, read, comp,
 --       p = { "uid\31name\31class\31spec\31role\31status\31x", ... }, g = { i, group, slot, ... } }:
 --       one string per person (x = in the comp, not signed up), g = the comp (i = which person).
 --       Raids over 2 days gone aren't sent. ~1-3 KB a raid.
---   rdl { l = { [Discord id] = character or false }, ev }: the Who is links.
+--   rdl { l = { [Discord id] = "key\31at\31by" }, ev }: the Who is links, merged person by person.
 
 local SEP = "\31"
 local KEEP = 2 * 86400
@@ -462,12 +536,12 @@ local function Changed()
     ns.Fire("RAID_TEAMS")
 end
 
--- The app holder shares what the app read (if it's newer than what the guild has), once the roster
--- says they're a manager. At log-in and /reload: the app writes Data.lua, a /reload reads it.
+-- Anyone with the app shares what it read, if that's newer than what the guild has (Zacslip, 9 Dec).
+-- At log-in and /reload: the app writes Data.lua, a /reload reads it.
 function T.Share()
     local d = _G.YeahNahMateLinkData
     local b = BoardStore()
-    if type(d) ~= "table" or type(d.raids) ~= "table" or not b or not ns.Board.IsManager(ns.me) then return false end
+    if type(d) ~= "table" or type(d.raids) ~= "table" or not b or not IsInGuild() then return false end
     local at = Num(d.at)
     if at == 0 or ns.Future(at, false) or (type(b.rdc) == "table" and Num(b.rdc.ev) >= at) then return false end
     local list = {}
@@ -485,10 +559,7 @@ ns.Listen("ROSTER", function() ns.Safe(T.Share) end)
 local function TakeRaids(author, msg, direct)
     local b = BoardStore()
     if not b then return false end
-    if not ns.Board.IsManager(author) then
-        ns.Log("dropped: Discord raids from " .. author .. ", who isn't the guild master or a manager")
-        return false
-    end
+    if ns.Guild.complete and author ~= ns.me and not ns.Guild.IsMember(author) then return false end
     local d = msg.d
     if type(d) ~= "table" or type(d.id) ~= "string" then return false end
     local held = type(b.rdc) == "table" and type(b.rdc.r) == "table" and b.rdc or nil
@@ -510,28 +581,42 @@ local function TakeRaids(author, msg, direct)
     return true
 end
 
+-- Links merge person by person: an entry newer than the one held replaces it.
 local function TakeLinks(author, msg, direct)
     local b = BoardStore()
     if not b then return false end
-    if not ns.Board.IsManager(author) then
-        ns.Log("dropped: Who is links from " .. author .. ", who isn't the guild master or a manager")
-        return false
-    end
+    if ns.Guild.complete and author ~= ns.me and not ns.Guild.IsMember(author) then return false end
     if type(msg.l) ~= "table" then return false end
-    Links()
-    if b.rdl and not ns.Newer(b.rdl.ev, b.rdl.direct, msg.ev, direct, true) then return false end
-    local l, n = {}, 0
+    local l = Links()
+    local count = 0
+    for _ in pairs(l) do count = count + 1 end
+    local changed = false
     for uid, v in pairs(msg.l) do
-        if n >= MAX_LINKS then break end
-        if type(uid) == "string" and uid:match("^%d+$") and #uid <= 22 then
-            local key = type(v) == "string" and ns.Key(v)
-            if key then l[uid] = { k = key }; n = n + 1
-            elseif v == false then l[uid] = { none = true }; n = n + 1 end
+        if type(uid) == "string" and uid:match("^%d+$") and #uid <= 22 and type(v) == "string" then
+            local key, at, by = v:match("^([^\31]*)\31(%d+)\31([^\31]*)$")
+            at = tonumber(at)
+            local held = l[uid]
+            local heldAt = type(held) == "table" and tonumber(held.at) or nil
+            if at and at > 0 and not ns.Future(at, not direct) and (heldAt == nil or at > heldAt)
+                and (held or count < MAX_LINKS) then
+                by = ns.Key(by) or author
+                if key == "" then l[uid] = { at = at, by = by }
+                elseif key == "-" then l[uid] = { none = true, at = at, by = by }
+                else
+                    local k = ns.Key(key)
+                    if k then l[uid] = { k = k, at = at, by = by } end
+                end
+                if not held then count = count + 1 end
+                changed = true
+            end
         end
     end
-    b.rdl = { l = l, by = author, ev = msg.ev, direct = direct or nil }
-    ns.Safe(Changed)
-    return true
+    -- The newest version seen, so log-in catch-up asks whoever has more.
+    if Num(msg.ev) > Num(b.rdl.ev) and not ns.Future(msg.ev, not direct) then
+        b.rdl.ev, b.rdl.by, b.rdl.direct = msg.ev, author, direct or nil
+    end
+    if changed then ns.Safe(Changed) end
+    return changed
 end
 
 if ns.Board then
@@ -555,11 +640,15 @@ if ns.Board then
         take = TakeLinks,
         all = function(add)
             local b = BoardStore()
-            if b and type(b.rdl) == "table" and b.rdl.by and (b.rdl.ev or 0) > 0 then add(LinksMessage(b.rdl), b.rdl.by) end
+            if b and type(b.rdl) == "table" and b.rdl.by and (b.rdl.ev or 0) > 0 then
+                for _, m in ipairs(LinksMessages(b.rdl)) do add(m, b.rdl.by) end
+            end
         end,
         evs = function(author, list)
             local b = BoardStore()
-            if b and type(b.rdl) == "table" and b.rdl.by == author and (b.rdl.ev or 0) > 0 then list[#list + 1] = b.rdl.ev end
+            if b and type(b.rdl) == "table" and b.rdl.by == author and (b.rdl.ev or 0) > 0 then
+                for _ = 1, #LinksMessages(b.rdl) do list[#list + 1] = b.rdl.ev end
+            end
         end,
     }
 end

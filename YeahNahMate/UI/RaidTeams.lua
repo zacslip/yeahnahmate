@@ -19,7 +19,6 @@ local ROW_H, ROWS = 18, 14
 local COL_W = 360
 local MAX_TEAMS = 6
 local COLS = { { "grp", 4, 20 }, { "discord", 26, 104 }, { "char", 132, 120 }, { "spec", 254, 64 }, { "state", 318, 40 } }
-local TANK_CLASS = { Protection = "WARRIOR", Protection1 = "PALADIN", Guardian = "DRUID" }
 local GREEN, GREY = "|cff40ff40", "|cff808080"
 
 local T = function() return ns.RaidTeams end
@@ -34,17 +33,44 @@ local function Tip(owner, lines)
 end
 local function NoTip() if GameTooltip then GameTooltip:Hide() end end
 
--- Raid-Helper's class (or a tank's spec) in its class colour.
+-- In the class colour of the person's spec (Raid-Helper's "class" is often Melee, Healer...).
 local function ClassColoured(p, text)
-    local token = p.class:upper()
-    if p.class == "Tank" then token = TANK_CLASS[p.spec] or "WARRIOR" end
-    return "|c" .. ns.ClassHex(token) .. text .. "|r"
+    local token = ns.RaidPlan.ClassRole(p.class, p.spec, p.role)
+    return "|c" .. ns.ClassHex(token ~= "" and token or p.class:upper()) .. text .. "|r"
 end
 
 local STATE_TEXT = {
     me = GREEN .. L.RTEAMS_STATE_ME .. "|r", group = GREEN .. L.RTEAMS_STATE_GROUP .. "|r",
     invited = "|cffe6c35c" .. L.RTEAMS_STATE_INVITED .. "|r", offline = GREY .. L.RTEAMS_STATE_OFF .. "|r",
 }
+
+-- Ready for the raid (Raids.StatusFor, from the guildie's own addon): a short mark after their
+-- character (orange k/n = saved, bosses down; the amulet icon, or a red ! without it, where the raid
+-- needs one) and tooltip lines. Unknown (no addon, not heard yet): no mark, the tooltip says so.
+local AMULET
+local function AmuletIcon()
+    if AMULET == nil then
+        local ok, icon = pcall(C_Item.GetItemIconByID, ns.Raids.AMULET)
+        AMULET = (ok and icon) and ("|T" .. icon .. ":12:12|t") or false
+    end
+    return AMULET or ""
+end
+local function Ready(key, info)
+    local st = key and ns.Raids.StatusFor(key, info and info.code)
+    if not st then return "", { GREY .. L.RAIDS_READY_UNKNOWN .. "|r" } end
+    local mark, tip = {}, {}
+    if info and info.needs then
+        mark[#mark + 1] = st.has and AmuletIcon() or "|cffff6060!|r"
+        tip[#tip + 1] = st.has and L.RAIDS_AMULET_YES or ("|cffff6060" .. L.RAIDS_AMULET_NO .. "|r")
+    end
+    if st.lock then
+        mark[#mark + 1] = "|cffff9060" .. st.lock.k .. "/" .. st.lock.n .. "|r"
+        tip[#tip + 1] = string.format(L.RAIDS_SAVED_TIP, st.lock.k, st.lock.n, math.floor(math.max(0, st.lock.r - GetServerTime()) / 3600))
+    else
+        tip[#tip + 1] = L.RAIDS_NOT_SAVED
+    end
+    return table.concat(mark, " "), tip
+end
 
 ---------------------------------------------------------------------------------------------------
 -- Build
@@ -164,7 +190,7 @@ function UI.RaidTeamsBuild(p)
         r:SetScript("OnLeave", function(self) self.hl:Hide(); NoTip() end)
         v.rows[i] = r
     end
-    v.hint = Text(v, L.RTEAMS_HINT, "GameFontDisableSmall", 10, -H + 18, PAGE_W - 20)
+    v.hint = Text(v, "|cffd8d8d8" .. L.RTEAMS_HINT .. "|r", "GameFontNormalSmall", 10, -H + 18, PAGE_W - 20)
     v.empty = Text(v, "", "GameFontHighlight", 24, -60, PAGE_W - 48)
     v.empty:SetWordWrap(true)
     v.empty:SetHeight(200)
@@ -309,6 +335,7 @@ function UI.RaidTeamsRefresh(p)
     local maxOff = math.max(0, #people - ROWS * 2)
     v.offset = math.min(v.offset, maxOff)
     local inGroup = ns.Gather.GroupKeys()
+    local info = ns.RaidPlan.RaidFromTitle(r.title)
     for i, row in ipairs(v.rows) do
         local pp = people[i + v.offset]
         row.person = pp
@@ -328,7 +355,9 @@ function UI.RaidTeamsRefresh(p)
             else
                 char = "|cffff6060" .. L.RTEAMS_UNMATCHED .. "|r"
             end
-            row.cells[3]:SetText(char)
+            local mark, readyTip = "", nil
+            if key then mark, readyTip = Ready(key, info) end
+            row.cells[3]:SetText(mark ~= "" and (char .. " " .. mark) or char)
             row.cells[4]:SetText(ClassColoured(pp, pp.spec ~= "" and pp.spec or pp.class))
             row.cells[5]:SetText(STATE_TEXT[state] or "")
             local tip = { pp.name }
@@ -337,6 +366,7 @@ function UI.RaidTeamsRefresh(p)
             else
                 tip[#tip + 1] = how == "none" and L.RTEAMS_TIP_NONE or L.RTEAMS_TIP_UNMATCHED
             end
+            for _, line in ipairs(readyTip or {}) do tip[#tip + 1] = line end
             tip[#tip + 1] = L.RTEAMS_TIP_LINK
             row.tip = tip
         end

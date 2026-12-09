@@ -613,9 +613,7 @@ local function DiscordCard(b, item)
     local bench, me = 0, nil
     for _, q in ipairs(t.bench) do if q.status == "bench" then bench = bench + 1 end end
     for _, q in ipairs(plan.people) do if q.key and q.key == ns.me then me = q end end
-    local inText = sum.noComp and L.RAIDS_DISCORD_NO_COMP
-        or (plan.size and (sum.placed .. "/" .. plan.size) or tostring(sum.placed))
-    if sum.teams > 1 then inText = inText .. " (" .. string.format(L.RAIDS_DISCORD_TEAMS, sum.teams) .. ")" end
+    local inText = sum.noComp and L.RAIDS_DISCORD_NO_COMP or ns.RaidPlan.PlacedText(plan)
     b.roles:SetText(string.format(L.CAL_DISCORD_COUNTS, inText, sum.signed - bench, bench))
     local st = me and (me.status == "in" and "in" or (me.status == "bench" and "bench" or (me.status == "signed" and "signed" or nil)))
     local mine = st and L["RAIDS_ME_" .. string.upper(st)] or (ns.GREY .. L.RAIDS_ME_NONE .. "|r")

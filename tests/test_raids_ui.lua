@@ -352,10 +352,11 @@ do
     check(p.list:IsShown() and p.viewBtns[1].sel:IsShown(), "an old My raids setting opens Raids")
 end
 
--- Raids > Teams is off for release: no Teams button or page, nothing about Discord, Raid-Helper or the
--- Raid Link app on any Raids view, a saved Teams view opens Raids, and the dev switch isn't shipped on.
+-- Raids > Teams is on (9 Dec) but with no Discord raids heard of: no Teams button, nothing about Discord,
+-- Raid-Helper or the Raid Link app on any Raids view (but the list's warning to trust Discord), and a
+-- saved Teams view opens Raids.
 do
-    check(not ns.RaidTeams.On() and p.teams == nil, "Teams is off: no Teams page")
+    check(ns.RaidTeams.On() and #ns.RaidTeams.Raids() == 0, "Teams is on, no Discord raids yet")
     for _, b in ipairs(p.viewBtns) do check(b:GetText() ~= L.RAIDS_VIEW_TEAMS, "no Teams button") end
     ns.settings.raidView = "teams"; UI.Dirty(); Tick(1)
     check(p.list:IsShown() and p.viewBtns[1].sel:IsShown(), "a saved Teams view opens Raids")
@@ -369,7 +370,8 @@ do
                 if f == p then inside = true; break end
                 f = f._parent
             end
-            if inside and shown and o._kind == "FontString" and type(o._text) == "string" then
+            if inside and shown and o._kind == "FontString" and type(o._text) == "string"
+                and not o._text:find(L.RAIDS_LIST_WARN, 1, true) then        -- (the list's warning: on purpose)
                 local low = o._text:lower()
                 for _, w in ipairs({ "discord", "raid-helper", "raid link" }) do
                     if low:find(w, 1, true) then seen[#seen + 1] = o._text end
@@ -381,4 +383,6 @@ do
     p.viewBtns[1]:Click(); Tick(1)
 end
 
+check(UI.raidsPage.list.warn and UI.raidsPage.list.warn:IsShown() and UI.raidsPage.list.warn:GetText():find(L.RAIDS_LIST_WARN, 1, true),
+    "the Raids list warns that it may be wrong (trust Discord)")
 check(#ERRORS == 0, "no errors (" .. (ERRORS[1] or "none") .. ")")
