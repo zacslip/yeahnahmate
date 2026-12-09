@@ -5,7 +5,7 @@
 -- in the Raids list (click in, < Back), bad data ignored, and the page with no app / no raids.
 math.randomseed(31)
 YeahNahMateDB = nil
-FAKE.myRank = 4
+FAKE.myRank = 0                           -- the guild master: Who is links are theirs to change
 
 local NOW = os.time()
 local function S(name, uid, cls, spec, g, o) return { n = name, u = uid, c = cls, s = spec, g = g, o = o } end
@@ -68,7 +68,7 @@ check(how == "name", "a name match is a guess")
 T.Link("5", "Bluey Heeler")
 local k, how2 = M("Stranger")
 check(k == "Bluey Heeler" and how2 == "link", "a link wins")
-check(ns.GuildData().raidLinks["5"].k == "Bluey Heeler", "the link is saved")
+check(ns.Board.Store().rdl.l["5"].k == "Bluey Heeler", "the link is saved (the guild board, shared)")
 T.Link("1", false)
 local k1, how1 = M("Bluey")
 check(k1 == nil and how1 == "none", "Not a guildie: no guessing")
@@ -118,19 +118,20 @@ check(v.rows[2].cells[5]:GetText():find(L.RTEAMS_STATE_GROUP, 1, true), "in my g
 local before = #INVITES
 v.invite:Click(); Tick(1)
 check(#INVITES == before + 1 and INVITES[#INVITES] == "Bingo Heeler", "Invite next from the page")
--- Clicking a name never invites (Zacslip, 9 Dec: it invited people by mistake): it opens Who is.
+-- Clicking a name never invites (Zacslip, 9 Dec: it invited people by mistake): left or right, it
+-- opens the menu; Who is opens only when picked (it popping up on every click was annoying).
 before = #INVITES
 local onlineRow
 for _, r in ipairs(v.rows) do if r:IsShown() and r.key and r.state == "online" then onlineRow = onlineRow or r end end
 check(onlineRow ~= nil, "a guildie online and not in my group is on the team")
 if onlineRow then onlineRow:Click(); Tick(1) end
-check(#INVITES == before, "clicking an online guildie's name invites nobody")
-check(v.linkBox:IsShown(), "it opens Who is")
-v.linkBox.close:Click(); Tick(1)
-check(not v.linkBox:IsShown(), "Who is has an x to close it")
--- Right-click: a menu (Invite, Whisper, Who is). Opening it invites nobody; picking Invite does.
-if onlineRow then onlineRow:Click("RightButton"); Tick(1) end
 local menu = v.menu
+check(#INVITES == before, "clicking an online guildie's name invites nobody")
+check(menu:IsShown() and not v.linkBox:IsShown(), "a left-click opens the menu, not Who is")
+if onlineRow then onlineRow:Click(); Tick(1) end
+check(not menu:IsShown(), "clicking the same name again closes it")
+-- Right-click: the same menu (Invite, Whisper, Who is). Opening it invites nobody; picking Invite does.
+if onlineRow then onlineRow:Click("RightButton"); Tick(1) end
 check(menu:IsShown() and not v.linkBox:IsShown() and #INVITES == before, "right-click: the menu, no invite yet")
 check(menu.rows[1].text:GetText() == L.INVITE and menu.rows[2].text:GetText() == L.WHISPER
     and menu.rows[3].text:GetText() == L.RTEAMS_MENU_WHO and not menu.rows[4]:IsShown(), "Invite, Whisper, Who is this?")
@@ -152,10 +153,12 @@ onlineRow:Click("RightButton"); Tick(1)
 menu.rows[3]:Click(); Tick(1)
 check(v.linkBox:IsShown() and v.linkBox.title:GetText():find(onlineRow.person.name, 1, true), "Who is this? opens Who is")
 v.linkBox.close:Click(); Tick(1)
+check(not v.linkBox:IsShown(), "Who is has an x to close it")
 check(not v.hint:GetText():find("to invite them", 1, true), "the hint doesn't say a click invites")
 v.teamBtns[2]:Click(); Tick(1)
 check(v.rows[2].person.name == "Stranger" and v.rows[2].cells[3]:GetText():find(L.RTEAMS_UNMATCHED, 1, true), "Stranger: Click to link")
 v.rows[2]:Click(); Tick(1)
+menu.rows[3]:Click(); Tick(1)
 check(v.linkBox:IsShown() and v.linkBox.title:GetText():find("Stranger", 1, true), "the link box opens")
 v.linkBox.edit:SetText("chil"); v.RefreshLink(); Tick(1)   -- the game calls OnTextChanged
 check(v.linkBox.rows[1]:IsShown() and not v.linkBox.rows[2]:IsShown() and v.linkBox.rows[1].key == "Chilli Heeler", "typing finds Chilli")
@@ -164,7 +167,8 @@ check(not v.linkBox:IsShown() and M("Stranger") == "Chilli Heeler", "a click lin
 check(v.rows[2].cells[3]:GetText():find("Chilli Heeler", 1, true) and not v.rows[2].cells[3]:GetText():find("?", 1, true),
     "shown linked, no ?")
 v.rows[1]:Click(); Tick(1)
-check(v.linkBox:IsShown() and v.linkBox.edit:GetText() == "Bandit Heeler", "a click opens the box with the match")
+menu.rows[3]:Click(); Tick(1)
+check(v.linkBox:IsShown() and v.linkBox.edit:GetText() == "Bandit Heeler", "Who is opens the box with the match")
 v.linkBox.notGuildie:Click(); Tick(1)
 check(M("Bandit - Tank") == nil and v.rows[1].cells[3]:GetText():find(L.RTEAMS_UNMATCHED, 1, true), "Not a guildie")
 

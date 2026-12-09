@@ -5,8 +5,9 @@
 --   Teams: a button per team (Team A, Team B, ..., Not placed) with how many are matched.
 --   List:  two columns: group, Discord name, the guildie it matched (class colour, grey offline;
 --          "?" = guessed from the name), spec, and a state (in group, invited, offline).
---          Click a matched, online person to invite them; click anyone else (or right-click) to link
---          them to a guildie in the link box. Invite next / Make raid on the right.
+--          A click opens a menu: Invite (only for someone listed in the raid), Whisper, Who is this?
+--          (the link box: the guild master and managers change it, everyone else sees it). Invite
+--          next (listed only) / Make raid on the right.
 --   No app yet: how to get it, in plain words.
 local ADDON, ns = ...
 local L = ns.L
@@ -57,7 +58,10 @@ local function BuildLinkBox(v)
     v.linkBox = lb
     lb.title = Text(lb, "", "GameFontNormal", 10, -8, 196)
     lb.close = Button(lb, "x", 22, 244 - 28, -4, function() lb:Hide() end, 20)
-    Text(lb, L.RTEAMS_LINK_TYPE, "GameFontHighlightSmall", 10, -28, 224)
+    lb.typeLabel = Text(lb, L.RTEAMS_LINK_TYPE, "GameFontHighlightSmall", 10, -28, 224)
+    -- Only the guild master and managers change it: everyone else sees who it is and why not.
+    lb.readOnly = Text(lb, "", "GameFontHighlightSmall", 10, -30, 224)
+    lb.readOnly:SetWordWrap(true)
     local eb = CreateFrame("EditBox", nil, lb, "InputBoxTemplate")
     eb:SetSize(214, 20)
     eb:SetPoint("TOPLEFT", 16, -44)
@@ -102,7 +106,7 @@ function UI.RaidTeamsBuild(p)
     v.back:Hide()
     v.title = Text(v, "", "GameFontNormalLarge", 70, -8, 454)
     v.read = Text(v, "", "GameFontDisableSmall", PAGE_W - 220, -10, 210, "RIGHT")
-    v.info = Text(v, "", "GameFontHighlightSmall", 10, -32, PAGE_W - 20)
+    v.info = Text(v, "", "GameFontHighlightSmall", 10, -40, PAGE_W - 20)   -- below the title's icon
 
     v.teamBtns = {}
     for i = 1, MAX_TEAMS do
@@ -146,15 +150,12 @@ function UI.RaidTeamsBuild(p)
         r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         r.cells = {}
         for j, col in ipairs(COLS) do r.cells[j] = Text(r, "", "GameFontHighlightSmall", col[2], -3, col[3]) end
-        -- A left-click only opens Who is: clicking a name never invites anyone (Zacslip, 9 Dec: names
-        -- were clicked to look and invited people by mistake). A right-click opens the menu (Invite,
-        -- Whisper, Who is), where inviting is a pick of its own.
-        r:SetScript("OnClick", function(self, button)
-            local pp = self.person
-            if not pp then return end
-            if button == "RightButton" then v.OpenMenu(self) return end
-            v.menu:Hide()
-            v.OpenLink(self, pp)
+        -- Left or right click: the menu (Invite, Whisper, Who is). Clicking a name never invites anyone
+        -- by itself (Zacslip, 9 Dec: names clicked to look invited people), and Who is opens only
+        -- when picked (it popping up on every click was annoying).
+        r:SetScript("OnClick", function(self)
+            if not self.person then return end
+            v.OpenMenu(self)
         end)
         r:SetScript("OnEnter", function(self)
             self.hl:Show()
@@ -179,7 +180,7 @@ function UI.RaidTeamsBuild(p)
         v.linkBox:Hide()
         local pp, key = row.person, row.key
         local m = key and ns.Guild.Get(key)
-        local canInvite = m ~= nil and row.state == "online"
+        local canInvite = m ~= nil and row.state == "online" and T().Listed(v.shownRaid)
         local canWhisper = m ~= nil and m.online and key ~= ns.me
         local items, acts = {}, {}
         local function Add(label, ok, act)
@@ -198,23 +199,32 @@ function UI.RaidTeamsBuild(p)
         local lb = v.linkBox
         lb.person = person
         lb.title:SetText(string.format(L.RTEAMS_LINK_TITLE, person.name))
-        local key = T().Match(person)
+        local key, how = T().Match(person)
+        local can = T().CanLink()
+        lb.typeLabel:SetShown(can); lb.edit:SetShown(can); lb.notGuildie:SetShown(can); lb.forget:SetShown(can)
+        lb.readOnly:SetShown(not can)
+        if not can then
+            local now
+            if key then now = string.format(how == "link" and L.RTEAMS_TIP_LINKED or L.RTEAMS_LINK_GUESS_RO, key)
+            else now = how == "none" and L.RTEAMS_TIP_NONE or L.RTEAMS_TIP_UNMATCHED end
+            lb.readOnly:SetText(now .. "\n\n" .. L.RTEAMS_LINK_READONLY)
+        end
         lb.edit:SetText(key or "")
         lb:Show()
-        lb.edit:SetFocus()
+        if can then lb.edit:SetFocus() end
         v.RefreshLink()
     end
     function v.RefreshLink()
         local lb = v.linkBox
         if not lb:IsShown() then return end
-        local found = T().Find(lb.edit:GetText(), #lb.rows)
+        local found = T().CanLink() and T().Find(lb.edit:GetText(), #lb.rows) or {}
         for i, r in ipairs(lb.rows) do
             local m = found[i]
             r.key = m and m.name
             r.text:SetText(m and UI.Name(m, true) or "")
             r:SetShown(m ~= nil)
         end
-        lb.none:SetText(#found == 0 and L.RTEAMS_LINK_EMPTY or "")
+        lb.none:SetText((#found == 0 and T().CanLink()) and L.RTEAMS_LINK_EMPTY or "")
     end
 end
 
@@ -289,8 +299,9 @@ function UI.RaidTeamsRefresh(p)
     end
     local team = teams[v.team]
     v.shownTeam = team
+    v.shownRaid = r
     local nextKey = team and T().Next(team)
-    v.invite:SetShown(team ~= nil)
+    v.invite:SetShown(team ~= nil and T().Listed(r))
     v.invite:SetEnabled(nextKey ~= nil)
     v.makeRaid:SetShown(ns.Gather.CanMakeRaid())
 

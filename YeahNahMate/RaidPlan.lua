@@ -175,6 +175,29 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Teams and the bench
 
+-- The one team rule, for the Raids list, Calendar, stats link and the Teams page (RaidTeams.Teams):
+-- placed = people with a group, sorted by group then slot; size = what the raid holds (nil: unknown).
+-- Split only when more are placed than the raid holds (or the size is unknown): into teams of size/5
+-- groups, breaking early where a group number is skipped. Returns the teams { groups, people }, or
+-- nil for one team.
+function RP.SplitsAt(placed, size, hasGroups)
+    if not hasGroups or (size ~= nil and #placed <= size) then return nil end
+    local per = size and math.max(1, math.floor(size / 5)) or 8
+    local teams, cur, last = {}, nil, nil
+    for _, p in ipairs(placed) do
+        if p.group ~= last then
+            if not cur or p.group > last + 1 or #cur.groups >= per then
+                cur = { groups = {}, people = {} }
+                teams[#teams + 1] = cur
+            end
+            cur.groups[#cur.groups + 1] = p.group
+            last = p.group
+        end
+        cur.people[#cur.people + 1] = p
+    end
+    return teams
+end
+
 -- { teams = { { label, groups = {n...}, people = {...} }, ... }, bench = {...}, away = n }.
 -- One team has no label (the page shows no team buttons). Bench: signed up or benched, not placed.
 function RP.Teams(plan)
@@ -185,9 +208,8 @@ function RP.Teams(plan)
         else bench[#bench + 1] = p end
     end
     local teams = {}
-    -- Size unknown (a Discord title we can't place): split only where a group number is skipped.
-    local split = plan.hasGroups and (plan.size == nil or #placed > plan.size)
-    if not plan.hasGroups or not split then
+    local split = RP.SplitsAt(placed, plan.size, plan.hasGroups)
+    if not split then
         local t = { groups = {}, people = placed }
         local seenG = {}
         for _, p in ipairs(placed) do
@@ -196,19 +218,7 @@ function RP.Teams(plan)
         table.sort(t.groups)
         if #placed > 0 then teams[1] = t end
     else
-        local per = plan.size and math.max(1, math.floor(plan.size / 5)) or 8
-        local cur, last
-        for _, p in ipairs(placed) do                       -- placed is sorted by group, then slot
-            if p.group ~= last then
-                if not cur or p.group > last + 1 or #cur.groups >= per then
-                    cur = { groups = {}, people = {} }
-                    teams[#teams + 1] = cur
-                end
-                cur.groups[#cur.groups + 1] = p.group
-                last = p.group
-            end
-            cur.people[#cur.people + 1] = p
-        end
+        teams = split
         if #teams == 1 then teams[1].label = nil end
         for i, t in ipairs(#teams > 1 and teams or {}) do
             local letter = LETTERS:sub(i, i)
