@@ -20,6 +20,8 @@ local function Sent(t, from)
     return list
 end
 local R, Raids, L, UI, Cal = ns.ClanRoll, ns.Raids, ns.L, ns.UI, ns.Calendar
+-- Posting raids is off for everyone (raids are organised on Discord); on here so the form stays covered.
+ns.RaidPlan.POSTING = true
 ns.settings.sharePosition, ns.settings.shareProfessions = false, false
 RANDOM_ROLL_RESULT = "%s rolls %d (%d-%d)"
 function UnitRace() return "Orc", "Orc", 2 end

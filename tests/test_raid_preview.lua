@@ -106,7 +106,8 @@ check(ns.Toast.Title() ~= L.RAIDS_PREVIEW_POP_TITLE, "after opening the tab once
 P.ON = false
 UI.Open("raids"); Tick(1)
 p.viewBtns[1]:Click(); Tick(1)
-check(not p.list.preview:IsShown() and p.post:IsEnabled() and not p.youMark:IsShown(), "off: no warning, Post works, no mark")
+check(not p.list.preview:IsShown() and not p.post:IsEnabled() and not p.youMark:IsShown(),
+    "off: no warning, no mark, Post a raid still off (raids are organised on Discord)")
 p.viewBtns[2]:Click(); Tick(1)
 check(p.roll:IsShown() and not p.rollNote:IsShown(), "off: Raid roll is back")
 check(#ERRORS == 0, "no errors (" .. tostring(ERRORS[1]) .. ")")

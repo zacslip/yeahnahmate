@@ -1,7 +1,7 @@
 -- Discord raids around the addon (Zacslip, 9 Dec): each raid's own icon beside its name (the game's
 -- icons, Data/Raids.lua), Discord raids on the Calendar (grid and day cards, with Open on the Raids
 -- tab and a link to the raid's Discord post to copy), and Post a raid greyed out with a tooltip while
--- raids are organised on Discord (RaidPlan.DiscordMode). Teams off: none of it, Post works as before.
+-- raids are organised on Discord (RaidPlan.PostOff). Teams off: no Discord raids, Post still off.
 math.randomseed(41)
 YeahNahMateDB = nil
 FAKE.myRank = 4
@@ -118,7 +118,19 @@ check(cal.details[1].plan ~= nil and cal.details[2]:IsShown() and cal.details[2]
 ns.RaidTeams.ON = false
 check(not RP.DiscordMode() and #RP.OnDay(t.year, t.month, t.day) == 0, "Teams off: not Discord mode, nothing on the day")
 UI.Open("raids"); p.viewBtns[1]:Click(); Tick(1)
-check(p.post:IsEnabled(), "Teams off: Post a raid works")
+check(p.post:IsShown() and not p.post:IsEnabled(), "Teams off: Post a raid still greyed out")
+tip = {}
+p.post._scripts.OnEnter(p.post); Tick(1)
+check(tip[2] == L.RAIDS_POST_DISCORD_TIP, "with the Discord tooltip")
+UI.PostRaid(); Tick(1)
+check(not p.formBox:IsShown(), "and the Calendar's Raid button opens no form")
+p.OpenForm(nil); Tick(1)
+check(not p.formBox:IsShown() and p.form == nil, "nor does anything else")
+UI.Open("calendar")
+cal.mode, cal.formLoaded = "new", false
+UI.Select("calendar"); Tick(1)
+check(not cal.form.raidKind:IsEnabled(), "Teams off: the Calendar's Raid greyed out too")
+cal.mode = nil
 ns.RaidTeams.ON = true
 GameTooltip.AddLine = add
 

@@ -229,6 +229,8 @@ end
 local function BuildForm(p)
     local f = Box(p, 0, -BAR_H, LEFT_W, H)
     p.formBox = f
+    -- Starting values (OpenForm sets them again): the hidden form's buttons work even if it never opened.
+    f.day, f.hour, f.min, f.pm, f.w = 1, 7, 3, true, false
     f.header = Text(f, "", "GameFontNormalLarge", 12, -10, LEFT_W - 90)
     Button(f, L.BACK, 60, LEFT_W - 70, -8, function() p.form = nil; UI.Dirty() end, 22)
     Text(f, L.RAIDS_FORM_RAID, "GameFontNormalSmall", 12, -44, 80)
@@ -391,8 +393,8 @@ local function Build(p)
     end)
     p.post = WithTip(Button(p, L.RAIDS_POST_BTN, 120, PAGE_W - 120, 0, function() p.OpenForm(nil) end, 22),
         function()
+            if ns.RaidPlan.PostOff() then return { L.RAIDS_POST_BTN, L.RAIDS_POST_DISCORD_TIP } end
             if Preview() then return { L.RAIDS_POST_BTN, L.RAIDS_PREVIEW_POST_TIP } end
-            if ns.RaidPlan.DiscordMode() then return { L.RAIDS_POST_BTN, L.RAIDS_POST_DISCORD_TIP } end
             return { L.RAIDS_POST_BTN, ns.Calendar.Full() and string.format(L.EVENT_FULL, ns.Calendar.MAX_OWN) or L.RAIDS_POST_TIP }
         end)
     -- The early look: a warning mark beside You (Stats and You show example numbers).
@@ -517,6 +519,7 @@ local function Build(p)
     end
     function p.OpenForm(key)
         if Preview() then return end                  -- posting is off in the early look
+        if not key and ns.RaidPlan.PostOff() then return end    -- and raids are organised on Discord
         local f = p.formBox
         p.form = key and "edit" or "new"
         p.editKey = key
@@ -913,7 +916,7 @@ local function Refresh(p)
     local preview = Preview()
     if preview then ns.RaidPreview.Seen() end
     p.post:SetShown(listView)
-    p.post:SetEnabled(not preview and not ns.Calendar.Full() and not ns.RaidPlan.DiscordMode())
+    p.post:SetEnabled(not preview and not ns.Calendar.Full() and not ns.RaidPlan.PostOff())
     p.youMark:SetShown(preview)
     p.list:SetShown(listView and not form and not detail and not dsel)
     p.detail:SetShown(detail and true or false)
@@ -962,7 +965,7 @@ end
 -- Open the Raids tab's Post a raid form (the Calendar's Raid button).
 function UI.PostRaid()
     if View() ~= "all" then ns.settings.raidView = "all" end
-    -- The early look, or raids organised on Discord: no posting; the Raids tab opens on its list.
+    -- Raids are organised on Discord (RaidPlan.PostOff): no posting; the Raids tab opens on its list.
     UI.Open("raids")
-    if thePage and not ns.RaidPlan.DiscordMode() then thePage.OpenForm(nil) end
+    if thePage and not ns.RaidPlan.PostOff() then thePage.OpenForm(nil) end
 end

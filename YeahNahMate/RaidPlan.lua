@@ -131,11 +131,18 @@ function RP.All(now)
     return out
 end
 
--- Discord mode: Discord raids are showing (Teams on and the app's data here). Raids are organised on
--- Discord then, so Post a raid greys out (Zacslip, 9 Dec); everyone else posts as before.
+-- Discord mode: Discord raids are showing (Teams on and the app's data here).
 function RP.DiscordMode()
     if ns.RaidPreview and ns.RaidPreview.On() then return false end
     return ns.RaidTeams.On() and #ns.RaidTeams.Raids() > 0
+end
+
+-- Raids are organised on Discord (Zacslip, 9 Dec): no one posts a raid in the addon, Teams on or off.
+-- Post a raid and the Calendar's Raid button grey out. The form's code stays for now; tests turn
+-- POSTING on to keep it covered.
+RP.POSTING = false
+function RP.PostOff()
+    return not RP.POSTING
 end
 
 -- The Discord raids starting on a day (local time), for the Calendar: { plan, key, at }, by start.
