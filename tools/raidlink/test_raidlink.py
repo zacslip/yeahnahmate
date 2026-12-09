@@ -151,7 +151,7 @@ def main():
         # found is read like a pasted link.
         SERVER, RID2, OLD = "900000000000000099", "1500000000000000002", "1500000000000000003"
         NOW = 1796000000
-        ev1 = dict(EVENT, serverId=SERVER, startTime=NOW + 86400)
+        ev1 = dict(EVENT, serverId=SERVER, channelId="700000000000000001", startTime=NOW + 86400)
         ev2 = dict(EVENT, id=RID2, serverId=SERVER, title="SAT - Lair - 20", displayTitle="SAT - Lair - 20",
                    startTime=NOW + 3 * 86400)
         events = {RID: ev1, RID2: ev2}
@@ -181,6 +181,7 @@ def main():
             check("Web View link first" in str(e), "no saved raid: asks for one link first")
         raidlink.add(store2, RID, server_getter(lambda x: x), now=NOW)
         check(store2.load()[0]["server"] == SERVER, "a saved raid knows its Discord server")
+        check(store2.load()[0]["chan"] == "700000000000000001", "and its channel (for a link to its post)")
         documented = lambda x: {"pages": 1, "currentPage": 1, "eventsOverall": len(x),  # noqa: E731
                                 "eventsTransmitted": len(x), "postedEvents": x}
         seen.clear()
@@ -214,6 +215,44 @@ def main():
         for name in os.listdir(store2.folder):
             check(KEY not in open(os.path.join(store2.folder, name), encoding="utf-8").read(),
                   f"after finding: the key isn't in {name}")
+
+        # A redirect is never followed, so the key can't be carried to another address. Checked against
+        # a real local server: /go redirects to /landed, which records any key it gets.
+        import http.server
+        import threading
+        import urllib.error
+        import urllib.request
+        got = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path == "/go":
+                    self.send_response(302)
+                    self.send_header("Location", "/landed")
+                    self.end_headers()
+                else:
+                    got.append(self.headers.get("Authorization"))
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(b"{}")
+
+            def log_message(self, *a):
+                pass
+
+        srv = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            req = urllib.request.Request(f"http://127.0.0.1:{srv.server_port}/go",
+                                         headers={"Authorization": KEY}, method="GET")
+            try:
+                raidlink._OPENER.open(req, timeout=5).close()
+                code = 200
+            except urllib.error.HTTPError as e:
+                code = e.code
+            check(code == 302 and got == [], "a redirect isn't followed: the key goes nowhere else")
+        finally:
+            srv.shutdown()
+            srv.server_close()
 
         src = open(raidlink.__file__, encoding="utf-8").read()
         writes = [w for w in ("POST", "PUT", "PATCH", "DELETE", "data=") if w in src.replace('"GET"', "")]

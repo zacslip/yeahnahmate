@@ -107,11 +107,23 @@ def request(url, key=None, extra=None):
     return req
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never follow a redirect: Python would send the Authorization header (the key) on to wherever
+    the redirect points, any host, even plain http. Raid-Helper's API doesn't redirect, so a redirect
+    comes back as an error (its 3xx status) instead."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
 def get_json(url, opener=None, key=None, extra=None):
     """(status, data): data is the JSON, or None for a 404 / not JSON."""
     req = request(url, key, extra)
     try:
-        with (opener or urllib.request.urlopen)(req, timeout=20) as r:
+        with (opener or _OPENER.open)(req, timeout=20) as r:
             body = r.read()
             status = r.status
     except urllib.error.HTTPError as e:
@@ -183,6 +195,7 @@ def raid_from(event, comp, now=None):
         "start": _int(event.get("startTime")),
         "leader": _text(event.get("leaderName")),
         "channel": _text(event.get("channelName")),
+        "chan": _text(event.get("channelId")),       # with server and id: a link to the Discord post
         "updated": _int(event.get("lastUpdated")),
         "read": int(now if now is not None else time.time()),
         "hasComp": comp is not None,
