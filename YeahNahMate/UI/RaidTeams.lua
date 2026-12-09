@@ -55,7 +55,8 @@ local function BuildLinkBox(v)
     lb:EnableMouse(true)
     lb:Hide()
     v.linkBox = lb
-    lb.title = Text(lb, "", "GameFontNormal", 10, -8, 224)
+    lb.title = Text(lb, "", "GameFontNormal", 10, -8, 196)
+    lb.close = Button(lb, "x", 22, 244 - 28, -4, function() lb:Hide() end, 20)
     Text(lb, L.RTEAMS_LINK_TYPE, "GameFontHighlightSmall", 10, -28, 224)
     local eb = CreateFrame("EditBox", nil, lb, "InputBoxTemplate")
     eb:SetSize(214, 20)
@@ -95,7 +96,7 @@ function UI.RaidTeamsBuild(p)
     v.next = Button(v, ">", 24, 34, -6, function() v.raid = (v.raid or 1) + 1; v.team, v.offset = 1, 0; UI.Dirty() end, 20)
     v.back = Button(v, "< " .. L.BACK, 56, 8, -6, function()
         p.sel, v.raidId, v.team, v.offset = nil, nil, 1, 0
-        v.linkBox:Hide()
+        v.linkBox:Hide(); v.menu:Hide()
         UI.Dirty()
     end, 20)
     v.back:Hide()
@@ -105,7 +106,7 @@ function UI.RaidTeamsBuild(p)
 
     v.teamBtns = {}
     for i = 1, MAX_TEAMS do
-        local b = Button(v, "", 104, 8 + (i - 1) * 108, -52, function() v.team, v.offset = i, 0; v.linkBox:Hide(); UI.Dirty() end, 22)
+        local b = Button(v, "", 104, 8 + (i - 1) * 108, -52, function() v.team, v.offset = i, 0; v.linkBox:Hide(); v.menu:Hide(); UI.Dirty() end, 22)
         b.sel = b:CreateTexture(nil, "OVERLAY")
         b.sel:SetColorTexture(1, 0.82, 0, 1)
         b.sel:SetPoint("BOTTOMLEFT", 6, 2)
@@ -145,14 +146,14 @@ function UI.RaidTeamsBuild(p)
         r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         r.cells = {}
         for j, col in ipairs(COLS) do r.cells[j] = Text(r, "", "GameFontHighlightSmall", col[2], -3, col[3]) end
+        -- A left-click only opens Who is: clicking a name never invites anyone (Zacslip, 9 Dec: names
+        -- were clicked to look and invited people by mistake). A right-click opens the menu (Invite,
+        -- Whisper, Who is), where inviting is a pick of its own.
         r:SetScript("OnClick", function(self, button)
             local pp = self.person
             if not pp then return end
-            if button ~= "RightButton" and self.key and self.state == "online" then
-                T().Invite(self.key)
-                UI.Dirty()
-                return
-            end
+            if button == "RightButton" then v.OpenMenu(self) return end
+            v.menu:Hide()
             v.OpenLink(self, pp)
         end)
         r:SetScript("OnEnter", function(self)
@@ -170,6 +171,28 @@ function UI.RaidTeamsBuild(p)
     v:EnableMouseWheel(true)
     v:SetScript("OnMouseWheel", function(_, d) v.offset = math.max(0, v.offset - d * 2); UI.Dirty() end)
     BuildLinkBox(v)
+    v.menu = UI.PickMenu(v, 150, 4)
+
+    -- The right-click menu: Invite and Whisper only where they can work (a guildie matched to this
+    -- name; Invite also online and not in my group yet), else greyed; Who is always.
+    function v.OpenMenu(row)
+        v.linkBox:Hide()
+        local pp, key = row.person, row.key
+        local m = key and ns.Guild.Get(key)
+        local canInvite = m ~= nil and row.state == "online"
+        local canWhisper = m ~= nil and m.online and key ~= ns.me
+        local items, acts = {}, {}
+        local function Add(label, ok, act)
+            items[#items + 1] = ok and label or (GREY .. label .. "|r")
+            acts[#acts + 1] = ok and act or false
+        end
+        Add(L.INVITE, canInvite, function() T().Invite(key); UI.Dirty() end)
+        Add(L.WHISPER, canWhisper, function() ns.Whisper.Open(m) end)
+        Add(L.RTEAMS_MENU_WHO, true, function() v.OpenLink(row, pp) end)
+        v.menu.Open(row, items, function(i)
+            if acts[i] then acts[i]() end
+        end)
+    end
 
     function v.OpenLink(row, person)
         local lb = v.linkBox
@@ -243,7 +266,7 @@ function UI.RaidTeamsRefresh(p)
     v.back:SetShown(v.raidId ~= nil)
     v.prev:SetShown(#list > 1 and not v.raidId); v.next:SetShown(#list > 1 and not v.raidId)
     v.prev:SetEnabled(v.raid > 1); v.next:SetEnabled(v.raid < #list)
-    v.title:SetText(r.title)
+    v.title:SetText(ns.RaidData.IconText(ns.RaidPlan.RaidFromTitle(r.title), 20) .. " " .. r.title)
     local when = r.start > 0 and (UI.DayText(r.start) .. ", " .. UI.TimeText(r.start)) or ""
     local parts = { when }
     if r.leader ~= "" then parts[#parts + 1] = string.format(L.RTEAMS_LEADER, r.leader) end
@@ -300,7 +323,6 @@ function UI.RaidTeamsRefresh(p)
             local tip = { pp.name }
             if m then
                 tip[#tip + 1] = string.format(how == "link" and L.RTEAMS_TIP_LINKED or L.RTEAMS_TIP_GUESSED, m.name)
-                if state == "online" then tip[#tip + 1] = L.RTEAMS_TIP_INVITE end
             else
                 tip[#tip + 1] = how == "none" and L.RTEAMS_TIP_NONE or L.RTEAMS_TIP_UNMATCHED
             end

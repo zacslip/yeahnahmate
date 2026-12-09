@@ -11,7 +11,8 @@
 --   every boss pull: id, name, start, end, kill or wipe, who was there at a kill (indexes into members,
 --   none = everyone), the group's meter totals (dd damage, hd healing, td taken, dn deaths,
 --   md the meter's fight length); loot from the loot lines (item, quality, which boss or trash, the looter's class);
---   gold (about: my share times the group); the raid post it belongs to (its time, In and sign-up counts).
+--   gold (about: my share times the group); the raid post it belongs to (its time, In and sign-up counts):
+--   a raid posted in the addon, else the Discord raid and team the group is in (LinkDiscord).
 -- Nothing comes from the combat log (Blizzard's only on Forever). Fight numbers come from the game's own
 -- damage meter (C_DamageMeter, readable: meter probes 4 Dec), read once the fight is over, and kept as
 -- group totals only: damage, healing, damage taken, deaths. No player's own numbers are kept or sent.
@@ -185,7 +186,46 @@ local function FindPost(code)
     return best, bestE, bestAt
 end
 
-local function RoleOf(key, post, at)
+-- A Discord raid record link: p = "d:<raid id>" or "d:<raid id>/<team number>".
+local function DiscordId(n)
+    return type(n.p) == "string" and n.p:match("^d:(%d+)") or nil
+end
+
+local function Killed(n)
+    for _, e in ipairs(n.e) do if e.o == 1 then return true end end
+    return false
+end
+
+-- Raids organised on Discord (Zacslip, 9 Dec): link the record to the Discord raid and the team my
+-- group is in (RaidPlan.FindTeam), for the stats: pa = its start (on time), pi = placed in that team
+-- (attendance), ps = pi + the team's share of the bench (sign-up depth), roles from Discord. People
+-- drift in after zoning, so the team is picked again until the first kill. A raid posted in the
+-- addon (FindPost) wins: it's never replaced.
+local function LinkDiscord(n)
+    if n.p and not DiscordId(n) then return end
+    if n.p and Killed(n) then return end
+    local keys = { [ns.me] = true }
+    for _, p in ipairs(RN.Group()) do if p.guild and p.key then keys[p.key] = true end end
+    local f = ns.RaidPlan and ns.RaidPlan.FindTeam(n.r, Now(), keys, n.p)
+    if not f then return end
+    n.p = "d:" .. f.plan.raid.id .. (f.index and ("/" .. f.index) or "")
+    n.pa = f.plan.start
+    if f.team then
+        n.pi = #f.team.people
+        n.ps = n.pi + math.floor(f.bench / math.max(1, f.teams) + 0.5)
+    else
+        n.pi, n.ps = nil, nil
+    end
+    -- Members taken before the link (or before Discord knew them) get their Discord role.
+    local id = DiscordId(n)
+    for i, k in ipairs(n.m) do
+        if (n.ro[i] or "") == "" then n.ro[i] = ns.RaidPlan.DiscordRole(id, k) end
+    end
+end
+
+local function RoleOf(key, post, at, n)
+    local id = n and DiscordId(n)
+    if id then return ns.RaidPlan.DiscordRole(id, key) end
     local a = post and post.rs and post.rs[key]
     if a and a.at == at and (a.r == "t" or a.r == "h" or a.r == "d") then return a.r end
     return ""
@@ -220,6 +260,8 @@ function RN.Check()
         n.p, n.pa = pk, pat
         local c = Raids().Counts(pe, pat)
         n.pi, n.ps = c.total, c.total + c.signed
+    else
+        LinkDiscord(n)
     end
     RN.Nights()[n.k] = n
     RN.cur = n.k
@@ -234,6 +276,7 @@ end
 local function TakeGroup(n)
     local idx = {}
     for i, k in ipairs(n.m) do idx[k] = i end
+    LinkDiscord(n)
     local post, at
     if n.p then post, at = ns.Calendar.Store() and ns.Calendar.Store()[n.p], n.pa end
     local present, x = {}, {}
@@ -242,7 +285,7 @@ local function TakeGroup(n)
             if not idx[p.key] and #n.m < RN.MAX_M then
                 n.m[#n.m + 1] = p.key
                 n.c[#n.m] = p.class
-                n.ro[#n.m] = RoleOf(p.key, post, at)
+                n.ro[#n.m] = RoleOf(p.key, post, at, n)
                 idx[p.key] = #n.m
             end
             if p.on and idx[p.key] then present[#present + 1] = idx[p.key] end
@@ -762,11 +805,28 @@ end
 
 -- Take a night we've heard. A newer version replaces the whole night. A night from my own group with
 -- another key is the same night: I take its key (the recorder's) for mine.
+-- A copy that comes without a raid link (its recorder had no Discord data) keeps the link my own copy
+-- has: the raid, its time and counts, and roles for members it has none for.
+local function KeepLink(n, prev)
+    if n.p or not (prev and prev.p) then return end
+    n.p, n.pa, n.pi, n.ps = prev.p, prev.pa, prev.pi, prev.ps
+    local role = {}
+    for i, k in ipairs(prev.m or {}) do role[k] = prev.ro and prev.ro[i] end
+    local id = DiscordId(n)
+    for i, k in ipairs(n.m) do
+        if (n.ro[i] or "") == "" then
+            local r = (role[k] and role[k] ~= "") and role[k] or (id and ns.RaidPlan.DiscordRole(id, k)) or ""
+            n.ro[i] = r
+        end
+    end
+end
+
 function RN.Take(n, from)
     local list = RN.Nights()
     heard[n.k] = math.max(heard[n.k] or 0, #n.e)
     local cur = RN.Current()
     if cur and cur.k ~= n.k and cur.r == n.r and InMembers(n, ns.me) and math.abs(cur.at - n.at) <= RN.GAP then
+        KeepLink(n, cur)
         list[cur.k] = nil
         -- My own record follows the night to its new key (added to one already there).
         local mine = RN.Mine()
@@ -791,6 +851,7 @@ function RN.Take(n, from)
     end
     local old = list[n.k]
     if old and old.nv >= n.nv then return false end
+    KeepLink(n, old)
     n.mine = old and old.mine or nil
     list[n.k] = n
     ns.Fire("RAID_NIGHT")

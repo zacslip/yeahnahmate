@@ -49,10 +49,16 @@ local function Person(s, slot)
     return p
 end
 
+-- A Discord id (server, channel, message): 15-22 digits, else "" (it goes into a link).
+local function Snowflake(v)
+    v = Str(v)
+    return (v and v:match("^%d+$") and #v >= 15 and #v <= 22) and v or ""
+end
+
 local function Clean(r)
     if type(r) ~= "table" or not Str(r.id) then return nil end
     local out = { id = r.id, title = Str(r.title) or r.id, start = Num(r.start), leader = Str(r.leader) or "",
-        channel = Str(r.channel) or "", updated = Num(r.updated), read = Num(r.read),
+        channel = Str(r.channel) or "", server = Snowflake(r.server), chan = Snowflake(r.chan), updated = Num(r.updated), read = Num(r.read),
         hasComp = r.hasComp == true, signups = {}, slots = {} }
     for i, s in ipairs(type(r.signups) == "table" and r.signups or {}) do
         if i > MAX_PEOPLE then break end

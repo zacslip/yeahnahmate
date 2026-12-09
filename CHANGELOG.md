@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Raids are live**: the early look's example data and warnings are gone. Post a raid, sign up and Raid roll are switched on, and Stats and You show real raids.
+- Raids: each raid has its own icon beside its name in the list and on its page.
 
 ## 0.31.0
 

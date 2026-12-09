@@ -49,6 +49,25 @@ end
 local function Noon(y, m, d) return time({ year = y, month = m, day = d, hour = 12 }) end
 local function Key(t) return date("%Y-%m-%d", t) end
 
+-- A day's events: the guild's (Calendar.OnDay) and, while Discord raids show, Discord's raids
+-- (RaidPlan.OnDay: { plan, key = "d:<id>", at }, no e). By time.
+local function DayItems(y, m, d)
+    local evs = ns.Calendar.OnDay(y, m, d)
+    local dr = ns.RaidPlan.OnDay(y, m, d)
+    if #dr == 0 then return evs end
+    local out = {}
+    for _, it in ipairs(evs) do out[#out + 1] = it end
+    for _, it in ipairs(dr) do out[#out + 1] = it end
+    table.sort(out, function(a, b) if a.at ~= b.at then return a.at < b.at end return a.key < b.key end)
+    return out
+end
+
+-- A Discord raid's name with its icon (size = the icon's size).
+local function DiscordName(plan, size)
+    local info = ns.RaidPlan.RaidFromTitle(plan.title)
+    return ns.RaidData.IconText(info, size) .. " " .. (info and info.name or plan.title)
+end
+
 -- "Org bank (Orgrimmar)", "Orgrimmar", "Org bank", or nil: an event's meeting place in words.
 function UI.PlaceText(e)
     local pl, pm = ns.Calendar.Place(e)
@@ -130,13 +149,18 @@ local function BuildGrid(p)
             if not (GameTooltip and self.evs and #self.evs > 0) then return end
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             for n, item in ipairs(self.evs) do
-                local k = KindOf(item.e)
                 if n > 1 then GameTooltip:AddLine(" ") end
+                if item.plan then
+                    GameTooltip:AddLine("|c" .. KIND.r[1] .. DiscordName(item.plan) .. "|r")
+                    GameTooltip:AddLine(UI.TimeText(item.at) .. "   " .. KIND.r[2] .. " " .. L.RAIDS_DISCORD_TAG, 0.62, 0.62, 0.62)
+                else
+                local k = KindOf(item.e)
                 GameTooltip:AddLine("|c" .. k[1] .. item.e.title .. "|r")
                 GameTooltip:AddLine(UI.TimeText(item.at) .. "   " .. k[2], 0.62, 0.62, 0.62)
                 local place = UI.PlaceText(item.e)
                 if place then GameTooltip:AddLine(L.PLACE .. " " .. place, 0.4, 1, 0.4, true) end
                 if item.e.note and item.e.note ~= "" then GameTooltip:AddLine(item.e.note, 1, 1, 1, true) end
+                end
             end
             GameTooltip:Show()
         end)
@@ -216,6 +240,14 @@ local function NewCard(p, i)
         b.going:SetJustifyV("TOP")
         b:EnableMouse(true)
         b:SetScript("OnEnter", function(self)
+            if self.plan then
+                if not GameTooltip then return end
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:AddLine(DiscordName(self.plan))
+                GameTooltip:AddLine(L.CAL_DISCORD_TIP, 1, 1, 1, true)
+                GameTooltip:Show()
+                return
+            end
             local e = self.key and ns.Calendar.Store()[self.key]
             if e then UI.EventTip(self, e, self.at) end
         end)
@@ -243,6 +275,9 @@ local function NewCard(p, i)
         b.askInv = Button(b, L.ASK_INVITE, CARD_W - 20, 10, -148, function() ns.Gather.AskInvite(b.key, b.at) end)
         -- A raid is run on the Raids tab: its card only opens it there.
         b.openRaid = Button(b, L.RAIDS_OPEN, CARD_W - 20, 10, -148, function() if b.key then UI.OpenRaid(b.key) end end)
+        -- A Discord raid: the link to its Discord post, to copy (WoW can't open links).
+        b.linkLabel = Text(b, ns.GREY .. L.CAL_DISCORD_LINK .. "|r", "GameFontHighlightSmall", 12, -118, 60)
+        b.link = UI.CopyBox(b, 62, -114, CARD_W - 84)
         p.details[i] = b
         return b
 end
@@ -306,16 +341,17 @@ local function BuildForm(p)
             -- Raid: posted on the Raids tab (Raids.lua), so the button takes you there.
             local b = kindButtons[i]
             b:SetScript("OnClick", function() p.mode = nil; UI.PostRaid() end)
-            -- The Raids tab's early look (RaidPreview.lua): no posting raids yet.
-            local preview = ns.RaidPreview and ns.RaidPreview.On()
-            if preview then
-                if b.SetMotionScriptsWhileDisabled then b:SetMotionScriptsWhileDisabled(true) end
-                b:Disable()
-            end
+            -- The Raids tab's early look (RaidPreview.lua), or raids organised on Discord
+            -- (RaidPlan.DiscordMode): no posting raids. RefreshForm greys it out.
+            if b.SetMotionScriptsWhileDisabled then b:SetMotionScriptsWhileDisabled(true) end
+            f.raidKind = b
             b:SetScript("OnEnter", function(self)
                 if not GameTooltip then return end
+                local preview = ns.RaidPreview and ns.RaidPreview.On()
+                local tip = preview and L.RAIDS_PREVIEW_POST_TIP
+                    or (ns.RaidPlan.DiscordMode() and L.RAIDS_POST_DISCORD_TIP or L.KIND_RAID_TIP)
                 GameTooltip:SetOwner(self, "ANCHOR_TOP")
-                GameTooltip:AddLine(preview and L.RAIDS_PREVIEW_POST_TIP or L.KIND_RAID_TIP, 1, 1, 1, true)
+                GameTooltip:AddLine(tip, 1, 1, 1, true)
                 GameTooltip:Show()
             end)
             b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
@@ -524,6 +560,9 @@ local function RefreshForm(p)
     f.header:SetText(string.format(p.editKey and L.EDIT_EVENT_ON or L.NEW_EVENT_ON, date("%a %d %b", p.formDay)))
     f.hourStep.Refresh()
     f.minStep.Refresh()
+    if f.raidKind then
+        f.raidKind:SetEnabled(not (ns.RaidPreview and ns.RaidPreview.On()) and not ns.RaidPlan.DiscordMode())
+    end
     local roles = f.kind == "d"
     f.roles.Refresh()
     -- Stack the blocks: roles only for a dungeon, important only for Calendar moderators.
@@ -554,6 +593,41 @@ local function RefreshForm(p)
     f.unspot:SetEnabled(f.spot ~= nil or (f.place:GetText() or "") ~= "")
 end
 
+-- A Discord raid's card (Zacslip, 9 Dec): its name and icon, time and leader, In / signed up / bench
+-- and where I stand, the link to its Discord post to copy, and Open on the Raids tab (its teams).
+-- Nothing to answer here: sign-ups are on Discord.
+local function DiscordCard(b, item)
+    local plan = item.plan
+    b.key, b.at, b.picking = item.key, item.at, false
+    b.title:SetWidth(IW)
+    b.title:SetText("|c" .. KIND.r[1] .. DiscordName(plan, 16) .. "|r")
+    b.when:SetWidth(IW)
+    b.when:SetText(UI.TimeText(item.at) .. "   " .. ns.GREY .. KIND.r[2] .. " " .. L.RAIDS_DISCORD_TAG .. "|r"
+        .. (plan.leader ~= "" and ("   " .. plan.leader) or ""))
+    b.place:SetText("")
+    b.roles:SetPoint("TOPLEFT", 12, -48)
+    b.going:SetPoint("TOPLEFT", 12, -66)
+    b.going:SetHeight(40)
+    local sum = ns.RaidPlan.Summary(plan)
+    local t = ns.RaidPlan.Teams(plan)
+    local bench, me = 0, nil
+    for _, q in ipairs(t.bench) do if q.status == "bench" then bench = bench + 1 end end
+    for _, q in ipairs(plan.people) do if q.key and q.key == ns.me then me = q end end
+    local inText = sum.noComp and L.RAIDS_DISCORD_NO_COMP
+        or (plan.size and (sum.placed .. "/" .. plan.size) or tostring(sum.placed))
+    if sum.teams > 1 then inText = inText .. " (" .. string.format(L.RAIDS_DISCORD_TEAMS, sum.teams) .. ")" end
+    b.roles:SetText(string.format(L.CAL_DISCORD_COUNTS, inText, sum.signed - bench, bench))
+    local st = me and (me.status == "in" and "in" or (me.status == "bench" and "bench" or (me.status == "signed" and "signed" or nil)))
+    local mine = st and L["RAIDS_ME_" .. string.upper(st)] or (ns.GREY .. L.RAIDS_ME_NONE .. "|r")
+    if me and me.group > 0 then mine = mine .. ns.GREY .. " " .. string.format(L.RAIDS_DISCORD_GROUP, me.group) .. "|r" end
+    b.going:SetText(mine)
+    b.link.SetValue(ns.RaidPlan.Link(plan) or "")
+    for _, btn in ipairs({ b.yes, b.maybe, b.no, b.pickT, b.pickH, b.pickD, b.pickBack, b.gather, b.askInv,
+        b.edit, b.remove, b.mute, b.modEdit, b.modRemove, b.pin }) do btn:Hide() end
+    b.openRaid:Show()
+    b:Show()
+end
+
 local function RefreshDetails(p, evs, past)
     local C = ns.Calendar
     local now = GetServerTime()
@@ -563,7 +637,12 @@ local function RefreshDetails(p, evs, past)
     p.dayScroll:SetShown(#evs > 0)
     for i, b in ipairs(p.details) do
         local item = evs[i]
-        if item then
+        b.plan = item and item.plan
+        b.link:SetShown(b.plan ~= nil)
+        b.linkLabel:SetShown(b.plan ~= nil)
+        if item and item.plan then
+            DiscordCard(b, item)
+        elseif item then
             local e, at = item.e, item.at
             if b.key ~= item.key then b.picking = false end
             b.key, b.at = item.key, at
@@ -679,7 +758,7 @@ local function Refresh(p)
             c.day = d
             local t = Noon(y, m, d)
             local k = Key(t)
-            local evs = C.OnDay(y, m, d)
+            local evs = DayItems(y, m, d)
             c.evs = evs
             local past = k < todayKey
             c.num:SetText((past and ns.GREY or "") .. d .. "|r")
@@ -687,6 +766,8 @@ local function Refresh(p)
                 local item = evs[j]
                 if j == 2 and #evs > 2 then
                     fs:SetText(ns.GREY .. "+" .. (#evs - 1) .. " " .. L.MORE .. "|r")
+                elseif item and item.plan then
+                    fs:SetText("|c" .. (past and "ff808080" or KIND.r[1]) .. DiscordName(item.plan, 12) .. "|r")
                 elseif item then
                     local kind = KindOf(item.e)
                     fs:SetText((ns.Calendar.IsImportant(item.e) and not past and (ns.GOLD .. "!|r") or "")
@@ -729,7 +810,7 @@ local function Refresh(p)
     end
     p.dayTitle:SetText(date("%A %d %B", selT))
     p.newBtn:SetEnabled(not past)
-    local evs = C.OnDay(y, m, p.sel)
+    local evs = DayItems(y, m, p.sel)
     -- Another day picked: back to the top of its list.
     local dayKey = Key(selT)
     if p.listDay ~= dayKey then p.listDay = dayKey; p.dayScroll:SetVerticalScroll(0) end

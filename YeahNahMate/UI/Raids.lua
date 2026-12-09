@@ -392,6 +392,7 @@ local function Build(p)
     p.post = WithTip(Button(p, L.RAIDS_POST_BTN, 120, PAGE_W - 120, 0, function() p.OpenForm(nil) end, 22),
         function()
             if Preview() then return { L.RAIDS_POST_BTN, L.RAIDS_PREVIEW_POST_TIP } end
+            if ns.RaidPlan.DiscordMode() then return { L.RAIDS_POST_BTN, L.RAIDS_POST_DISCORD_TIP } end
             return { L.RAIDS_POST_BTN, ns.Calendar.Full() and string.format(L.EVENT_FULL, ns.Calendar.MAX_OWN) or L.RAIDS_POST_TIP }
         end)
     -- The early look: a warning mark beside You (Stats and You show example numbers).
@@ -595,7 +596,7 @@ local function DiscordRow(r, plan, i)
     end
     for _, q in ipairs(plan.people) do if q.key and q.key == ns.me then me = q end end
     local info = ns.RaidPlan.RaidFromTitle(plan.title)
-    local name = (info and info.name or plan.title) .. ns.GREY .. " " .. L.RAIDS_DISCORD_TAG .. "|r"
+    local name = ns.RaidData.IconText(info) .. " " .. (info and info.name or plan.title) .. ns.GREY .. " " .. L.RAIDS_DISCORD_TAG .. "|r"
     local inText
     if sum.noComp then inText = ns.GREY .. L.RAIDS_DISCORD_NO_COMP .. "|r"
     else
@@ -656,7 +657,7 @@ local function RefreshList(p)
             local size = ns.Raids.Size(e)
             local inText = c.total .. "/" .. size
             if c.total > size then inText = "|cffff6060" .. inText .. "|r" end
-            local vals = { UI.DayText(it.at), UI.TimeText(it.at), ns.GOLD .. ns.Raids.Name(e) .. "|r",
+            local vals = { UI.DayText(it.at), UI.TimeText(it.at), ns.RaidData.IconText(ns.Raids.Info(e)) .. " " .. ns.GOLD .. ns.Raids.Name(e) .. "|r",
                 Who(ns.Raids.LeaderOf(e)), inText, tostring(c.signed), tostring(c.bench),
                 StatusText(ns.Raids.StatusOf(e, ns.me, it.at)) }
             if e.owner == ns.me or e.ld == ns.me then vals[8] = vals[8] .. " " .. LEADER_ICON end
@@ -703,7 +704,7 @@ local function RefreshDetail(p)
     local R = ns.Raids
     local canLead = R.CanLead(e)
     p.canLead = canLead
-    d.title:SetText(ns.GOLD .. R.Name(e) .. "|r " .. ns.GREY .. "(" .. R.Size(e) .. ")|r")
+    d.title:SetText(ns.RaidData.IconText(R.Info(e), 20) .. " " .. ns.GOLD .. R.Name(e) .. "|r " .. ns.GREY .. "(" .. R.Size(e) .. ")|r")
     d.when:SetText(WhenText(at) .. (e.w and (ns.GREY .. "  " .. L.RAIDS_WEEKLY .. "|r") or ""))
     local leader = string.format(L.RAIDS_LEADER_LINE, Who(R.LeaderOf(e)))
     if e.ld then leader = leader .. ns.GREY .. "  " .. string.format(L.RAIDS_POSTED_BY, e.owner) .. "|r" end
@@ -912,7 +913,7 @@ local function Refresh(p)
     local preview = Preview()
     if preview then ns.RaidPreview.Seen() end
     p.post:SetShown(listView)
-    p.post:SetEnabled(not preview and not ns.Calendar.Full())
+    p.post:SetEnabled(not preview and not ns.Calendar.Full() and not ns.RaidPlan.DiscordMode())
     p.youMark:SetShown(preview)
     p.list:SetShown(listView and not form and not detail and not dsel)
     p.detail:SetShown(detail and true or false)
@@ -961,7 +962,7 @@ end
 -- Open the Raids tab's Post a raid form (the Calendar's Raid button).
 function UI.PostRaid()
     if View() ~= "all" then ns.settings.raidView = "all" end
-    -- The early look: no posting; the Raids tab opens on its example raids.
+    -- The early look, or raids organised on Discord: no posting; the Raids tab opens on its list.
     UI.Open("raids")
-    if thePage then thePage.OpenForm(nil) end
+    if thePage and not ns.RaidPlan.DiscordMode() then thePage.OpenForm(nil) end
 end

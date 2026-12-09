@@ -105,7 +105,7 @@ check(rows[2].cells[5]:GetText():find(L.RAIDS_DISCORD_NO_COMP, 1, true), "the se
 rows[1]:Click(); Tick(1)
 local v = p.teams
 check(v:IsShown() and not p.list:IsShown() and not p.detail:IsShown(), "a click opens its teams page")
-check(v.title:GetText() == "WED - Test Deeps - 10" and v.info:GetText():find("Leader Lead Person", 1, true), "the raid's title and leader")
+check(v.title:GetText():find("WED - Test Deeps - 10", 1, true) and v.title:GetText():find("|T", 1, true) and v.info:GetText():find("Leader Lead Person", 1, true), "the raid's title and leader")
 check(v.back:IsShown() and not v.prev:IsShown() and not v.next:IsShown(), "< Back, no < > arrows")
 check(v.teamBtns[1]:IsShown() and v.teamBtns[3]:IsShown() and not v.teamBtns[4]:IsShown(), "three team buttons")
 check(v.teamBtns[1]:GetText():find("2/4", 1, true), "Team A: 2 of 4 in my group")
@@ -118,6 +118,41 @@ check(v.rows[2].cells[5]:GetText():find(L.RTEAMS_STATE_GROUP, 1, true), "in my g
 local before = #INVITES
 v.invite:Click(); Tick(1)
 check(#INVITES == before + 1 and INVITES[#INVITES] == "Bingo Heeler", "Invite next from the page")
+-- Clicking a name never invites (Zacslip, 9 Dec: it invited people by mistake): it opens Who is.
+before = #INVITES
+local onlineRow
+for _, r in ipairs(v.rows) do if r:IsShown() and r.key and r.state == "online" then onlineRow = onlineRow or r end end
+check(onlineRow ~= nil, "a guildie online and not in my group is on the team")
+if onlineRow then onlineRow:Click(); Tick(1) end
+check(#INVITES == before, "clicking an online guildie's name invites nobody")
+check(v.linkBox:IsShown(), "it opens Who is")
+v.linkBox.close:Click(); Tick(1)
+check(not v.linkBox:IsShown(), "Who is has an x to close it")
+-- Right-click: a menu (Invite, Whisper, Who is). Opening it invites nobody; picking Invite does.
+if onlineRow then onlineRow:Click("RightButton"); Tick(1) end
+local menu = v.menu
+check(menu:IsShown() and not v.linkBox:IsShown() and #INVITES == before, "right-click: the menu, no invite yet")
+check(menu.rows[1].text:GetText() == L.INVITE and menu.rows[2].text:GetText() == L.WHISPER
+    and menu.rows[3].text:GetText() == L.RTEAMS_MENU_WHO and not menu.rows[4]:IsShown(), "Invite, Whisper, Who is this?")
+local whispered
+local open = ns.Whisper.Open
+ns.Whisper.Open = function(m) whispered = m and m.name end
+menu.rows[2]:Click(); Tick(1)
+check(whispered == onlineRow.key and not menu:IsShown(), "Whisper opens a whisper to them")
+ns.Whisper.Open = open
+onlineRow:Click("RightButton"); Tick(1)
+menu.rows[1]:Click(); Tick(1)
+check(#INVITES == before + 1 and INVITES[#INVITES] == onlineRow.key, "picking Invite invites them")
+onlineRow:Click("RightButton"); Tick(1)
+check(menu.rows[1].text:GetText():find(L.INVITE, 1, true) and menu.rows[1].text:GetText() ~= L.INVITE,
+    "just invited: Invite greyed")
+menu.rows[1]:Click(); Tick(1)
+check(#INVITES == before + 1, "a greyed Invite does nothing")
+onlineRow:Click("RightButton"); Tick(1)
+menu.rows[3]:Click(); Tick(1)
+check(v.linkBox:IsShown() and v.linkBox.title:GetText():find(onlineRow.person.name, 1, true), "Who is this? opens Who is")
+v.linkBox.close:Click(); Tick(1)
+check(not v.hint:GetText():find("to invite them", 1, true), "the hint doesn't say a click invites")
 v.teamBtns[2]:Click(); Tick(1)
 check(v.rows[2].person.name == "Stranger" and v.rows[2].cells[3]:GetText():find(L.RTEAMS_UNMATCHED, 1, true), "Stranger: Click to link")
 v.rows[2]:Click(); Tick(1)
@@ -128,8 +163,8 @@ v.linkBox.rows[1]:Click(); Tick(1)
 check(not v.linkBox:IsShown() and M("Stranger") == "Chilli Heeler", "a click links them")
 check(v.rows[2].cells[3]:GetText():find("Chilli Heeler", 1, true) and not v.rows[2].cells[3]:GetText():find("?", 1, true),
     "shown linked, no ?")
-v.rows[1]:Click("RightButton"); Tick(1)
-check(v.linkBox:IsShown() and v.linkBox.edit:GetText() == "Bandit Heeler", "right-click opens the box with the match")
+v.rows[1]:Click(); Tick(1)
+check(v.linkBox:IsShown() and v.linkBox.edit:GetText() == "Bandit Heeler", "a click opens the box with the match")
 v.linkBox.notGuildie:Click(); Tick(1)
 check(M("Bandit - Tank") == nil and v.rows[1].cells[3]:GetText():find(L.RTEAMS_UNMATCHED, 1, true), "Not a guildie")
 
@@ -143,7 +178,7 @@ check(FAKE.raid == true, "Make raid converts")
 v.back:Click(); Tick(1)
 check(p.list:IsShown() and not v:IsShown() and p.sel == nil, "< Back: the Raids list again")
 p.list.rows[2]:Click(); Tick(1)
-check(v.title:GetText() == "SAT - Test Lair - 20" and v.info:GetText():find(L.RTEAMS_NO_COMP, 1, true), "the second raid: no comp yet")
+check(v.title:GetText():find("SAT - Test Lair - 20", 1, true) and v.info:GetText():find(L.RTEAMS_NO_COMP, 1, true), "the second raid: no comp yet")
 check(v.teamBtns[1]:GetText():find(L.RTEAMS_NOT_PLACED, 1, true), "only Not placed")
 
 -- The open raid went from the data: says so, Back still there.

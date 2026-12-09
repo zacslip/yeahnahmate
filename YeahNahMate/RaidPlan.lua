@@ -131,6 +131,40 @@ function RP.All(now)
     return out
 end
 
+-- Discord mode: Discord raids are showing (Teams on and the app's data here). Raids are organised on
+-- Discord then, so Post a raid greys out (Zacslip, 9 Dec); everyone else posts as before.
+function RP.DiscordMode()
+    if ns.RaidPreview and ns.RaidPreview.On() then return false end
+    return ns.RaidTeams.On() and #ns.RaidTeams.Raids() > 0
+end
+
+-- The Discord raids starting on a day (local time), for the Calendar: { plan, key, at }, by start.
+-- Past ones too (a past day still shows what was on), as long as the app still has them.
+function RP.OnDay(y, m, d)
+    local out = {}
+    if not ns.RaidTeams.On() then return out end
+    for _, r in ipairs(ns.RaidTeams.Raids()) do
+        local t = date("*t", r.start)
+        if t.year == y and t.month == m and t.day == d then
+            local plan = RP.FromDiscord(r)
+            out[#out + 1] = { plan = plan, key = plan.id, at = plan.start }
+        end
+    end
+    table.sort(out, function(a, b) if a.at ~= b.at then return a.at < b.at end return a.key < b.key end)
+    return out
+end
+
+-- A link back to a Discord raid, for the Calendar card to copy: its post in Discord (Raid-Helper's
+-- raid id is the post's message id) when the app saved the channel, else Raid-Helper's Web View.
+function RP.Link(plan)
+    local r = plan and plan.raid
+    if not (r and r.id and r.id:match("^%d+$")) then return nil end
+    if r.server ~= "" and r.chan ~= "" then
+        return "https://discord.com/channels/" .. r.server .. "/" .. r.chan .. "/" .. r.id
+    end
+    return "https://raid-helper.xyz/event/" .. r.id
+end
+
 ---------------------------------------------------------------------------------------------------
 -- Teams and the bench
 
@@ -175,6 +209,51 @@ function RP.Teams(plan)
         end
     end
     return { teams = teams, bench = bench, away = away }
+end
+
+-- The Discord raid and team a raid record belongs to (Zacslip, 9 Dec: raids are organised on Discord,
+-- so the stats link to Discord's raids): a Discord raid of the same raid (code) starting within 3 hours
+-- of now, and of its teams the one with the most of my group in it (keys = set of guildie keys, me
+-- included). A tie goes to the team already picked (keep = the record's link, "d:<id>/<n>"), then to
+-- the first team, and between raids to the one starting nearer now. Returns
+--   { plan, team (or nil when nobody in my group is placed), index, teams (how many), bench } or nil.
+function RP.FindTeam(code, now, keys, keep)
+    if not (code and ns.RaidTeams.On()) then return nil end
+    local best, bestN, bestD
+    for _, r in ipairs(ns.RaidTeams.Raids()) do
+        local d = math.abs(r.start - now)
+        if d <= PAST then
+            local plan = RP.FromDiscord(r)
+            if plan.rd == code then
+                local t = RP.Teams(plan)
+                local pick, pickI, pickN = nil, nil, 0
+                for i, team in ipairs(t.teams) do
+                    local n = 0
+                    for _, p in ipairs(team.people) do if p.key and keys[p.key] then n = n + 1 end end
+                    local kept = n > 0 and n == pickN and keep == ("d:" .. r.id .. "/" .. i)
+                    if n > pickN or kept then pick, pickI, pickN = team, i, n end
+                end
+                if not best or pickN > bestN or (pickN == bestN and d < bestD) then
+                    best = { plan = plan, team = pick, index = pickI, teams = #t.teams, bench = #t.bench }
+                    bestN, bestD = pickN, d
+                end
+            end
+        end
+    end
+    return best
+end
+
+-- A Discord person's role (t, h, d or "") in a raid by its id, for the record's member roles.
+function RP.DiscordRole(id, key)
+    for _, r in ipairs(ns.RaidTeams.Raids()) do
+        if r.id == id then
+            for _, p in ipairs(RP.FromDiscord(r).people) do
+                if p.key == key then return p.role or "" end
+            end
+            return ""
+        end
+    end
+    return ""
 end
 
 -- What the Raids list shows for a plan: placed, signed up (incl. bench), away, teams (0 = no comp).
