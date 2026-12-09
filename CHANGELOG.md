@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.32.1
+
+- Raids > Teams: the grey "off" at the end of a row is gone. Someone offline already shows with a grey name.
+
 ## 0.32.0
 
 - **Raids are live**: the early look's example data and warnings are gone. Raid roll is switched on, and Stats and You show real raids. Raids are organised on the guild Discord, so Post a raid stays greyed out.

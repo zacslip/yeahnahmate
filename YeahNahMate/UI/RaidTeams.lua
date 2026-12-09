@@ -4,7 +4,7 @@
 --          leader, channel, when it was read. The old < > raid arrows stay only for a page with no raidId.
 --   Teams: a button per team (Team A, Team B, ..., Not placed) with how many are matched.
 --   List:  two columns: group, Discord name, the guildie it matched (class colour, grey offline;
---          "?" = guessed from the name), spec, and a state (in group, invited, offline).
+--          "?" = guessed from the name), spec, and a state (you, in group, invited; offline shows nothing).
 --          A click opens a menu: Invite (only for someone listed in the raid), Whisper, Who is this?
 --          (the link box: the guild master and managers change it, everyone else sees it). Invite
 --          next (listed only) / Make raid on the right.
@@ -41,7 +41,7 @@ end
 
 local STATE_TEXT = {
     me = GREEN .. L.RTEAMS_STATE_ME .. "|r", group = GREEN .. L.RTEAMS_STATE_GROUP .. "|r",
-    invited = "|cffe6c35c" .. L.RTEAMS_STATE_INVITED .. "|r", offline = GREY .. L.RTEAMS_STATE_OFF .. "|r",
+    invited = "|cffe6c35c" .. L.RTEAMS_STATE_INVITED .. "|r",   -- offline: no word (the name is grey)
 }
 
 -- Ready for the raid (Raids.StatusFor, from the guildie's own addon): a short mark after their
