@@ -739,7 +739,6 @@ local function RefreshDetails(p, evs, past)
 end
 
 local function Refresh(p)
-    local C = ns.Calendar
     local now = date("*t")
     local y, m = now.year, now.month + p.offset
     while m > 12 do m = m - 12; y = y + 1 end
