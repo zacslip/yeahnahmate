@@ -1344,12 +1344,12 @@ local function Shape(v, depth, max)
     if issecretvalue and issecretvalue(v) then return "SECRET" end
     if type(v) ~= "table" then return type(v) .. ":" .. tostring(v):sub(1, 40) end
     if (depth or 0) >= (max or 2) then return "table" end
-    local parts, n = {}, 0
+    local bits, n = {}, 0
     for k, x in pairs(v) do
         n = n + 1
-        if n <= 12 then parts[#parts + 1] = tostring(k) .. "=" .. Shape(x, (depth or 0) + 1, max) end
+        if n <= 12 then bits[#bits + 1] = tostring(k) .. "=" .. Shape(x, (depth or 0) + 1, max) end
     end
-    return "{" .. table.concat(parts, ", ") .. (n > 6 and (", ... " .. n .. " keys") or "") .. "}"
+    return "{" .. table.concat(bits, ", ") .. (n > 6 and (", ... " .. n .. " keys") or "") .. "}"
 end
 -- Round 2 (4 Dec: the plain calls need arguments): every meter type and session type the game lists,
 -- and the real reads with them, for the newest fight. Shapes show whether the numbers are secret.
