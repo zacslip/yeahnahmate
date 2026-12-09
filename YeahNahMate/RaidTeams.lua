@@ -102,7 +102,7 @@ function T.Load()
         if i > MAX_RAIDS then break end
         raids[#raids + 1] = Clean(r)
     end
-    table.sort(raids, function(a, b) return a.start < b.start end)
+    table.sort(raids, function(x, y) return x.start < y.start end)
     return raids
 end
 
