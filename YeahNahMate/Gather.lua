@@ -66,7 +66,7 @@ function G.GroupKeys()
     local n = GetNumGroupMembers and GetNumGroupMembers() or 0
     local prefix = (IsInRaid and IsInRaid()) and "raid" or "party"
     for i = 1, math.max(n, 4) do
-        local k = ns.UnitKey(prefix .. i)
+        local k = ns.Guild.UnitMember(prefix .. i)     -- matched to the roster (Teams' "in", 10 Dec)
         if k and k ~= ns.me then keys[k] = true end
     end
     if ns.Sim and ns.Sim.Joined then for k in pairs(ns.Sim.Joined()) do keys[k] = true end end

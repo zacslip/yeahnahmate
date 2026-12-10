@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.32.4
+
+- Raids: green drops from trash are now kept in the raid loot too (before, trash only kept blue and better).
+- Raids: loot that drops between boss pulls reaches the guild a couple of minutes later. Before, a group farming trash had loot nobody else saw until their next boss pull.
+- Raids: guildies in a raid group are recognised more reliably. Some raid records counted only the person recording as a guildie.
+
 ## 0.32.3
 
 - Raids > Teams: when Invite next is greyed, hover it to see why (how many aren't linked, are offline or were just invited). Someone who didn't answer an invite can be invited again after a minute without a reload. A full party gets a reminder to click Make raid first.

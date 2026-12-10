@@ -100,7 +100,7 @@ check(#Sent("RN", before + 1) == 0, "the recorder's copy came: I send nothing")
 check(RN.cur == theirs.n and RN.Current().mine, "my night now has the recorder's key")
 n = RN.Current()
 
--- Loot: a boss drop (just after the kill), a trash rare, a trash uncommon (not kept), coin.
+-- Loot: a boss drop (just after the kill), a trash rare, a trash uncommon (kept too, Zacslip 10 Dec), coin.
 FireEvent("CHAT_MSG_LOOT", "Bluey Heeler receives loot: " .. Link(5001, 4) .. ".")
 FireEvent("CHAT_MSG_LOOT", "You receive loot: " .. Link(5002, 2) .. "x2.")
 check(#n.l == 2 and n.l[1].e == 2 and n.l[1].c == "WARRIOR" and n.l[1].q == 4, "a boss epic: from the kill, Bluey's class")
@@ -108,7 +108,8 @@ check(n.l[2].c == "SHAMAN" and n.l[2].e == 2, "my own uncommon right after the k
 Tick(RN.LOOT_WIN + 10)
 FireEvent("CHAT_MSG_LOOT", "Chilli Heeler receives loot: " .. Link(5003, 2) .. ".")
 FireEvent("CHAT_MSG_LOOT", "Chilli Heeler receives loot: " .. Link(5004, 3) .. ".")
-check(#n.l == 3 and n.l[3].e == 0 and n.l[3].c == "PRIEST", "later: trash rare kept, trash uncommon not")
+check(#n.l == 4 and n.l[3].e == 0 and n.l[3].q == 2 and n.l[4].e == 0 and n.l[4].q == 3 and n.l[3].c == "PRIEST",
+    "later: trash uncommon and rare both kept")
 FireEvent("CHAT_MSG_MONEY", "Your share of the loot is 1 Gold, 20 Silver.")
 check(n.g == 12000 * 3, "coin: my share times the group (" .. tostring(n.g) .. ")")
 
@@ -126,7 +127,18 @@ check(#Sent("RN", before + 1) == 0, "the boss lock is on: held")
 FAKE.chatLocked = false
 Tick(5)
 local out = Sent("RN", before + 1)
-check(#out == 1 and #out[1].e == 3 and #out[1].l == 3 and out[1].n == theirs.n, "sent once the lock lifts: the whole night")
+check(#out == 1 and #out[1].e == 3 and #out[1].l == 4 and out[1].n == theirs.n, "sent once the lock lifts: the whole night")
+check(type(out[1].dg) == "string" and out[1].dg:find("roster", 1, true), "it says how the group's names matched (" .. tostring(out[1].dg) .. ")")
+-- Loot between pulls goes out too, once, LOOT_SEND later (a trash run's loot reached nobody, 10 Dec).
+Tick(RN.LOOT_SEND + 1)                   -- (the earlier loot's send goes first)
+before = #OUT
+FireEvent("CHAT_MSG_LOOT", "Chilli Heeler receives loot: " .. Link(5005, 2) .. ".")
+FireEvent("CHAT_MSG_LOOT", "Chilli Heeler receives loot: " .. Link(5006, 2) .. ".")
+Tick(RN.LOOT_SEND - 5)
+check(#Sent("RN", before + 1) == 0, "trash loot: not sent at once")
+Tick(10)
+out = Sent("RN", before + 1)
+check(#out == 1 and #out[1].l == 6, "trash loot: one send a couple of minutes later, with both drops")
 check(out[1].nv > theirs.nv, "with a newer version")
 
 -- Someone else's night: must be in it; newer wins; junk dropped.

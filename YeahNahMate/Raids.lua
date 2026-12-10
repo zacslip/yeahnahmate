@@ -28,7 +28,7 @@ function Raids.Units()
     local n = GetNumGroupMembers and GetNumGroupMembers() or 0
     for i = 1, raid and n or math.max(n - 1, 4) do
         local u = (raid and "raid" or "party") .. i
-        local k = ns.UnitKey(u)
+        local k = ns.Guild.UnitMember(u)          -- matched to the roster (a raid's names, 10 Dec)
         if k and not out[k] then out[k] = u end
     end
     for k in pairs(SimJoined() or {}) do out[k] = out[k] or "sim" end

@@ -128,6 +128,34 @@ end
 
 function Guild.Get(full) return Guild.members[full] end
 
+-- A group member's key, matched to my roster (10 Dec: raid records from two recorders counted only
+-- the recorder as a guildie, everyone else "not in the guild"). ns.UnitKey first; if that isn't on
+-- the roster but the game says they're in my guild (UnitIsInMyGuild, or it won't say), the one
+-- guildie with that first name (and class, if several share it) is them.
+-- Returns key, inGuild (true / false / nil = the game wouldn't say), how ("roster", "first", "game", nil).
+function Guild.UnitMember(unit)
+    local key = ns.UnitKey(unit)
+    if not key then return nil, nil, nil end
+    if Guild.members[key] then return key, true, "roster" end
+    local inGuild = ns.Public(UnitIsInMyGuild and UnitIsInMyGuild(unit), "boolean")
+    if inGuild == false then return key, false, nil end
+    local first = key:match("^(%S+)")
+    first = first and first:lower()
+    local _, class = UnitClass(unit)
+    class = ns.Public(class, "string")
+    local found, byClass, nFound, nClass = nil, nil, 0, 0
+    for k, m in pairs(Guild.members) do
+        local f = k:match("^(%S+)")
+        if f and f:lower() == first then
+            found, nFound = k, nFound + 1
+            if class and m.class == class then byClass, nClass = k, nClass + 1 end
+        end
+    end
+    if nFound == 1 then return found, true, "first" end
+    if nClass == 1 then return byClass, true, "first" end
+    return key, inGuild, inGuild and "game" or nil
+end
+
 -- Sim mode: a list of fake members (or nil to remove them), then a fresh read.
 function Guild.SetFakes(list)
     fakes = list

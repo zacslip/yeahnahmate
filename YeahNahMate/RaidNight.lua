@@ -20,7 +20,7 @@
 --
 -- Messages:
 --   RN  { n, r, at, p, pa, pi, ps, m, c, ro, x, e, l, g, nv }   the whole night (newer nv wins). GUILD
---       after each pull ends, from the night's recorder only: the group leader if they have the addon,
+--       after each pull ends (and LOOT_SEND after new loot), from the night's recorder only: the group leader if they have the addon,
 --       else the loot master, else the first addon user in the group. Everyone else in the group sends
 --       their own copy only if nothing came within FALLBACK seconds. Held during a boss fight (Comm).
 --   RNP { n, nv, i, of, s }   a record too big for one message (8 KB, Comm.lua): the RN message,
@@ -144,8 +144,9 @@ function RN.Group()
             local _, class = UnitClass(unit)
             local on = true
             if UnitIsConnected and unit ~= "player" then on = Public(UnitIsConnected(unit), "boolean") ~= false end
+            local inGuild = unit ~= "player" and select(2, ns.Guild.UnitMember(unit)) or nil
             out[#out + 1] = { key = key, unit = unit, class = Public(class, "string") or "?",
-                guild = key == ns.me or ns.Guild.IsMember(key), on = on }
+                guild = key == ns.me or ns.Guild.IsMember(key) or inGuild == true, on = on }
         end
     end
     table.sort(out, function(a, b) return a.key < b.key end)
@@ -299,6 +300,18 @@ local function TakeGroup(n)
         end
     end
     if #x > #n.x then n.x = x end            -- the most raiders from outside the guild seen at once
+    -- How the group's names matched the roster (dg, shared): "20: 3 roster, 15 first, 2 game, 0 none".
+    -- Raid records counted only the recorder as a guildie (10 Dec); this shows why on the next ones.
+    local c = { roster = 0, first = 0, game = 0, none = 0 }
+    local total = 0
+    for _, unit in pairs(Raids().Units()) do
+        if unit ~= "player" and unit ~= "sim" then
+            local _, _, how = ns.Guild.UnitMember(unit)
+            c[how or "none"] = (c[how or "none"] or 0) + 1
+            total = total + 1
+        end
+    end
+    n.dg = string.format("%d: %d roster, %d first, %d game, %d none", total, c.roster, c.first, c.game, c.none)
     table.sort(present)
     return present, #present == #n.m
 end
@@ -309,7 +322,7 @@ local heard = {}                 -- night key -> pulls in the newest copy heard 
 local function Packed(n)
     -- Only these fields go: my own numbers (raidMe) are never part of a night.
     return { t = "RN", n = n.k, r = n.r, zn = n.zn, at = n.at, p = n.p, pa = n.pa, pi = n.pi, ps = n.ps, m = n.m, c = n.c,
-        ro = n.ro, x = n.x, e = n.e, l = n.l, g = n.g, nv = n.nv }
+        ro = n.ro, x = n.x, e = n.e, l = n.l, g = n.g, nv = n.nv, dg = n.dg }
 end
 
 local Ser = LibStub("AceSerializer-3.0")
@@ -673,7 +686,8 @@ local function ClassOfLooter(name)
     return "?"
 end
 
--- Uncommon and better from a boss, rare and better from trash (greys and whites aren't worth keeping).
+-- Uncommon (green) and better, from a boss or trash (Zacslip, 10 Dec: keep trash greens too; greys
+-- and whites aren't worth keeping).
 function RN.OnLoot(link, looter)
     local n = RN.Check()
     if not n or type(link) ~= "string" then return false end
@@ -681,7 +695,7 @@ function RN.OnLoot(link, looter)
     local q = ns.ItemQuality(link) or 0
     if not id then return false end
     local src = Source(n)
-    if q < (src > 0 and 2 or 3) then return false end
+    if q < 2 then return false end
     if #n.l >= RN.MAX_L then return false end
     -- Who got it, by name (Zacslip, 9 Dec: names on loot across the stats).
     local w = type(looter) == "string" and looter ~= "" and ns.Key((looter:gsub("[|%c]", ""))) or nil
@@ -691,8 +705,23 @@ function RN.OnLoot(link, looter)
         if #me.l < RN.MAX_L then me.l[#me.l + 1] = { i = id, q = q, b = src > 0 and n.e[src].n or nil } end
     end
     n.lt, n.nv = Now(), math.max(Now(), n.nv + 1)
+    RN.LootChanged(n)
     ns.Fire("RAID_NIGHT")
     return true
+end
+
+-- Loot between pulls goes out too (10 Dec: a group farming trash after its last pull had loot nobody
+-- else saw): the recorder sends the record LOOT_SEND after new loot, one send for everything in that
+-- time. A pull ending sends it anyway.
+RN.LOOT_SEND = 120
+local lootTimer
+function RN.LootChanged(n)
+    if lootTimer or n.dev then return end
+    lootTimer = C_Timer.NewTimer(RN.LOOT_SEND, function()
+        lootTimer = nil
+        local cur = RN.cur and RN.Nights()[RN.cur]
+        if cur and RN.Recorder() == ns.me then RN.Send(cur) end
+    end)
 end
 
 -- "1 Gold, 2 Silver, 3 Copper" in the game's own words -> copper.
@@ -767,7 +796,8 @@ function RN.Clean(msg)
     local at, nv = Num(msg.at, 0, now + 600), Num(msg.nv, 0, now + 600)
     if not at or not nv or at < now - RN.KEEP_DAYS * DAY then return nil end
     local n = { k = msg.n, r = msg.r, at = at, nv = nv, lt = at, m = {}, c = {}, ro = {}, x = {}, e = {}, l = {},
-        g = Num(msg.g, 0, 2 ^ 40) or 0, zn = msg.r == RN.OTHER and ns.CutLetters(msg.zn, 40) or nil }
+        g = Num(msg.g, 0, 2 ^ 40) or 0, zn = msg.r == RN.OTHER and ns.CutLetters(msg.zn, 40) or nil,
+        dg = type(msg.dg) == "string" and ns.CutLetters(msg.dg, 60) or nil }
     if type(msg.p) == "string" and #msg.p <= 80 then n.p = msg.p; n.pa = Num(msg.pa, 0, now + 30 * DAY) end
     n.pi, n.ps = Num(msg.pi, 0, 200), Num(msg.ps, 0, 200)
     local seen = {}
