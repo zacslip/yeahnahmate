@@ -92,7 +92,7 @@ function T.Load()
     local shared = b and type(b.rdc) == "table" and type(b.rdc.r) == "table" and b.rdc or nil
     if shared and (not d or Num(shared.ev) > Num(d.at)) then
         d = { at = shared.ev, raids = Unpack(shared.r) }
-        T.sharedBy = shared.by
+        T.sharedBy = shared.sh or shared.by     -- sh: the app holder, when someone passed it on
     else
         T.sharedBy = nil
     end
@@ -345,6 +345,16 @@ function T.Match(p)
     return nil, nil
 end
 
+-- Not in the guild (Zacslip, 10 Dec: people signed up on Discord who have left): "none" = marked
+-- with Who is > Not in the guild, "left" = linked to a character the full roster no longer has, else nil.
+-- They stay in the list (red), but never count as matched and never get invited.
+function T.Gone(p)
+    local key, how = T.Match(p)
+    if how == "none" then return "none" end
+    if key and ns.Guild.complete and not ns.Guild.Get(key) then return "left", key end
+    return nil
+end
+
 -- Guildies whose name contains text (for the link box), online first, then A to Z.
 function T.Find(text, max)
     text = (text or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
@@ -417,7 +427,7 @@ function T.Counts(team)
     local c = { total = #team.people, matched = 0, ready = 0, group = 0 }
     for _, p in ipairs(team.people) do
         local key = T.Match(p)
-        if key then c.matched = c.matched + 1 end
+        if key and ns.Guild.Get(key) then c.matched = c.matched + 1 end
         local st = T.State(key, inGroup)
         if st == "online" then c.ready = c.ready + 1 end
         if st == "group" or st == "me" then c.group = c.group + 1 end
@@ -526,7 +536,8 @@ Unpack = function(list)
     return out
 end
 
-local function RaidMessage(rdc, raid) return { t = "BRD", k = "rdc", d = raid, ev = rdc.ev } end
+-- sh: who shared it from the app (a guildie answering a Refresh sends it on as theirs, sh keeps the name).
+local function RaidMessage(rdc, raid) return { t = "BRD", k = "rdc", d = raid, ev = rdc.ev, sh = rdc.sh or rdc.by } end
 local function SendRaids(rdc)
     for _, raid in ipairs(rdc.r) do ns.Board.Send(RaidMessage(rdc, raid)) end
 end
@@ -556,9 +567,11 @@ function T.Share()
 end
 ns.Listen("ROSTER", function() ns.Safe(T.Share) end)
 
+local heardEv, heardAt = 0, 0             -- the newest raids set heard (a Refresh answer waits on it)
 local function TakeRaids(author, msg, direct)
     local b = BoardStore()
     if not b then return false end
+    if Num(msg.ev) >= heardEv then heardEv, heardAt = Num(msg.ev), GetTime() end
     if ns.Guild.complete and author ~= ns.me and not ns.Guild.IsMember(author) then return false end
     local d = msg.d
     if type(d) ~= "table" or type(d.id) ~= "string" then return false end
@@ -573,7 +586,8 @@ local function TakeRaids(author, msg, direct)
         held.r[#held.r + 1] = d
         if direct then held.direct = true end
     elseif not held or ns.Newer(held.ev, held.direct, msg.ev, direct, true) then
-        b.rdc = { r = { d }, by = author, ev = msg.ev, direct = direct or nil }
+        local sh = type(msg.sh) == "string" and ns.Key(msg.sh) or nil
+        b.rdc = { r = { d }, by = author, ev = msg.ev, direct = direct or nil, sh = sh ~= author and sh or nil }
     else
         return false
     end
@@ -652,6 +666,65 @@ if ns.Board then
         end,
     }
 end
+
+---------------------------------------------------------------------------------------------------
+-- How old the list is, and Refresh (Zacslip, 10 Dec: guildies had an old list and no way to update it)
+--   T.ReadInfo(): when the app read Discord (the held set's ev) and who shared it.
+--   T.Refresh(): asks the guild (REQ w = "RDQ", ev = mine). Anyone online holding a newer set waits
+--   1-3 s, then sends it to the guild once, unless someone else's answer as new came first. Each
+--   asker is answered once a minute; the button can be pressed once a minute. Older versions ignore
+--   an unknown REQ. Nothing goes to the app holder (Zacslip: no ping): their button reloads instead.
+
+function T.ReadInfo()
+    local at = T.ReadAt()
+    if not at or at == 0 then return nil end
+    return at, T.sharedBy or ns.me             -- not shared to me: it's my own app's
+end
+
+T.REFRESH_GAP, T.ANSWER_GAP, T.RESULT_WAIT = 60, 60, 8
+local refreshAt, answeredTo, answerTimer = nil, {}, nil
+T.refreshResult = nil                     -- "newer" / "none" / "asking", for the page
+
+function T.CanRefresh() return not refreshAt or GetTime() - refreshAt >= T.REFRESH_GAP end
+
+function T.Refresh()
+    if not IsInGuild() or not T.CanRefresh() then return false end
+    refreshAt = GetTime()
+    local before = T.ReadInfo() or 0         -- T.ReadAt() is re-read when a newer set comes in
+    T.refreshResult = "asking"
+    ns.Comm.Send({ t = "REQ", w = "RDQ", ev = before }, "GUILD")
+    C_Timer.After(T.RESULT_WAIT, function()
+        T.refreshResult = (T.ReadInfo() or 0) > before and "newer" or "none"
+        ns.Fire("RAID_TEAMS")
+    end)
+    ns.Fire("RAID_TEAMS")
+    return true
+end
+
+local function Answer()
+    answerTimer = nil
+    local b = BoardStore()
+    if not (b and type(b.rdc) == "table" and type(b.rdc.r) == "table") then return end
+    -- Someone else's answer as new as mine came while I waited: theirs will do.
+    if heardEv >= Num(b.rdc.ev) and GetTime() - heardAt < 5 then return end
+    SendRaids(b.rdc)
+    if type(b.rdl) == "table" and (b.rdl.ev or 0) > 0 then
+        for _, m in ipairs(LinksMessages(b.rdl)) do ns.Board.Send(m) end
+    end
+    ns.Log("Refresh: sent the Discord raids to the guild")
+end
+
+ns.Comm.On("REQ", function(msg, from, channel, isSelf)
+    if msg.w ~= "RDQ" or isSelf or channel ~= "GUILD" then return end
+    if ns.Guild.complete and not ns.Guild.IsMember(from) then return end
+    local now = GetTime()
+    if answeredTo[from] and now - answeredTo[from] < T.ANSWER_GAP then return end
+    local b = BoardStore()
+    if not (b and type(b.rdc) == "table" and type(b.rdc.r) == "table" and #b.rdc.r > 0) then return end
+    if Num(b.rdc.ev) <= Num(msg.ev) then return end
+    answeredTo[from] = now
+    if not answerTimer then answerTimer = C_Timer.NewTimer(1 + math.random() * 2, function() ns.Safe(Answer) end) end
+end)
 
 --@do-not-package@
 -- Dev builds only: the saved switch counts too (/ynm dev teams on|off; the Raids bar is built once,

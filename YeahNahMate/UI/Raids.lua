@@ -97,7 +97,16 @@ local function BuildList(p)
     b.title = Text(b, "", "GameFontNormal", 10, -8, 80)
     -- Zacslip, 9 Dec: the list is new; Discord is the one to trust for now.
     b.warn = Text(b, "|T" .. ALERT_ICON .. ":14:14|t |cffffb040" .. L.RAIDS_LIST_WARN .. "|r", "GameFontNormalSmall", 92, -9, 360)
-    b.hint = Text(b, L.RAIDS_MINE_HINT, "GameFontDisableSmall", 214, -10, PAGE_W - 224, "RIGHT")
+    -- The gold-rows hint moved into the title's hover (Zacslip, 10 Dec: the room is for the Discord
+    -- list's read time and Refresh).
+    b.titleHit = CreateFrame("Frame", nil, b)
+    b.titleHit:SetPoint("TOPLEFT", 6, -4)
+    b.titleHit:SetSize(84, 20)
+    b.titleHit:EnableMouse(true)
+    b.titleHit:SetScript("OnEnter", function(self) Tip(self, { b.title:GetText() or "", L.RAIDS_MINE_HINT }) end)
+    b.titleHit:SetScript("OnLeave", NoTip)
+    b.read = Text(b, "", "GameFontNormalSmall", 400, -10, 230, "RIGHT")   -- the warning ends ~390
+    b.refresh = UI.DiscordRefreshButton(b, PAGE_W - 102, -5)
     local cols = { { L.RAIDS_COL_DAY, 8, 92 }, { L.RAIDS_COL_TIME, 102, 60 }, { L.RAIDS_COL_RAID, 164, 128 },
         { L.RAIDS_COL_LEADER, 294, 136 }, { L.RAIDS_COL_IN, 432, 56 }, { L.RAIDS_COL_SIGNED, 490, 70 },
         { L.RAIDS_COL_BENCH, 562, 50 }, { L.RAIDS_COL_ME, 614, 112 } }
@@ -645,7 +654,13 @@ local function RefreshList(p)
     local off = math.min(b.offset, math.max(0, #list - LIST_ROWS))
     b.offset = off
     b.empty:SetText(L.RAIDS_ALL_EMPTY)
-    b.hint:SetShown(#list > 0)
+    local discord = not preview and ns.RaidTeams.On()
+    -- No list yet: Refresh only (nothing says Discord until a Discord raid is known, 9 Dec rule).
+    b.read:SetShown(discord and (ns.RaidTeams.ReadInfo() ~= nil or ns.RaidTeams.refreshResult ~= nil)); b.refresh:SetShown(discord)
+    if discord then
+        b.read:SetText(UI.DiscordReadText())
+        UI.DiscordRefreshUpdate(b.refresh)
+    end
     b.empty:SetShown(#list == 0)
     for i, r in ipairs(b.rows) do
         local it = list[off + i]

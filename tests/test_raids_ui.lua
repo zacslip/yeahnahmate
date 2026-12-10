@@ -79,7 +79,7 @@ check(Raids.StatusOf(e, "Bluey Heeler") == "signed", "a second click takes Bluey
 -- Back to the list: the raid row.
 p.detail.back:Click(); Tick(1)
 check(p.list:IsShown() and p.list.rows[1]:IsShown() and p.list.rows[1].cells[3]:GetText():find("Onyxia", 1, true), "Raids lists it")
-check(p.list.rows[1].mine and p.list.rows[1].edge:IsShown() and p.list.hint:IsShown(), "it's mine: a gold row with the gold edge, and the hint says so")
+check(p.list.rows[1].mine and p.list.rows[1].edge:IsShown(), "it's mine: a gold row with the gold edge")
 check(#p.viewBtns == 5 and p.viewBtns[1]:GetText() == L.RAIDS_VIEW_ALL, "one Raids button (no My raids)")
 p.list.rows[1]:Click(); Tick(1)
 check(p.detail:IsShown() and p.sel == key, "clicking the row opens it")

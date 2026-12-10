@@ -5,6 +5,8 @@
 --   Teams: a button per team (Team A, Team B, ..., Not placed) with how many are matched.
 --   List:  two columns: group, Discord name, the guildie it matched (class colour, grey offline;
 --          "?" = guessed from the name), spec, and a state (you, in group, invited; offline shows nothing).
+--          Not in the guild (marked with Who is, or linked to someone who has left): the row stays,
+--          tinted red, "Not in the guild" for the character, and the tooltip says so.
 --          A click opens a menu: Invite (only for someone listed in the raid), Whisper, Who is this?
 --          (the link box: the guild master and managers change it, everyone else sees it). Invite
 --          next (listed only) / Make raid on the right.
@@ -19,7 +21,7 @@ local ROW_H, ROWS = 18, 14
 local COL_W = 360
 local MAX_TEAMS = 6
 local COLS = { { "grp", 4, 20 }, { "discord", 26, 104 }, { "char", 132, 120 }, { "spec", 254, 64 }, { "state", 318, 40 } }
-local GREEN, GREY = "|cff40ff40", "|cff808080"
+local GREEN, GREY, RED = "|cff40ff40", "|cff808080", "|cffff6060"
 
 local T = function() return ns.RaidTeams end
 
@@ -130,8 +132,9 @@ function UI.RaidTeamsBuild(p)
         UI.Dirty()
     end, 20)
     v.back:Hide()
-    v.title = Text(v, "", "GameFontNormalLarge", 70, -8, 454)
-    v.read = Text(v, "", "GameFontDisableSmall", PAGE_W - 220, -10, 210, "RIGHT")
+    v.title = Text(v, "", "GameFontNormalLarge", 70, -8, 340)
+    v.read = Text(v, "", "GameFontNormalSmall", PAGE_W - 340, -10, 234, "RIGHT")
+    v.refresh = UI.DiscordRefreshButton(v, PAGE_W - 102, -6)
     v.info = Text(v, "", "GameFontHighlightSmall", 10, -40, PAGE_W - 20)   -- below the title's icon
 
     v.teamBtns = {}
@@ -176,6 +179,10 @@ function UI.RaidTeamsBuild(p)
         r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         r.cells = {}
         for j, col in ipairs(COLS) do r.cells[j] = Text(r, "", "GameFontHighlightSmall", col[2], -3, col[3]) end
+        r.gone = r:CreateTexture(nil, "BACKGROUND", nil, 1)
+        r.gone:SetAllPoints()
+        r.gone:SetColorTexture(0.6, 0.08, 0.08, 0.35)
+        r.gone:Hide()
         -- Left or right click: the menu (Invite, Whisper, Who is). Clicking a name never invites anyone
         -- by itself (Zacslip, 9 Dec: names clicked to look invited people), and Who is opens only
         -- when picked (it popping up on every click was annoying).
@@ -257,12 +264,58 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Refresh
 
-local function Ago(at)
-    if not at or at == 0 then return "" end
+-- The Discord list's age and Refresh, on the Raids list and the Teams page (Zacslip, 10 Dec).
+-- The line: "Discord: read Today 9:17am (2 h ago)", orange once 6 h old; for a few seconds after a
+-- Refresh, what came of it. The button: Refresh (asks the guild), or Reload to share where the Raid
+-- Link app is installed (its Data.lua is only read at log-in or /reload).
+local OLD_AFTER, RESULT_FOR = 6 * 3600, 20
+local function ShortAgo(at)
     local mins = math.max(0, math.floor((GetServerTime() - at) / 60))
-    if mins < 60 then return string.format(L.RTEAMS_READ_MINS, mins) end
-    if mins < 48 * 60 then return string.format(L.RTEAMS_READ_HOURS, math.floor(mins / 60)) end
-    return string.format(L.RTEAMS_READ_DAYS, math.floor(mins / 1440))
+    if mins < 60 then return string.format(L.RAIDS_AGO_MINS, mins) end
+    if mins < 48 * 60 then return string.format(L.RAIDS_AGO_HOURS, math.floor(mins / 60)) end
+    return string.format(L.RAIDS_AGO_DAYS, math.floor(mins / 1440))
+end
+local resultAt, resultSeen
+function UI.DiscordReadText()
+    local res = T().refreshResult
+    if res ~= resultSeen then
+        resultSeen, resultAt = res, GetTime()
+        C_Timer.After(RESULT_FOR + 0.1, function() UI.Dirty() end)       -- back to the read time
+    end
+    if res == "asking" then return "|cffe6c35c" .. L.RAIDS_REFRESH_ASKING .. "|r" end
+    if res and resultAt and GetTime() - resultAt < RESULT_FOR then
+        return res == "newer" and (GREEN .. L.RAIDS_REFRESH_NEWER .. "|r") or ("|cffe6c35c" .. L.RAIDS_REFRESH_NONE .. "|r")
+    end
+    local at = T().ReadInfo()
+    if not at then return GREY .. L.RAIDS_READ_NONE .. "|r" end
+    -- Short to fit beside the warning: "10:15am" today, else "Wed 10:15am" (the hover has the full date).
+    local day = UI.DayText(at) == L.TODAY and "" or (date("%a", at) .. " ")
+    local text = string.format(L.RAIDS_READ, day .. UI.TimeText(at), ShortAgo(at))
+    return (GetServerTime() - at > OLD_AFTER and "|cffff9040" or "|cffd8d8d8") .. text .. "|r"
+end
+local function RefreshTip()
+    local at, by = T().ReadInfo()
+    local lines = { T().HasApp() and L.RAIDS_SHARE_RELOAD or L.RAIDS_REFRESH }
+    if at then lines[#lines + 1] = string.format(L.RAIDS_READ_TIP, UI.DayText(at) .. " " .. UI.TimeText(at), by or "?") end
+    lines[#lines + 1] = T().HasApp() and L.RAIDS_SHARE_RELOAD_TIP or L.RAIDS_REFRESH_TIP
+    if not T().HasApp() and not T().CanRefresh() then lines[#lines + 1] = GREY .. L.RAIDS_REFRESH_WAIT .. "|r" end
+    return lines
+end
+function UI.DiscordRefreshButton(parent, x, y)
+    local b = Button(parent, L.RAIDS_REFRESH, 96, x, y, function()
+        if T().HasApp() then ReloadUI() return end
+        if T().Refresh() then C_Timer.After(T().REFRESH_GAP + 0.1, function() UI.Dirty() end) end
+        UI.Dirty()
+    end, 20)
+    if b.SetMotionScriptsWhileDisabled then b:SetMotionScriptsWhileDisabled(true) end
+    b:SetScript("OnEnter", function(self) Tip(self, RefreshTip()) end)
+    b:SetScript("OnLeave", NoTip)
+    return b
+end
+function UI.DiscordRefreshUpdate(b)
+    local app = T().HasApp()
+    b:SetText(app and L.RAIDS_SHARE_RELOAD or L.RAIDS_REFRESH)
+    b:SetEnabled(app or (IsInGuild() and T().CanRefresh()))
 end
 
 local function ShowEmpty(v, text)
@@ -310,7 +363,8 @@ function UI.RaidTeamsRefresh(p)
     parts[#parts + 1] = string.format(L.RTEAMS_SIGNED, #r.signups - T().Away(r), T().Away(r))
     if not r.hasComp then parts[#parts + 1] = "|cffe6c35c" .. L.RTEAMS_NO_COMP .. "|r" end
     v.info:SetText(table.concat(parts, "   "))
-    v.read:SetText(Ago(r.read))
+    v.read:SetText(UI.DiscordReadText())
+    UI.DiscordRefreshUpdate(v.refresh)
 
     local teams = T().Teams(r)
     v.team = math.max(1, math.min(v.team or 1, math.max(1, #teams)))
@@ -344,11 +398,15 @@ function UI.RaidTeamsRefresh(p)
             local key, how = T().Match(pp)
             local m = key and ns.Guild.Get(key)
             local state = T().State(key, inGroup)
+            local gone, goneKey = T().Gone(pp)
             row.key, row.state = key, state
+            row.gone:SetShown(gone ~= nil)
             row.cells[1]:SetText(pp.group and tostring(pp.group) or "")
-            row.cells[2]:SetText(ClassColoured(pp, pp.name))
+            row.cells[2]:SetText(gone and (RED .. pp.name .. "|r") or ClassColoured(pp, pp.name))
             local char
-            if m then
+            if gone then
+                char = RED .. L.RTEAMS_GONE_CHAR .. "|r"
+            elseif m then
                 char = UI.Name(m, true) .. (how == "name" and (GREY .. " ?|r") or "")
             elseif key then
                 char = GREY .. key .. "|r"
@@ -357,11 +415,16 @@ function UI.RaidTeamsRefresh(p)
             end
             local mark, readyTip = "", nil
             if key then mark, readyTip = Ready(key, info) end
+            if gone then mark = "" end
             row.cells[3]:SetText(mark ~= "" and (char .. " " .. mark) or char)
             row.cells[4]:SetText(ClassColoured(pp, pp.spec ~= "" and pp.spec or pp.class))
             row.cells[5]:SetText(STATE_TEXT[state] or "")
             local tip = { pp.name }
-            if m then
+            if gone then
+                tip[#tip + 1] = RED .. L.RTEAMS_GONE_TIP .. "|r"
+                tip[#tip + 1] = gone == "left" and string.format(L.RTEAMS_GONE_LEFT, goneKey) or L.RTEAMS_TIP_NONE
+                readyTip = nil
+            elseif m then
                 tip[#tip + 1] = string.format(how == "link" and L.RTEAMS_TIP_LINKED or L.RTEAMS_TIP_GUESSED, m.name)
             else
                 tip[#tip + 1] = how == "none" and L.RTEAMS_TIP_NONE or L.RTEAMS_TIP_UNMATCHED

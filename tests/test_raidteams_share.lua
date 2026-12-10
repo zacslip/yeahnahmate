@@ -301,4 +301,74 @@ check(a == "20" and c == a, "Hyjal 20, groups 1-4: one team (" .. a .. ", " .. c
 a, c = Both(Comp("Some raid we don't know", { 1, 2, 4, 5 }))
 check(a == "10+10" and c == a, "a raid we can't place: split where a group is skipped, on both (" .. a .. ", " .. c .. ")")
 
+-- Refresh (Zacslip, 10 Dec: guildies had an old list and no way to update it).
+do
+    local reqs = {}
+    ns.Listen("SENT", function(msg, channel) if msg.t == "REQ" and msg.w == "RDQ" then reqs[#reqs + 1] = { m = msg, ch = channel } end end)
+    local function Ask(from, ev)
+        INJECT("YNM", Ser:Serialize({ t = "REQ", w = "RDQ", ev = ev, v = ns.PROTOCOL }), "GUILD", from)
+    end
+    -- Start as the app holder with a fresh read, shared.
+    Tick(3600, 600)
+    app.at = GetServerTime() - 1800
+    YeahNahMateLinkData = app
+    T.Load()
+    FireEvent("GUILD_ROSTER_UPDATE"); Tick(15)
+    local mine = B.Store().rdc
+    check(mine and mine.by == ns.me and #mine.r > 0, "(I hold a set I shared from the app)")
+    -- Asked by someone with an older list: one guild copy a moment later, the app holder's name kept.
+    local n0 = #Of("rdc")
+    Ask("Bluey Heeler", mine.ev - 500)
+    Tick(1)
+    check(#Of("rdc") == n0, "not at once: a short wait first")
+    Tick(4)
+    local got = #Of("rdc") - n0
+    check(got == #mine.r and Of("rdc")[#Of("rdc")].sh == ns.me, "a newer list: my raids go to the guild once, sh = who shared them")
+    -- The same asker within a minute: no second copy.
+    n0 = #Of("rdc")
+    Ask("Bluey Heeler", mine.ev - 500)
+    Tick(5)
+    check(#Of("rdc") == n0, "the same asker again within a minute: nothing")
+    -- Someone with a list as new as mine: nothing.
+    Ask("Chilli Heeler", mine.ev)
+    Tick(5)
+    check(#Of("rdc") == n0, "asker already has it: nothing")
+    -- Someone else answers first: I stay quiet.
+    Ask("Bingo Heeler", mine.ev - 500)
+    INJECT("YNM", Ser:Serialize({ t = "BRD", k = "rdc", d = mine.r[1], ev = mine.ev, v = ns.PROTOCOL }), "GUILD", "Bandit Heeler")
+    Tick(5)
+    check(#Of("rdc") == n0, "another guildie answered as new: I don't send it again")
+
+    -- The page: the read line and the button.
+    UI.Open("raids"); Tick(1)
+    local pg = UI.raidsPage
+    pg.sel = nil; pg.viewBtns[1]:Click(); Tick(1)
+    local lb = pg.list
+    check(lb.read:IsShown() and lb.read:GetText():find("Discord: read", 1, true), "the list shows when Discord was read")
+    check(lb.refresh:IsShown() and lb.refresh:GetText() == L.RAIDS_SHARE_RELOAD, "the app holder's button: Reload to share")
+
+    -- A guildie without the app: Refresh asks the guild.
+    YeahNahMateLinkData = nil
+    T.Load(); UI.Dirty(); Tick(1)
+    check(lb.refresh:GetText() == L.RAIDS_REFRESH and lb.refresh:IsEnabled(), "without the app: Refresh")
+    local held = T.ReadInfo()
+    lb.refresh:Click(); Tick(1)
+    check(#reqs == 1 and reqs[1].ch == "GUILD" and reqs[1].m.ev == held, "Refresh asks the guild, with my list's read time")
+    check(not lb.refresh:IsEnabled() and not T.Refresh(), "once a minute")
+    check(lb.read:GetText():find(L.RAIDS_REFRESH_ASKING, 1, true), "the line says it's asking")
+    Tick(T.RESULT_WAIT + 1)
+    check(T.refreshResult == "none" and lb.read:GetText():find(L.RAIDS_REFRESH_NONE, 1, true), "nobody newer: says so")
+    Tick(60)
+    check(lb.refresh:IsEnabled() and lb.read:GetText():find("Discord: read", 1, true), "a minute on: Refresh again, the read time back")
+    lb.refresh:Click(); Tick(2)
+    INJECT("YNM", Ser:Serialize({ t = "BRD", k = "rdc", d = mine.r[1], ev = held + 900, sh = "Chilli Heeler", v = ns.PROTOCOL }), "GUILD", "Bluey Heeler")
+    Tick(T.RESULT_WAIT)
+    local at, by = T.ReadInfo()
+    check(T.refreshResult == "newer" and at == held + 900 and by == "Chilli Heeler",
+        "a newer list came: shown, the app holder named (" .. tostring(T.refreshResult) .. ", " .. tostring(at and at - held) .. ", " .. tostring(by) .. ")")
+    -- Old: orange after 6 hours.
+    Tick(7 * 3600, 600); UI.Dirty(); Tick(1)
+    check(lb.read:GetText():find("|cffff9040", 1, true), "over 6 hours old: orange")
+end
+
 check(#ERRORS == 0, "no errors (" .. (ERRORS[1] or "none") .. ")")

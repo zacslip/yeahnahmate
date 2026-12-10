@@ -28,6 +28,10 @@ The API key (optional, from a Discord admin's /apikey) lets the app find every r
 Documented at https://raid-helper.xyz/documentation/api (the page is drawn by script: read it in a
 browser). The server number comes from a raid already saved. Each raid found is then read like a pasted link.
     python tools/raidlink/raidlink.py find            every coming raid (needs the key)
+    python tools/raidlink/raidlink.py watch           read again every 30 minutes (find with the key)
+
+The window does the same: while it's open it reads Discord again every 30 minutes. WoW only reads the
+data at log-in or /reload, so in game click Reload to share (Raids tab) to send the new list out.
     python tools/raidlink/raidlink.py key             is one saved?
     python tools/raidlink/raidlink.py key set         paste it (typed in hidden, never on the command line)
     python tools/raidlink/raidlink.py key clear       delete it
@@ -426,6 +430,39 @@ def find_raids(store, key, getter=get_json, now=None):
     return raids, problems
 
 
+EVERY = 30 * 60                 # the window and `watch` read Discord again this often (Zacslip, 10 Dec)
+
+
+def read_all(store, key, getter=get_json, now=None):
+    """One timed read: every coming raid with the key (new raids come, old ones go), else every saved
+    raid again. A key that fails falls back to reading the saved raids. Returns (raids, problems)."""
+    if key:
+        try:
+            return find_raids(store, key, getter, now)
+        except (ValueError, OSError) as e:
+            raids, problems = refresh(store, getter, now)
+            return raids, [f"Find all raids: {e}"] + problems
+    return refresh(store, getter, now)
+
+
+def clock(t):
+    return time.strftime("%I:%M %p", time.localtime(t)).lstrip("0")
+
+
+def watch(store, keys, every=EVERY, sleep=time.sleep, rounds=None, getter=get_json, out=print):
+    """Read Discord now and then every `every` seconds, without the window (Ctrl+C stops it)."""
+    done = 0
+    while rounds is None or done < rounds:
+        raids, problems = read_all(store, keys.load(), getter)
+        now = time.time()
+        out(f"{clock(now)}: {len(raids)} raids read. Next read {clock(now + every)}. In game: Reload to share.")
+        for p in problems:
+            out("Problem: " + p)
+        done += 1
+        if rounds is None or done < rounds:
+            sleep(every)
+
+
 def remove(store, rid):
     raids = store.load()
     left = [r for r in raids if r["id"] != rid]
@@ -445,6 +482,8 @@ def describe(r):
 
 
 def window(store, keys=None):
+    import queue
+    import threading
     import tkinter as tk
     from tkinter import ttk
 
@@ -547,8 +586,38 @@ def window(store, keys=None):
     keyEntry.bind("<Return>", on_key_save)
     keyStatus.pack(anchor="w", pady=(4, 0))
 
+    # Every 30 minutes while the window is open: read Discord again on a worker thread (the window
+    # stays usable), then show it here. WoW still needs Reload to share to pick it up.
+    timed = ttk.Label(frm, text="", wraplength=680, justify="left")
+    timed.pack(anchor="w", pady=(8, 0))
+    results = queue.Queue()
+
+    def timed_read():
+        def work():
+            try:
+                results.put(read_all(store, keys.load()))
+            except Exception as e:          # never let the timer die
+                results.put(([], [str(e)]))
+        threading.Thread(target=work, daemon=True).start()
+        timed.config(text="Reading Discord again...")
+        root.after(EVERY * 1000, timed_read)
+
+    def poll():
+        try:
+            raids, problems = results.get_nowait()
+        except queue.Empty:
+            pass
+        else:
+            now = time.time()
+            show(("Problems: " + "; ".join(problems)) if problems else "")
+            timed.config(text=f"Read Discord at {clock(now)} ({len(raids)} raids). Next read {clock(now + EVERY)}. "
+                              "In game: click Reload to share on the Raids tab.")
+        root.after(500, poll)
+
     show(f"Saving to {store.folder}")
     link.focus()
+    root.after(1000, timed_read)
+    root.after(500, poll)
     root.mainloop()
 
 
@@ -591,6 +660,8 @@ def main(argv):
                 print(describe(r))
             for p in problems:
                 print("Problem: " + p)
+        elif cmd == "watch":
+            watch(store, KeyFile())
         elif cmd == "list":
             for r in store.load():
                 print(r["id"], describe(r))

@@ -216,6 +216,30 @@ def main():
             check(KEY not in open(os.path.join(store2.folder, name), encoding="utf-8").read(),
                   f"after finding: the key isn't in {name}")
 
+        # The timed read (every 30 minutes, Zacslip 10 Dec): with the key it finds every coming raid,
+        # without it reads the saved ones again, and a key that fails falls back to that.
+        check(raidlink.EVERY == 30 * 60, "the timer is 30 minutes")
+        seen.clear()
+        raids, problems = raidlink.read_all(store2, KEY, server_getter(documented), now=NOW)
+        check(any(f"/servers/{SERVER}/events" in u for u, _, _ in seen) and [r["id"] for r in raids] == [RID, RID2],
+              "timed read with the key: find all raids")
+        seen.clear()
+        raids, problems = raidlink.read_all(store2, None, server_getter(documented), now=NOW)
+        check(not any("/servers/" in u for u, _, _ in seen) and len(raids) == 2 and problems == [],
+              "timed read without the key: the saved raids again")
+        raids, problems = raidlink.read_all(store2, KEY + "x", server_getter(documented), now=NOW)
+        check(len(raids) == 2 and problems and "didn't accept the key" in problems[0],
+              "a bad key: the saved raids are still read, and it says why")
+        lines, naps = [], []
+
+        class Keys:
+            def load(self):
+                return KEY
+        raidlink.watch(store2, Keys(), every=5, sleep=naps.append, rounds=2,
+                       getter=server_getter(documented), out=lines.append)
+        check(naps == [5] and sum("raids read" in x for x in lines) == 2,
+              "watch: reads, waits, reads again")
+
         # A redirect is never followed, so the key can't be carried to another address. Checked against
         # a real local server: /go redirects to /landed, which records any key it gets.
         import http.server

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.32.2
+
+- Raids: the top of the list shows when the Discord list was last read (orange once it's over 6 hours old). **Refresh** asks guildies who are online for a newer copy and tells you if nobody has one.
+- Raids > Teams: people signed up on Discord who aren't in the guild stay in the list but show in red, with "No longer in the guild" when you hover. Mark someone with Who is this? > **Not in the guild**, or it shows by itself when the character they were matched to has left. They aren't invited or counted.
+
 ## 0.32.1
 
 - Raids > Teams: the grey "off" at the end of a row is gone. Someone offline already shows with a grey name.
