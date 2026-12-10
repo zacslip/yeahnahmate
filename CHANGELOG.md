@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.32.3
+
+- Raids > Teams: when Invite next is greyed, hover it to see why (how many aren't linked, are offline or were just invited). Someone who didn't answer an invite can be invited again after a minute without a reload. A full party gets a reminder to click Make raid first.
+
 ## 0.32.2
 
 - Raids: the top of the list shows when the Discord list was last read (orange once it's over 6 hours old). **Refresh** asks guildies who are online for a newer copy and tells you if nobody has one.

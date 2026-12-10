@@ -153,7 +153,23 @@ function UI.RaidTeamsBuild(p)
         if team then T().InviteNext(team) end
         UI.Dirty()
     end, 22)
-    v.invite:SetScript("OnEnter", function(self) Tip(self, { L.RTEAMS_INVITE_NEXT, L.RTEAMS_INVITE_TIP }) end)
+    if v.invite.SetMotionScriptsWhileDisabled then v.invite:SetMotionScriptsWhileDisabled(true) end
+    v.invite:SetScript("OnEnter", function(self)
+        local lines = { L.RTEAMS_INVITE_NEXT, L.RTEAMS_INVITE_TIP }
+        -- Greyed: say why (the raid leader saw it grey after 6 invites, 10 Dec).
+        if not self:IsEnabled() and v.shownTeam then
+            local c = T().Why(v.shownTeam)
+            lines[#lines + 1] = "|cffe6c35c" .. L.RTEAMS_INVITE_NONE .. "|r"
+            if c.unlinked > 0 then lines[#lines + 1] = string.format(L.RTEAMS_WHY_UNLINKED, c.unlinked) end
+            if c.offline > 0 then lines[#lines + 1] = string.format(L.RTEAMS_WHY_OFFLINE, c.offline) end
+            if c.invited > 0 then lines[#lines + 1] = string.format(L.RTEAMS_WHY_INVITED, c.invited) end
+            if c.gone > 0 then lines[#lines + 1] = string.format(L.RTEAMS_WHY_GONE, c.gone) end
+        end
+        -- A full party (5) can't take more: it has to be a raid first.
+        local n = GetNumGroupMembers and GetNumGroupMembers() or 0
+        if n >= 5 and not (IsInRaid and IsInRaid()) then lines[#lines + 1] = "|cffff6060" .. L.RTEAMS_PARTY_FULL .. "|r" end
+        Tip(self, lines)
+    end)
     v.invite:SetScript("OnLeave", NoTip)
     v.makeRaid = Button(v, L.MAKE_RAID, 104, PAGE_W - 112, -52, function()
         ns.Gather.MakeRaid()

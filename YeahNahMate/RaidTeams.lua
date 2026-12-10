@@ -391,6 +391,9 @@ function T.Invite(key)
     invited[key] = GetTime()
     ns.UI.Invite(m)
     ns.Fire("RAID_TEAMS")
+    -- Not answered in a minute: they can be invited again, so redraw then (the raid leader saw Invite
+    -- next stay grey, 10 Dec).
+    C_Timer.After(INVITE_GAP + 0.5, function() ns.Fire("RAID_TEAMS") end)
     return true
 end
 
@@ -408,6 +411,24 @@ function T.InviteNext(team)
     local key = T.Next(team)
     if key then T.Invite(key) end
     return key
+end
+
+-- Why nobody's left to invite on a team: how many aren't linked, aren't in the guild, are offline,
+-- or were invited under a minute ago (for Invite next's hover).
+function T.Why(team)
+    local inGroup = ns.Gather.GroupKeys()
+    local c = { unlinked = 0, gone = 0, offline = 0, invited = 0 }
+    for _, p in ipairs(team.people) do
+        local key = T.Match(p)
+        if T.Gone(p) then c.gone = c.gone + 1
+        elseif not key then c.unlinked = c.unlinked + 1
+        else
+            local st = T.State(key, inGroup)
+            if st == "offline" then c.offline = c.offline + 1
+            elseif st == "invited" then c.invited = c.invited + 1 end
+        end
+    end
+    return c
 end
 
 -- Am I in this raid: matched to someone in a team or Not placed (not Away)? Only they get Invite.

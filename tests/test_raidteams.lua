@@ -90,6 +90,18 @@ check(T.Next(a) == "Bingo Heeler", "just invited: skipped for a minute")
 FAKE.party = { "Bluey Heeler" }; FAKE.group = 2
 check(T.State("Bluey Heeler") == "group", "Bluey joined: in the group")
 check(not T.Invite("Bandit Heeler") and #INVITES == 1, "offline: no invite")
+-- Nobody left (the raid leader saw Invite next grey after 6, 10 Dec): why, and back after a minute.
+local fired = 0
+ns.Listen("RAID_TEAMS", function() fired = fired + 1 end)
+T.Invite("Bingo Heeler"); T.Invite("Chilli Heeler")
+check(T.Next(a) == nil, "everyone online invited: nobody next")
+local why = T.Why(a)
+check(why.invited == 2 and why.unlinked == 0 and why.offline == 0, "why: 2 invited under a minute ago")
+check(T.Why(teams[2]).offline == 1 and T.Why(teams[2]).unlinked == 1, "Team B: 1 offline, 1 not linked")
+fired = 0
+Tick(61)
+check(fired > 0 and T.Next(a) == "Bingo Heeler", "a minute on: a redraw, and they can be invited again")
+for i = #INVITES, 2, -1 do INVITES[i] = nil end
 
 -- The page.
 UI.Open("raids"); Tick(1)
