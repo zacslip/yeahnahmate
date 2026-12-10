@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Chat: no more "No player named ... is currently playing" lines when a guildie logs off. The addon stops whispering them the moment they go offline, and the few lines already on their way are hidden with Forever's newer chat window too.
 - Raids: very short wipes (under 30 seconds, a reset) that older versions kept are taken out of raid records already saved, so they no longer count as tries.
 - Raids: the raid lockout is no longer lost when the person recording hasn't updated yet.
 

@@ -1,5 +1,7 @@
 -- A guildie logs off while we're whispering them: no "No player named" spam (Comm.lua).
 ERR_CHAT_PLAYER_NOT_FOUND_S = "No player named '%s' is currently playing."
+ERR_FRIEND_OFFLINE_S = "%s has gone offline."
+ERR_FRIEND_ONLINE_SS = "|Hplayer:%s|h[%s]|h has come online."
 local filters = {}
 ChatFrame_AddMessageEventFilter = function(event, fn) filters[event] = fn end
 
@@ -151,5 +153,22 @@ Comm.SendCommMessage = function(_, _, text, _, _, _, cb) instant = instant + 1; 
 for i = 1, 500 do Comm.Send({ t = "ZZ", n = i }, "WHISPER", "Long Lena", "BULK") end
 Comm.SendCommMessage = realSendComm
 check(instant == 500, "500 queued messages all go (" .. instant .. ")")
+
+-- 6. "X has gone offline." (11 Dec, Discord report): whispers stop at once, even for someone heard from
+-- moments ago (the roster's still behind), and the queue goes.
+Add("Logoff Lou")
+Tick(5)
+Hear("Logoff Lou")
+for i = 1, 5 do Comm.Send(Big(i), "WHISPER", "Logoff Lou", "BULK") end
+Tick(0.1)
+FireEvent("CHAT_MSG_SYSTEM", string.format(ERR_FRIEND_OFFLINE_S, "Logoff Lou"))
+mark = #SENT
+check(Comm.Send({ t = "ZZ" }, "WHISPER", "Logoff Lou", "NORMAL") == false, "gone offline: no more whispers, though just heard from")
+Tick(30)
+check(ToThem("Logoff Lou", mark) <= 7, "only the message already under way finishes (" .. ToThem("Logoff Lou", mark) .. " pieces)")
+FireEvent("CHAT_MSG_SYSTEM", string.format(ERR_FRIEND_ONLINE_SS, "Logoff Lou", "Logoff Lou"))
+check(Comm.Reachable("Logoff Lou"), "back online: whispers again")
+FireEvent("CHAT_MSG_SYSTEM", "|Hplayer:Not Lou|h[Not Lou]|h has gone offline.")
+check(Comm.Reachable("Logoff Lou"), "someone else going offline changes nothing for Lou")
 
 check(#ns.db.errors == 0, "no errors " .. tostring(ns.db.errors[1] and ns.db.errors[1].msg))

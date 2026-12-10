@@ -237,20 +237,26 @@ local function GamepadUI()
     return ok and style == gamepad
 end
 
--- Who a "No player named" line is about (folded), or nil. Never reads a secret value.
-local notFoundPattern
-local function NotFoundName(text)
-    if type(text) ~= "string" or (issecretvalue and issecretvalue(text)) then return nil end
-    if notFoundPattern == nil then
-        local f = ERR_CHAT_PLAYER_NOT_FOUND_S
-        if type(f) ~= "string" then return nil end
-        f = f:gsub("%%%d?%$?s", "\001", 1)
-        f = f:gsub("([%^%$%(%)%.%[%]%*%+%-%?%%])", "%%%1")
-        notFoundPattern = "^" .. f:gsub("\001", "(.+)") .. "$"
-    end
-    local who = text:match(notFoundPattern)
-    return who and Fold(who) or nil
+-- A pattern from one of the game's "%s" lines (the name captured), or false if the game has no such line.
+local function LinePattern(f)
+    if type(f) ~= "string" then return false end
+    f = f:gsub("%%%d?%$?s", "\001")                        -- every "%s"; the first one is the name
+    f = f:gsub("([%^%$%(%)%.%[%]%*%+%-%?%%])", "%%%1")
+    f = f:gsub("\001", "(.+)", 1):gsub("\001", ".-")
+    return "^" .. f .. "$"
 end
+local patterns = {}
+-- The name in a system line built from the game's string `key` (folded), or nil. Never reads a secret value.
+local function NameIn(key, text)
+    if type(text) ~= "string" or (issecretvalue and issecretvalue(text)) then return nil end
+    if patterns[key] == nil then patterns[key] = LinePattern(rawget(_G, key)) end
+    local who = patterns[key] and text:match(patterns[key])
+    if not who then return nil end
+    who = who:gsub("|Hplayer:[^|]*|h%[?([^%]|]*)%]?|h", "%1")     -- a name link: just the name
+    return Fold(who)
+end
+-- Who a "No player named" line is about (folded), or nil.
+local function NotFoundName(text) return NameIn("ERR_CHAT_PLAYER_NOT_FOUND_S", text) end
 
 -- The chat filter: true hides the line.
 function Comm.QuietLine(_, _, text)
@@ -268,8 +274,14 @@ end
 
 local function WatchChat()
     if filtering or GamepadUI() then return end
-    local add = rawget(_G, "ChatFrame_AddMessageEventFilter")
-    if type(add) ~= "function" then return end
+    -- Forever's chat (Blizzard_ChatFrameBase) has it on ChatFrameUtil; older clients as a global.
+    local util = rawget(_G, "ChatFrameUtil")
+    local add = type(util) == "table" and util.AddMessageEventFilter or rawget(_G, "ChatFrame_AddMessageEventFilter")
+    if type(add) ~= "function" then
+        ns.Log("no chat filter in this game: \"No player named\" lines can't be hidden")
+        filtering = true
+        return
+    end
     filtering = true
     pcall(add, "CHAT_MSG_SYSTEM", Comm.QuietLine)
 end
@@ -355,6 +367,17 @@ local function SendWhisper(prefix, text, target, prio)
 end
 
 ns.OnEvent("CHAT_MSG_SYSTEM", function(text)
+    -- "X has gone offline.": stop whispering them now, not when the roster catches up (11 Dec: a
+    -- guildie heard from moments before logging off still got whispers, each one a "No player named").
+    local off = NameIn("ERR_FRIEND_OFFLINE_S", text)
+    if off then
+        gone[off] = GetTime() + GONE
+        heard[off] = nil
+        if outbox[off] then DropQueue(off, outbox[off]) end
+        return
+    end
+    local on = NameIn("ERR_FRIEND_ONLINE_SS", text)
+    if on then gone[on] = nil return end
     local who = NotFoundName(text)
     if not who or not recent[who] then return end       -- not someone the addon whispered
     gone[who] = GetTime() + GONE
