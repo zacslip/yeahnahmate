@@ -148,10 +148,10 @@ function RN.Fresh()
     end
     for _, byBoss in pairs(type(g.raidMeHist) == "table" and g.raidMeHist or {}) do
         if type(byBoss) == "table" then
-            for _, list in pairs(byBoss) do
-                if type(list) == "table" then
-                    for i = #list, 1, -1 do
-                        if type(list[i]) ~= "table" or (list[i].at or 0) < RN.FRESH_AT then table.remove(list, i) end
+            for _, kills in pairs(byBoss) do
+                if type(kills) == "table" then
+                    for i = #kills, 1, -1 do
+                        if type(kills[i]) ~= "table" or (kills[i].at or 0) < RN.FRESH_AT then table.remove(kills, i) end
                     end
                 end
             end
