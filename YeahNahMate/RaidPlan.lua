@@ -266,7 +266,8 @@ function RP.FindTeam(code, now, keys, keep)
                     local kept = n > 0 and n == pickN and keep == ("d:" .. r.id .. "/" .. i)
                     if n > pickN or kept then pick, pickI, pickN = team, i, n end
                 end
-                if not best or pickN > bestN or (pickN == bestN and d < bestD) then
+                -- At least one of its people must be in my group (10 Dec: a pug at the same time isn't ours).
+                if pickN > 0 and (not best or pickN > bestN or (pickN == bestN and d < bestD)) then
                     best = { plan = plan, team = pick, index = pickI, teams = #t.teams, bench = #t.bench }
                     bestN, bestD = pickN, d
                 end

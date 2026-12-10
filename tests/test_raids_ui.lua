@@ -7,6 +7,8 @@ math.randomseed(13)
 YeahNahMateDB = nil
 FAKE.myRank = 4
 local ns = LoadAddon("YeahNahMate", "YeahNahMate")
+-- The fake clock is in 2025 and fake guildies announce this build: no 10 Dec clear, any version records.
+ns.RaidNight.FRESH_AT, ns.RaidNight.MIN_VER = 0, "0"
 LOGGED_IN = true
 FireEvent("PLAYER_LOGIN")
 local Ser = LibStub("AceSerializer-3.0")
@@ -205,7 +207,7 @@ do
         e = { { i = 1, n = "Boss one", s = at + 60, f = at + 120, o = 0, dn = 3 },
               { i = 1, n = "Boss one", s = at + 600, f = at + 700, o = 1, md = 100, dd = 90000, hd = 20000, dn = 1,
                 cm = { { "WARRIOR", 3, 60000, 0 }, { "PRIEST", 1, 1000, 20000 } } } } }
-    nights["b@1"] = { k = "b@1", r = "bd", at = at - 7 * 86400, nv = 1, m = { "Bingo Heeler" }, c = { "PRIEST" }, ro = { "h" },
+    nights["b@1"] = { k = "b@1", r = "bd", p = "y", at = at - 7 * 86400, nv = 1, m = { "Bingo Heeler" }, c = { "PRIEST" }, ro = { "h" },
         x = {}, l = {}, g = 0, e = { { i = 1, n = "Boss one", s = at - 7 * 86400, f = at - 7 * 86400 + 150, o = 1 } } }
     RN.Mine()["a@1"] = { r = "bd", at = at, p = { { i = 1, n = "Boss one", o = 1, s = at + 600, f = at + 700, dd = 30000, hd = 100, td = 500, dead = 1 } },
         l = { { i = 5003, q = 4, b = "Boss one" } } }
@@ -250,16 +252,16 @@ do
         and r.meter.rows[2]:IsShown() and r.meter.rows[2].cells[1]:GetText():find("PRIEST", 1, true),
         "damage & healing: every class shown, the lone priest too")
     r.tabBtns[4]:Click(); Tick(1)
-    check(r.loot.rows[1]:IsShown() and r.loot.rows[2]:IsShown() and r.lootCounts:GetText():find("2 drops", 1, true), "loot: both drops")
+    check(r.loot.rows[1]:IsShown() and r.loot.rows[2]:IsShown() and r.lootCounts:GetText():find("2 items", 1, true), "loot: both items")
     r.filterBtns[3]:Click(); Tick(1)
     check(r.loot.rows[1]:IsShown() and not r.loot.rows[2]:IsShown(), "Trash filter: one")
     r.filterBtns[1]:Click(); Tick(1)
     nights["b@1"].l = { { i = 5009, e = 1, c = "PRIEST", q = 4 } }
     ns.settings.raidStatsPeriod = "4"
     r.scope:SetChecked(true); r.scope:Click(); Tick(1)
-    check(ns.settings.raidLootAll and r.lootCounts:GetText():find("3 drops", 1, true), "All raids ticked: the raid before's loot too")
+    check(ns.settings.raidLootAll and r.lootCounts:GetText():find("3 items", 1, true), "All raids ticked: the raid before's loot too")
     r.scope:SetChecked(false); r.scope:Click(); Tick(1)
-    check(r.lootCounts:GetText():find("2 drops", 1, true), "unticked: this raid only")
+    check(r.lootCounts:GetText():find("2 items", 1, true), "unticked: this raid only")
     text = Texts(st)
     check(not text:find("Heeler", 1, true) and not text:find(ns.me, 1, true), "no player names in the raid report")
     r.prev:Click(); Tick(1)
@@ -331,6 +333,35 @@ do
     st.OpenNight("a@1"); Tick(1)
     p.viewBtns[4]:Click(); Tick(1)
     check(st.ov:IsShown(), "Stats again: back to the overview")
+    -- Boss drops (Zacslip 10 Dec): rare and better from bosses in guild raids, no looter (master loot).
+    st.ov.tabBtns[5]:Click(); Tick(1)
+    local dr = st.ov.drops
+    check(dr.frame:IsShown() and dr.rows[1]:IsShown() and dr.rows[2]:IsShown() and not dr.rows[3]:IsShown()
+        and dr.rows[1].data.item == 5001 and dr.rows[1].cells[2]:GetText() == "Boss one", "Boss drops: the two boss epics (newest first), not the trash rare")
+    text = Texts(st)
+    check(not text:find("Heeler", 1, true), "no names on Boss drops")
+    -- Another raid of mine (a pug): not in the guild stats, on You > Other raids; it opens the same view.
+    nights["c@1"] = { k = "c@1", r = "on", at = now - 86400, nv = 1, mine = true, m = { ns.me }, c = { "SHAMAN" }, ro = { "" },
+        x = { "MAGE", "ROGUE" }, g = 123456, l = { { i = 5010, e = 0, c = "MAGE", q = 1, w = "Bluey Heeler" } },
+        e = { { i = 1084, n = "Onyxia", s = now - 86400 + 60, f = now - 86400 + 300, o = 0 } } }
+    local inGuild = false
+    for _, x in ipairs(RN.List()) do if x.k == "c@1" then inGuild = true end end
+    check(not inGuild, "a pug isn't in the guild's list")
+    p.viewBtns[5]:Click(); Tick(1)
+    y.tabBtns[4]:Click(); Tick(1)
+    check(y.others.frame:IsShown() and y.others.rows[1]:IsShown() and y.others.rows[1].cells[2]:GetText():find("Onyxia", 1, true)
+        and not y.others.rows[2]:IsShown() and y.others.rows[1].cells[6]:GetText() == "12g" and not y.raidBtn:IsShown(),
+        "You > Other raids: my Onyxia pug only, its gold; no raid drop-down there")
+    y.others.rows[1]:Click(); Tick(1)
+    local r2 = st.rp
+    check(st:IsShown() and r2:IsShown() and st.night == "c@1" and r2.back:GetText() == L.RYOU_BACK_YOU
+        and not r2.prev:IsEnabled() and not r2.next:IsEnabled(), "clicking it opens the raid view: < You, no stepping")
+    r2.tabBtns[4]:Click(); Tick(1)
+    check(r2.loot.rows[1]:IsShown() and r2.loot.rows[1].data.item == 5010, "its loot: everything picked up (a white too)")
+    r2.back:Click(); Tick(1)
+    check(p.you:IsShown() and st.night == nil and y.others.frame:IsShown(), "< You goes back to Other raids")
+    nights["c@1"] = nil
+    ns.settings.raidYouTab = "overview"
     nights["a@1"], nights["b@1"], RN.Mine()["a@1"] = nil, nil, nil
     p.viewBtns[1]:Click(); Tick(1)
 end

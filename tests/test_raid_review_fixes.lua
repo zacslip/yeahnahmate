@@ -22,6 +22,8 @@ YeahNahMateLinkData = { v = 1, at = NOW0 - 600, raids = {
 
 RAID_TEAMS = true
 local ns = LoadAddon("YeahNahMate", "YeahNahMate")
+-- The fake clock is in 2025 and fake guildies announce this build: no 10 Dec clear, any version records.
+ns.RaidNight.FRESH_AT, ns.RaidNight.MIN_VER = 0, "0"
 RAID_TEAMS = nil
 local Ser = LibStub("AceSerializer-3.0")
 local sent = {}
@@ -64,7 +66,7 @@ local function Night(k, pulls, loot)
     end
     local l = {}
     for i = 1, loot do l[i] = { i = 19000 + i, e = (i % pulls) + 1, c = "MAGE", q = 4, w = "Bingo Heeler" } end
-    return { k = k, r = "hy", at = NOW0 - 7200, lt = NOW0, by = ns.me, m = m, c = c, ro = ro, x = { "MAGE" }, e = e, l = l,
+    return { k = k, r = "hy", p = "d:1", at = NOW0 - 7200, lt = NOW0, by = ns.me, m = m, c = c, ro = ro, x = { "MAGE" }, e = e, l = l,
         g = 5000, nv = NOW0 }
 end
 local big = Night("Ned Jones@1", 24, 40)

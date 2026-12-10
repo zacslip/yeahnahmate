@@ -4,12 +4,14 @@
 --   Stats, overview: range (This reset / 4 wk / 12 wk / All time); 6 tiles with a change against the
 --          period before; a card per raid (bosses down this reset of those known, Farm / Progressing,
 --          best clear, raids run; click = its latest raid); under them Recent raids (click one to
---          open it), Clear time (a bar a week), Guild health, Biggest walls, Loot by class.
+--          open it), Clear time (a bar a week), Guild health, Biggest walls, Boss drops (what dropped,
+--          not who got it: the master looter trades it on). Only the guild's raids (RN.IsGuild).
 --   Stats, one raid: < Overview, the raid, < date > through that raid's records; 6 tiles against the
 --          raid before; the timeline of pulls (green kill, red wipe; hover one); Bosses, Group,
 --          Damage & healing (class averages, every class), Loot.
 --   You:   only you see it (never sent): your raids, kills, weeks raided and streak, deaths, items;
---          Bosses (your damage and healing per boss), Raids, Loot.
+--          Bosses (your damage and healing per boss), Raids, Loot, Other raids (raids that aren't the
+--          guild's; click one for the one-raid view, < You back).
 -- No player names on the Stats pages: classes and roles only.
 local ADDON, ns = ...
 local L = ns.L
@@ -300,8 +302,8 @@ local function BuildOverview(s)
         o.cards[i] = c
     end
     -- The lower panel.
-    local tabs = { L.RSTATS_TAB_RECENT, L.RSTATS_TAB_TREND, L.RSTATS_TAB_HEALTH, L.RSTATS_TAB_WALLS, L.RSTATS_TAB_LOOTCLASS }
-    o.TABS = { "recent", "trend", "health", "walls", "lootclass" }
+    local tabs = { L.RSTATS_TAB_RECENT, L.RSTATS_TAB_TREND, L.RSTATS_TAB_HEALTH, L.RSTATS_TAB_WALLS, L.RSTATS_TAB_DROPS }
+    o.TABS = { "recent", "trend", "health", "walls", "drops" }
     local _, tb = UI.Choice(o, tabs, 10, -160, { 96, 80, 96, 96, 104 }, function(i)
         ns.settings.raidStatsTab = o.TABS[i]
         UI.Dirty()
@@ -320,9 +322,10 @@ local function BuildOverview(s)
     o.walls = Table(o, 10, PY, PAGE_W - 20, 9, {
         { L.RSTATS_COL_BOSS, 0, 220 }, { L.RSTATS_COL_RAID, 222, 150 }, { L.RSTATS_COL_WIPES, 374, 240, bar = true },
         { L.RSTATS_COL_KILLS, 616, 80 } })
-    o.lootclass = Table(o, 10, PY, PAGE_W - 20, 9, {
-        { L.RSTATS_COL_CLASS, 0, 150 }, { L.RSTATS_COL_EPIC_SHARE, 152, 340, bar = true }, { L.RSTATS_COL_EPICS, 494, 70 },
-        { L.RSTATS_COL_SPOT_SHARE, 566, 150 } })
+    -- Boss drops (Zacslip 10 Dec): what dropped, not who got it (the master looter trades it on).
+    o.drops = Table(o, 10, PY, PAGE_W - 20, 6, {
+        { L.RSTATS_COL_ITEM, 0, 290, icon = true }, { L.RSTATS_COL_BOSS, 292, 180 }, { L.RSTATS_COL_RAID, 474, 120 },
+        { L.RSTATS_COL_TIMES, 596, 56 }, { L.RSTATS_COL_LAST, 654, 62 } }, ICON_ROW_H)
     -- Clear time: a bar a week.
     local tr = CreateFrame("Frame", nil, o)
     tr:SetPoint("TOPLEFT", 10, PY)
@@ -481,16 +484,13 @@ local function RefreshOverview(s, period)
                 tostring(w.kills) }, tip = function() return { w.name, string.format(L.RSTATS_WALL_TIP, w.wipes, w.kills) } end }
         end
         o.walls.Set(rows, L.RSTATS_WALLS_EMPTY)
-    elseif tab == "lootclass" then
-        local list, total = R.LootByClass(period)
+    elseif tab == "drops" then
         local rows = {}
-        for _, lc in ipairs(list) do
-            local r, g, b = ClassRGB(lc.class)
-            rows[#rows + 1] = { cells = { ClassText(lc.class), { text = R.Pct(lc.epicShare), bar = lc.epicShare, tick = lc.spotShare, rgb = { r, g, b } },
-                tostring(lc.epics), R.Pct(lc.spotShare) },
-                tip = function() return { ClassText(lc.class), string.format(L.RSTATS_LOOTCLASS_TIP, R.Pct(lc.epicShare), lc.epics, total, R.Pct(lc.spotShare)) } end }
+        for _, d in ipairs(R.BossDrops(period)) do
+            rows[#rows + 1] = { cells = { { text = ItemText(d.i, d.q), icon = ItemIcon(d.i) }, d.boss, ns.GREY .. d.raid .. "|r",
+                tostring(d.times), ns.GREY .. date("%d %b", d.last) .. "|r" }, item = d.i }
         end
-        o.lootclass.Set(rows, L.RSTATS_EMPTY)
+        o.drops.Set(rows, L.RSTATS_DROPS_EMPTY)
     end
 end
 
@@ -504,7 +504,12 @@ local function BuildReport(s)
     r:SetPoint("TOPLEFT", 0, 0)
     r:SetSize(PAGE_W, H)
     s.rp = r
-    r.back = WithTip(Button(r, L.RSTATS_BACK, 92, 8, -6, function() s.night = nil; UI.Dirty() end, 22), { L.RSTATS_BACK, L.RSTATS_BACK_TIP })
+    r.back = WithTip(Button(r, L.RSTATS_BACK, 92, 8, -6, function()
+        s.night = nil
+        -- Opened from You > Other raids: back there.
+        if s.fromYou then s.fromYou = nil; ns.settings.raidView = "you" end
+        UI.Dirty()
+    end, 22), function() return s.fromYou and { L.RYOU_BACK_YOU, L.RYOU_BACK_YOU_TIP } or { L.RSTATS_BACK, L.RSTATS_BACK_TIP } end)
     r.title = Text(r, "", "GameFontNormalLarge", 108, -9, 230)
     r.prev = WithTip(Button(r, "<", 24, 470, -6, function() s.Step(1) end, 22), { L.RSTATS_PREV })
     r.date = Text(r, "", "GameFontHighlight", 496, -10, 150, "CENTER")
@@ -561,7 +566,7 @@ local function BuildReport(s)
     r.loot = Table(r, 10, PY, PAGE_W - 20, 7, {
         { L.RSTATS_COL_ITEM, 0, 280, icon = true }, { L.RSTATS_COL_SLOT, 282, 130 }, { L.RSTATS_COL_SOURCE, 414, 160 },
         { L.RSTATS_COL_WENT, 576, 140 } }, ICON_ROW_H)
-    r.lootCounts = Text(r, "", "GameFontHighlightSmall", 10, -352, 520)
+    r.lootCounts = Text(r, "", "GameFontHighlightSmall", 10, -352, PAGE_W - 20)
     -- The group.
     local g = CreateFrame("Frame", nil, r)
     g:SetPoint("TOPLEFT", 10, PY)
@@ -603,7 +608,9 @@ local function RefreshReport(s, n)
     local _, of = R.Learned(n.r)
     r.title:SetText(ns.GOLD .. RN.RaidName(n) .. "|r")
     r.date:SetText(date("%a %d %b", n.at))
-    local list = RN.List(nil, n.r)
+    r.back:SetText(s.fromYou and L.RYOU_BACK_YOU or L.RSTATS_BACK)
+    local guild = RN.IsGuild(n)
+    local list = guild and RN.List(nil, n.r) or { n }        -- another raid (You): no stepping
     local idx = 1
     for i, x in ipairs(list) do if x.k == n.k then idx = i end end
     r.prev:SetEnabled(idx < #list)
@@ -693,7 +700,7 @@ local function RefreshReport(s, n)
         Lit(r.filterBtns, fi)
         local all = ns.settings.raidLootAll and true or false
         r.scope:SetChecked(all)
-        local nights = all and R.Nights((R.Range(Period())), nil, n.r) or { n }
+        local nights = (all and RN.IsGuild(n)) and R.Nights((R.Range(Period())), nil, n.r) or { n }
         local rows_, counts = R.Loot(nights, LOOT_FILTERS[fi])
         local rows = {}
         for _, l in ipairs(rows_) do
@@ -831,17 +838,17 @@ function UI.RaidYouBuild(p)
     y.note = Text(y, ns.GREY .. L.RYOU_NOTE .. "|r", "GameFontDisableSmall", 10, -24, 440)
     y.range = RangeSwitch(y)
     y.tiles = Tiles(y, -40, 5)
-    y.TABS = { "overview", "bosses", "loot" }
-    local _, tb = UI.Choice(y, { L.RYOU_TAB_OVERVIEW, L.RYOU_TAB_BOSSES, L.RYOU_TAB_LOOT }, 10, -98, { 76, 70, 56 }, function(i)
+    y.TABS = { "overview", "bosses", "loot", "others" }
+    local _, tb = UI.Choice(y, { L.RYOU_TAB_OVERVIEW, L.RYOU_TAB_BOSSES, L.RYOU_TAB_LOOT, L.RYOU_TAB_OTHERS }, 10, -98, { 76, 70, 56, 86 }, function(i)
         ns.settings.raidYouTab = y.TABS[i]
         y.boss = nil
         UI.Dirty()
     end)
     y.tabBtns = tb
     -- The raid drop-down.
-    Text(y, L.RYOU_RAID, "GameFontNormalSmall", 236, -104, 40)
+    y.raidLabel = Text(y, L.RYOU_RAID, "GameFontNormalSmall", 318, -104, 40)
     y.raidMenu = UI.PickMenu(y, 190, 10)
-    y.raidBtn = WithTip(Button(y, "", 190, 274, -98, function(self)
+    y.raidBtn = WithTip(Button(y, "", 190, 356, -98, function(self)
         local list = RS().MeRaids()
         local labels = { L.RYOU_ALL_RAIDS }
         for i, r in ipairs(list) do labels[i + 1] = r.name end
@@ -876,6 +883,11 @@ function UI.RaidYouBuild(p)
     y.loot = Table(y, 10, PY, PAGE_W - 20, 8, {
         { L.RSTATS_COL_ITEM, 0, 300, icon = true }, { L.RSTATS_COL_SLOT, 302, 130 }, { L.RSTATS_COL_SOURCE, 434, 150 },
         { L.RSTATS_COL_RAID, 586, 130 } }, ICON_ROW_H)
+    -- Other raids (Zacslip 10 Dec): raids that aren't the guild's (pugs, other guilds, farming), kept
+    -- on this PC only; click one for the same view as a guild raid.
+    y.others = Table(y, 10, PY, PAGE_W - 20, 12, {
+        { L.RSTATS_COL_DATE, 0, 110 }, { L.RSTATS_COL_RAID, 112, 170 }, { L.RYOU_COL_PULLS, 284, 56 },
+        { L.RSTATS_COL_KILLS, 342, 50 }, { L.RYOU_COL_ITEMS, 394, 60 }, { L.RYOU_COL_GOLD, 456, 110 }, { "", 568, 148, "RIGHT" } })
     -- One boss: < Back, its name, the line ticks, the graph, its kills.
     local d = CreateFrame("Frame", nil, y)
     d:SetAllPoints()
@@ -1021,6 +1033,9 @@ function UI.RaidYouRefresh(p)
     y.nights.frame:SetShown(list and tab == "overview" and raid ~= nil)
     y.bosses.frame:SetShown(list and tab == "bosses")
     y.loot.frame:SetShown(list and tab == "loot")
+    y.others.frame:SetShown(list and tab == "others")
+    y.raidLabel:SetShown(tab ~= "others")
+    y.raidBtn:SetShown(tab ~= "others")
     if detail then
         RefreshBoss(y, period, raid)
         return
@@ -1096,6 +1111,19 @@ function UI.RaidYouRefresh(p)
         end
         y.bosses.Set(rows, L.RYOU_EMPTY)
         y.bossHint:SetShown(#rows > 0)
+    elseif tab == "others" then
+        local rows = {}
+        for _, o in ipairs(R.OtherRaids(period)) do
+            rows[#rows + 1] = { cells = { UI.DayText(o.at), ns.GOLD .. o.raid .. "|r", tostring(o.pulls), tostring(o.kills),
+                tostring(o.items), o.gold > 0 and R.Gold(o.gold) or "-", ns.GOLD .. L.RSTATS_DETAILS_LINK .. "|r" },
+                click = function()
+                    p.stats.night, p.stats.fromYou = o.n.k, true
+                    ns.settings.raidView = "stats"
+                    UI.Dirty()
+                end,
+                tip = function() return { o.raid, L.RYOU_OTHERS_TIP } end }
+        end
+        y.others.Set(rows, L.RYOU_OTHERS_EMPTY)
     else
         local rows = {}
         y.loot.Heads({ L.RSTATS_COL_ITEM, L.RSTATS_COL_SLOT, L.RSTATS_COL_SOURCE, raid and L.RSTATS_COL_DATE or L.RSTATS_COL_RAID })

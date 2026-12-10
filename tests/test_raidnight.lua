@@ -7,10 +7,18 @@ math.randomseed(21)
 YeahNahMateDB = nil
 FAKE.myRank = 4
 local ns = LoadAddon("YeahNahMate", "YeahNahMate")
+-- The fake clock is in 2025 and fake guildies announce this build: no 10 Dec clear, any version records.
+ns.RaidNight.FRESH_AT, ns.RaidNight.MIN_VER = 0, "0"
 LOGGED_IN = true
 FireEvent("PLAYER_LOGIN")
 local Ser = LibStub("AceSerializer-3.0")
-local function Msg(t) t.v = 1; return Ser:Serialize(t) end
+-- Raid records here are guild raids (a Discord raid, faked: RaidPlan's own matching is in
+-- test_raidnight_discord.lua) in this version's format.
+local function Msg(t)
+    t.v = 1
+    if t.t == "RN" then t.rf = t.rf or 2; t.p = t.p or "d:77" end
+    return Ser:Serialize(t)
+end
 -- Every message we sent (a raid night is long: AceComm splits it, so SENT's pieces don't parse alone).
 local OUT = {}
 local function Sent(t, from)
@@ -21,6 +29,8 @@ local function Sent(t, from)
     return list
 end
 local RN = ns.RaidNight
+ns.RaidPlan.FindTeam = function(code, now) return { plan = { raid = { id = "77" }, start = now }, teams = 1, bench = 0 } end
+ns.RaidPlan.DiscordRole = function() return "" end
 ns.Listen("SENT", function(m) OUT[#OUT + 1] = m end)
 ns.settings.sharePosition, ns.settings.shareProfessions = false, false
 INJECT("YNM", Msg({ t = "HI", ver = ns.VERSION }), "GUILD", "Bluey Heeler")
@@ -142,7 +152,7 @@ check(#out == 1 and #out[1].l == 6, "trash loot: one send a couple of minutes la
 check(out[1].nv > theirs.nv, "with a newer version")
 
 -- Someone else's night: must be in it; newer wins; junk dropped.
-local other = { t = "RN", n = "Bingo Heeler@100", r = "on", at = GetServerTime() - 86400, m = { "Bingo Heeler" },
+local other = { t = "RN", n = "Bingo Heeler@100", p = "d:78", r = "on", at = GetServerTime() - 86400, m = { "Bingo Heeler" },
     c = { "DRUID" }, ro = { "h" }, x = { "MAGE" }, e = { { i = 1084, n = "Onyxia", s = GetServerTime() - 86000, f = GetServerTime() - 85700, o = 1 } },
     l = { { i = 17078, e = 1, c = "DRUID", q = 4 } }, g = 500, nv = GetServerTime() - 85000 }
 INJECT("YNM", Msg(other), "GUILD", "Chilli Heeler"); Tick(1)

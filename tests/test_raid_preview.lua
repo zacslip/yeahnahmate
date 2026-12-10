@@ -6,6 +6,8 @@ YeahNahMateDB = nil
 FAKE.myRank = 4
 RAID_PREVIEW = true
 local ns = LoadAddon("YeahNahMate", "YeahNahMate")
+-- The fake clock is in 2025 and fake guildies announce this build: no 10 Dec clear, any version records.
+ns.RaidNight.FRESH_AT, ns.RaidNight.MIN_VER = 0, "0"
 RAID_PREVIEW = nil
 LOGGED_IN = true
 FireEvent("PLAYER_LOGIN")

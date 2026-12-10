@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.33.0
+
+- Raids > Stats: only the guild's own raids count now (groups matched to one of the guild's Discord raids). Pugs, other guilds' runs and farming groups are kept for you only, on You > Other raids, and never sent to the guild. Click one for the same raid view as a guild raid.
+- Raids > Stats: Loot by class is now **Boss drops**: what dropped from each boss, not who got it (the master looter hands loot out later).
+- Raids > Stats, one raid > Loot: everything picked up except grey items, with who picked it up, and the gold earned.
+- Raids: the group is read outside fights too, so guildies in the raid are counted properly. A wipe under 30 seconds (a reset) no longer counts. Loot from the next trash pack no longer counts as the boss's.
+- Raids: the raid leader needs this version to record the raid; if they haven't updated, someone in the group who has records it instead.
+- Raids: the test records from the first raid day are cleared.
+
 ## 0.32.4
 
 - Raids: green drops from trash are now kept in the raid loot too (before, trash only kept blue and better).

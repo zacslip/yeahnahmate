@@ -18,8 +18,11 @@
 -- damage meter (C_DamageMeter, readable: meter probes 4 Dec), read once the fight is over, and kept as
 -- group totals only: damage, healing, damage taken, deaths. No player's own numbers are kept or sent.
 --
+-- Only guild raids are shared (10 Dec): a record linked to a guild Discord raid (RN.IsGuild). Other
+-- records are kept on this PC for the You page and never sent; records heard without the link, from
+-- older versions (no rf) or from before FRESH_AT are ignored.
 -- Messages:
---   RN  { n, r, at, p, pa, pi, ps, m, c, ro, x, e, l, g, nv }   the whole night (newer nv wins). GUILD
+--   RN  { n, r, at, p, pa, pi, ps, m, c, ro, x, e, l, g, nv, dg, gs, rf }   the whole night (newer nv wins). GUILD
 --       after each pull ends (and LOOT_SEND after new loot), from the night's recorder only: the group leader if they have the addon,
 --       else the loot master, else the first addon user in the group. Everyone else in the group sends
 --       their own copy only if nothing came within FALLBACK seconds. Held during a boss fight (Comm).
@@ -40,7 +43,15 @@ RN.KEEP_DAYS, RN.SYNC_DAYS = 182, 28
 RN.GAP = 4 * 3600                -- a night goes on while its last news is this recent
 RN.FALLBACK = 30                 -- seconds to wait for the recorder before sending my own copy
 RN.LOOT_WIN = 600                -- loot this soon after a kill (before the next pull) is that boss's
-RN.MAX_M, RN.MAX_E, RN.MAX_L = 40, 60, 150
+RN.MAX_M, RN.MAX_E, RN.MAX_L = 40, 60, 300
+RN.MIN_WIPE = 30                 -- a wipe shorter than this (seconds) is a reset, not kept
+-- Guild raids only (Zacslip, 10 Dec): a record counts for the guild when it's linked to one of the
+-- guild's Discord raids (closest match, LinkDiscord). Every other record (pugs, other guilds' runs,
+-- trash farms) is private: kept on this PC for the You page, never sent.
+RN.RF = 2                        -- record format: records without it (older versions) are ignored
+RN.MIN_VER = "0.33.0"            -- the recorder must have at least this version
+RN.FRESH_AT = 1796889600         -- 10 Dec 2026 18:00 Brisbane: records from before (the first test
+                                 -- raids, "for our use only") are cleared once and never taken again
 RN.cur = nil                     -- the key of the night I'm in
 RN.pretend = nil                 -- dev: a raid code to pretend I'm inside
 
@@ -51,10 +62,17 @@ local function Public(v, kind) return ns.Public(v, kind) end
 ---------------------------------------------------------------------------------------------------
 -- Storage
 
+local freshing = false
 function RN.Nights()
     local g = ns.GuildData()
     if not g then return {} end
     if type(g.raidNights) ~= "table" then g.raidNights = {} end
+    -- The one-time clear runs before anything reads the records (not only 20 s after log-in).
+    if g.rnFresh ~= RN.FRESH_AT and not freshing then
+        freshing = true
+        ns.Safe(RN.Fresh)
+        freshing = false
+    end
     return g.raidNights
 end
 
@@ -65,15 +83,84 @@ function RN.Totals()
     return g.raidTotals
 end
 
+-- Is a record a guild raid: linked to a guild Discord raid (p = "d:<id>[/<team>]"), or to a raid
+-- posted in the addon (the older way the guild organised raids)?
+function RN.IsGuild(n)
+    return type(n) == "table" and type(n.p) == "string" and n.p ~= ""
+end
+-- Did anything happen in it: a pull or loot?
+function RN.HasNews(n) return #(n.e or {}) > 0 or #(n.l or {}) > 0 end
+local function Fuller(a, b)
+    local x, y = #a.e + #a.l, #b.e + #b.l
+    if x ~= y then return x > y end
+    return (a.nv or 0) > (b.nv or 0)
+end
+
 -- Nights, newest first, optionally only since a time and/or one raid: { night, ... }. nights: another
 -- set of nights to list (the Raids tab's early look, RaidPreview.lua); default the saved ones.
-function RN.List(since, code, nights)
+-- From the saved ones, only guild raids with something in them, one per Discord raid and team (the
+-- fullest copy), unless all.
+function RN.List(since, code, nights, all)
     local out = {}
+    local pick = not nights and not all
+    local best = {}
     for _, n in pairs(nights or RN.Nights()) do
-        if (not since or (n.at or 0) >= since) and (not code or n.r == code) then out[#out + 1] = n end
+        if (not since or (n.at or 0) >= since) and (not code or n.r == code) then
+            if not pick then
+                out[#out + 1] = n
+            elseif RN.IsGuild(n) and RN.HasNews(n) then
+                local b = best[n.p]
+                if not b or Fuller(n, b) then best[n.p] = n end
+            end
+        end
+    end
+    if pick then for _, n in pairs(best) do out[#out + 1] = n end end
+    table.sort(out, function(a, b) if a.at ~= b.at then return a.at > b.at end return a.k < b.k end)
+    return out
+end
+
+-- My records that aren't guild raids (the You page's Other raids), newest first. all: every held one
+-- that isn't a guild raid, not only mine.
+function RN.Others(all)
+    local out = {}
+    for _, n in pairs(RN.Nights()) do
+        if not RN.IsGuild(n) and RN.HasNews(n) and (all or n.mine) and not n.dev then out[#out + 1] = n end
     end
     table.sort(out, function(a, b) if a.at ~= b.at then return a.at > b.at end return a.k < b.k end)
     return out
+end
+
+-- The one-time clear (10 Dec): records, and my own numbers, from before FRESH_AT go.
+function RN.Fresh()
+    local g = ns.GuildData()
+    if not g or g.rnFresh == RN.FRESH_AT then return 0 end
+    local gone = 0
+    local list = type(g.raidNights) == "table" and g.raidNights or {}
+    for k, n in pairs(list) do
+        if type(n) ~= "table" or (n.at or 0) < RN.FRESH_AT then list[k] = nil; gone = gone + 1 end
+    end
+    for _, byKey in pairs(type(g.raidMe) == "table" and g.raidMe or {}) do
+        if type(byKey) == "table" then
+            for k, me in pairs(byKey) do
+                if type(me) ~= "table" or (me.at or 0) < RN.FRESH_AT then byKey[k] = nil end
+            end
+        end
+    end
+    for _, byBoss in pairs(type(g.raidMeHist) == "table" and g.raidMeHist or {}) do
+        if type(byBoss) == "table" then
+            for _, list in pairs(byBoss) do
+                if type(list) == "table" then
+                    for i = #list, 1, -1 do
+                        if type(list[i]) ~= "table" or (list[i].at or 0) < RN.FRESH_AT then table.remove(list, i) end
+                    end
+                end
+            end
+        end
+    end
+    if RN.cur and not list[RN.cur] then RN.cur = nil end
+    g.rnFresh = RN.FRESH_AT
+    if gone > 0 then ns.Log("raid record: cleared " .. gone .. " test record(s) from before the update") end
+    return gone
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -159,7 +246,10 @@ local function HasAddon(key)
     if not key then return false end
     if key == ns.me then return true end
     local u = ns.Comm.users[key]
-    return u ~= nil and (not u.sim or Dev())
+    if not u then return false end
+    if u.sim then return Dev() end
+    -- Older versions read the group in a fight and got nobody (10 Dec): they don't record for us.
+    return ns.CompareVersions(u.ver or "0", RN.MIN_VER) >= 0
 end
 function RN.Recorder()
     if not Raids().InGroup() then return ns.me end
@@ -207,12 +297,14 @@ end
 -- (attendance), ps = pi + the team's share of the bench (sign-up depth), roles from Discord. People
 -- drift in after zoning, so the team is picked again until the first kill. A raid posted in the
 -- addon (FindPost) wins: it's never replaced.
-local function LinkDiscord(n)
+local function LinkDiscord(n, keys, at)
     if n.p and not DiscordId(n) then return end
     if n.p and Killed(n) then return end
-    local keys = { [ns.me] = true }
-    for _, p in ipairs(RN.Group()) do if p.guild and p.key then keys[p.key] = true end end
-    local f = ns.RaidPlan and ns.RaidPlan.FindTeam(n.r, Now(), keys, n.p)
+    if not keys then
+        keys = { [ns.me] = true }
+        for _, p in ipairs(RN.Group()) do if p.key then keys[p.key] = true end end
+    end
+    local f = ns.RaidPlan and ns.RaidPlan.FindTeam(n.r, at or Now(), keys, n.p)
     if not f then return end
     n.p = "d:" .. f.plan.raid.id .. (f.index and ("/" .. f.index) or "")
     n.pa = f.plan.start
@@ -248,10 +340,11 @@ local StartSaved                 -- below: note the saved list when a record sta
 function RN.Check()
     local code = RN.Here()
     if not code or not (Raids().InGroup() or Dev()) then return nil end
+    RN.Fresh()
     local n = RN.Current()
     if n and n.r == code and (code ~= RN.OTHER or n.zn == RN.zone) then return n end
     -- After a /reload: my latest night in this raid, if it's still going.
-    for _, old in ipairs(RN.List(Now() - RN.GAP, code)) do
+    for _, old in ipairs(RN.List(Now() - RN.GAP, code, nil, true)) do
         if Now() - (old.lt or old.at) <= RN.GAP and old.mine and (code ~= RN.OTHER or old.zn == RN.zone) then
             RN.cur = old.k
             StartSaved()
@@ -300,6 +393,8 @@ local function TakeGroup(n)
         end
     end
     if #x > #n.x then n.x = x end            -- the most raiders from outside the guild seen at once
+    local size = Public(GetNumGroupMembers and GetNumGroupMembers(), "number") or 0
+    if size > (n.gs or 0) then n.gs = math.min(size, 40) end
     -- How the group's names matched the roster (dg, shared): "20: 3 roster, 15 first, 2 game, 0 none".
     -- Raid records counted only the recorder as a guildie (10 Dec); this shows why on the next ones.
     local c = { roster = 0, first = 0, game = 0, none = 0 }
@@ -316,13 +411,36 @@ local function TakeGroup(n)
     return present, #present == #n.m
 end
 
+-- Read my group into the record outside a fight too (10 Dec: records read only at a pull's end, in
+-- combat, got nobody but the recorder; names may not be readable then). On joining, zoning in, after
+-- a fight and on loot. A newer nv when someone new was added, so the next send carries them.
+function RN.ReadGroup(n)
+    if not n or (InCombatLockdown and InCombatLockdown()) then return false end
+    local before = #n.m + #n.x * 100 + (n.gs or 0) * 10000
+    TakeGroup(n)
+    if #n.m + #n.x * 100 + (n.gs or 0) * 10000 ~= before then
+        n.nv = math.max(Now(), n.nv + 1)
+        ns.Fire("RAID_NIGHT")
+        return true
+    end
+    return false
+end
+local readTimer
+local function ReadSoon()
+    if readTimer then return end
+    readTimer = C_Timer.NewTimer(3, function()
+        readTimer = nil
+        ns.Safe(function() RN.ReadGroup(RN.Check()) end)
+    end)
+end
+
 local pull = nil                 -- { id, name, s } the boss fight going on now
 local heard = {}                 -- night key -> pulls in the newest copy heard from someone else
 
 local function Packed(n)
     -- Only these fields go: my own numbers (raidMe) are never part of a night.
     return { t = "RN", n = n.k, r = n.r, zn = n.zn, at = n.at, p = n.p, pa = n.pa, pi = n.pi, ps = n.ps, m = n.m, c = n.c,
-        ro = n.ro, x = n.x, e = n.e, l = n.l, g = n.g, nv = n.nv, dg = n.dg }
+        ro = n.ro, x = n.x, e = n.e, l = n.l, g = n.g, nv = n.nv, dg = n.dg, gs = n.gs, rf = RN.RF }
 end
 
 local Ser = LibStub("AceSerializer-3.0")
@@ -337,6 +455,7 @@ function RN.Send(n, channel, target)
         if n then ns.Log("(dev) raid record kept on this screen") end
         return false
     end
+    if not RN.IsGuild(n) then return false end      -- not a guild raid: stays on this PC
     channel = channel or "GUILD"
     local prio = channel == "WHISPER" and "BULK" or nil
     local msg = Packed(n)
@@ -562,8 +681,10 @@ function RN.OnPullEnd(id, name, success)
     local now = Now()
     local s = (pull and pull.id == id) and pull.s or now
     pull = nil
-    local present, all = TakeGroup(n)
     local ok = Public(success, "number") == 1 or success == true
+    -- A wipe this short is a reset, not a try (a 19 s Onyxia "wipe" on 10 Dec).
+    if not ok and now - s < RN.MIN_WIPE then return end
+    local present, all = TakeGroup(n)
     if #n.e >= RN.MAX_E then return end        -- loot points at pulls by place: never shift them
     local e = { i = id, n = name and ns.CutLetters(name, 40) or "?", s = s, f = now, o = ok and 1 or 0,
         k = (ok and not all) and present or nil }
@@ -572,6 +693,7 @@ function RN.OnPullEnd(id, name, success)
     n.lt, n.nv = now, math.max(now, n.nv + 1)
     ns.Fire("RAID_NIGHT")
     AfterFight(function()
+        RN.ReadGroup(n)                      -- names again, out of combat
         local m = RN.ReadMeter()
         if RN.MeterOnPull(e, m) then
             MeMeter(mine, m)
@@ -670,9 +792,11 @@ end
 -- Loot and gold, from the game's loot lines.
 
 -- Which boss a drop now belongs to: the last kill, if it was recent and no pull has started since.
+-- The window ends early when my next fight starts (10 Dec: the next trash pack's loot isn't the boss's).
+RN.fightAt = 0                   -- when I last went into combat (PLAYER_REGEN_DISABLED)
 local function Source(n)
     local last = n.e[#n.e]
-    if last and last.o == 1 and not pull and Now() - last.f <= RN.LOOT_WIN then return #n.e end
+    if last and last.o == 1 and not pull and Now() - last.f <= RN.LOOT_WIN and RN.fightAt <= last.f then return #n.e end
     return 0
 end
 
@@ -686,8 +810,9 @@ local function ClassOfLooter(name)
     return "?"
 end
 
--- Uncommon (green) and better, from a boss or trash (Zacslip, 10 Dec: keep trash greens too; greys
--- and whites aren't worth keeping).
+-- Everything picked up but greys, from a boss or trash (Zacslip, 10 Dec: "track all loot that is
+-- picked up and gold earned, everything except greys"). When the list is full, the oldest white goes
+-- (then the oldest green) to make room; blues and epics are never pushed out.
 function RN.OnLoot(link, looter)
     local n = RN.Check()
     if not n or type(link) ~= "string" then return false end
@@ -695,8 +820,18 @@ function RN.OnLoot(link, looter)
     local q = ns.ItemQuality(link) or 0
     if not id then return false end
     local src = Source(n)
-    if q < 2 then return false end
-    if #n.l >= RN.MAX_L then return false end
+    if q < 1 then return false end
+    if #n.l >= RN.MAX_L then
+        local out
+        for want = 1, 2 do
+            if q >= want then
+                for i, x in ipairs(n.l) do if (x.q or 0) <= want then out = i break end end
+            end
+            if out then break end
+        end
+        if not out then return false end
+        table.remove(n.l, out)
+    end
     -- Who got it, by name (Zacslip, 9 Dec: names on loot across the stats).
     local w = type(looter) == "string" and looter ~= "" and ns.Key((looter:gsub("[|%c]", ""))) or nil
     n.l[#n.l + 1] = { i = id, e = src, c = ClassOfLooter(looter), q = q, w = w and ns.CutLetters(w, 40) or nil }
@@ -705,6 +840,7 @@ function RN.OnLoot(link, looter)
         if #me.l < RN.MAX_L then me.l[#me.l + 1] = { i = id, q = q, b = src > 0 and n.e[src].n or nil } end
     end
     n.lt, n.nv = Now(), math.max(Now(), n.nv + 1)
+    RN.ReadGroup(n)
     RN.LootChanged(n)
     ns.Fire("RAID_NIGHT")
     return true
@@ -797,7 +933,7 @@ function RN.Clean(msg)
     if not at or not nv or at < now - RN.KEEP_DAYS * DAY then return nil end
     local n = { k = msg.n, r = msg.r, at = at, nv = nv, lt = at, m = {}, c = {}, ro = {}, x = {}, e = {}, l = {},
         g = Num(msg.g, 0, 2 ^ 40) or 0, zn = msg.r == RN.OTHER and ns.CutLetters(msg.zn, 40) or nil,
-        dg = type(msg.dg) == "string" and ns.CutLetters(msg.dg, 60) or nil }
+        dg = type(msg.dg) == "string" and ns.CutLetters(msg.dg, 60) or nil, gs = Num(msg.gs, 0, 40) }
     if type(msg.p) == "string" and #msg.p <= 80 then n.p = msg.p; n.pa = Num(msg.pa, 0, now + 30 * DAY) end
     n.pi, n.ps = Num(msg.pi, 0, 200), Num(msg.ps, 0, 200)
     local seen = {}
@@ -921,8 +1057,10 @@ end
 
 local function OnRN(msg, from, channel, isSelf)
     if isSelf or (channel ~= "GUILD" and channel ~= "WHISPER") or not ns.Guild.IsMember(from) then return end
+    if msg.rf ~= RN.RF then return end                -- an older version's record
     local n = RN.Clean(msg)
     if not n then ns.Log("dropped: a raid record from " .. from .. " that doesn't add up") return end
+    if not RN.IsGuild(n) or n.at < RN.FRESH_AT then return end
     if channel == "GUILD" and not InMembers(n, from) then
         ns.Log("dropped: a raid record from " .. from .. ", who wasn't in it")
         return
@@ -965,8 +1103,8 @@ end)
 
 local function Have()
     local h = {}
-    for _, n in ipairs(RN.List(Now() - RN.SYNC_DAYS * DAY)) do
-        if not n.dev then h[n.k] = n.nv end
+    for _, n in ipairs(RN.List(Now() - RN.SYNC_DAYS * DAY, nil, nil, true)) do
+        if not n.dev and RN.IsGuild(n) then h[n.k] = n.nv end
     end
     return h
 end
@@ -996,9 +1134,9 @@ ns.Comm.On("RNQ", function(msg, from, channel, isSelf)
     if answered[from] and GetTime() - answered[from] < 60 then return end
     answered[from] = GetTime()
     local h = type(msg.h) == "table" and msg.h or {}
-    for _, n in ipairs(RN.List(Now() - RN.SYNC_DAYS * DAY)) do
+    for _, n in ipairs(RN.List(Now() - RN.SYNC_DAYS * DAY, nil, nil, true)) do
         local theirs = tonumber(h[n.k])
-        if not n.dev and (not theirs or theirs < n.nv) then RN.Send(n, "WHISPER", from) end
+        if not n.dev and RN.IsGuild(n) and (not theirs or theirs < n.nv) then RN.Send(n, "WHISPER", from) end
     end
 end)
 
@@ -1127,7 +1265,7 @@ function RN.Prune()
     local list, cut, n = RN.Nights(), Now() - RN.KEEP_DAYS * DAY, 0
     for k, night in pairs(list) do
         if (night.at or 0) < cut then
-            if not night.dev then RN.Fold(night) end
+            if not night.dev and RN.IsGuild(night) then RN.Fold(night) end
             list[k] = nil
             n = n + 1
         end
@@ -1192,9 +1330,37 @@ ns.OnEvent("CHAT_MSG_MONEY", function(text)
     if (split and text:find(split, 1, true)) or (mine and text:find(mine, 1, true)) then RN.OnMoney(text) end
 end)
 for _, ev in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "GROUP_ROSTER_UPDATE" }) do
-    ns.OnEvent(ev, function() RN.Check() end)
+    ns.OnEvent(ev, function() if RN.Check() then ReadSoon() end end)
 end
-ns.Listen("LOGIN", function() C_Timer.After(20, function() ns.Safe(RN.Prune) end) end)
+ns.OnEvent("PLAYER_REGEN_ENABLED", function() if RN.Current() then ReadSoon() end end)
+ns.OnEvent("PLAYER_REGEN_DISABLED", function() RN.fightAt = Now() end)
+-- A newer Discord list: my own records of the last RELINK hours that aren't guild raids yet are
+-- matched again (by who was in them and when), and sent if they link now.
+RN.RELINK = 12 * 3600
+function RN.Relink()
+    local n = 0
+    for _, night in pairs(RN.Nights()) do
+        if night.mine and not night.dev and not RN.IsGuild(night) and Now() - (night.at or 0) <= RN.RELINK then
+            local keys = { [ns.me] = true }
+            for _, k in ipairs(night.m) do keys[k] = true end
+            LinkDiscord(night, keys, night.at)
+            if RN.IsGuild(night) then
+                n = n + 1
+                night.nv = math.max(Now(), night.nv + 1)
+                ns.Log("raid record: linked to its Discord raid after all")
+                if night.k ~= RN.cur then RN.Send(night) else Share(night) end
+            end
+        end
+    end
+    if n > 0 then ns.Fire("RAID_NIGHT") end
+    return n
+end
+local relinkTimer
+ns.Listen("RAID_TEAMS", function()
+    if relinkTimer then return end
+    relinkTimer = C_Timer.NewTimer(5, function() relinkTimer = nil; ns.Safe(RN.Relink) end)
+end)
+ns.Listen("LOGIN", function() C_Timer.After(20, function() ns.Safe(RN.Fresh); ns.Safe(RN.Prune) end) end)
 
 -- Dev only: the CurseForge build leaves this out (BigWigs packager's do-not-package markers).
 --@do-not-package@

@@ -8,6 +8,8 @@ YeahNahMateDB = nil
 FAKE.myRank = 4
 RAID_TEAMS = true
 local ns = LoadAddon("YeahNahMate", "YeahNahMate")
+-- The fake clock is in 2025 and fake guildies announce this build: no 10 Dec clear, any version records.
+ns.RaidNight.FRESH_AT, ns.RaidNight.MIN_VER = 0, "0"
 RAID_TEAMS = nil
 LOGGED_IN = true
 FireEvent("PLAYER_LOGIN")
@@ -45,7 +47,7 @@ ns.RaidTeams.Load()
 local f = RP.FindTeam("bd", GetServerTime(), { ["Ned Jones"] = true, ["Chilli Heeler"] = true })
 check(f and f.index == 2 and #f.team.people == 10 and f.teams == 2 and f.bench == 2, "FindTeam: Chilli's team (B, 10 placed, bench 2)")
 f = RP.FindTeam("bd", GetServerTime(), { ["Ned Jones"] = true })
-check(f and f.team == nil and f.plan.raid.id == "900000000000000011", "nobody of mine placed: the raid, no team")
+check(f == nil, "nobody of mine placed: no match (a pug at the same time isn't ours)")
 check(RP.FindTeam("on", GetServerTime(), { ["Ned Jones"] = true }) == nil, "another raid: no link")
 check(RP.FindTeam("bd", GetServerTime() + 4 * 3600, { ["Ned Jones"] = true }) == nil, "4 hours off: no link")
 check(RP.DiscordRole("900000000000000011", "Bluey Heeler") == "t" and RP.DiscordRole("900000000000000011", "Chilli Heeler") == "h",
@@ -128,7 +130,8 @@ FireEvent("GROUP_ROSTER_UPDATE")
 local mine = RN.Current()
 check(mine and mine.p == "d:900000000000000011/2", "my copy is linked (Team B: Chilli and Bingo)")
 local theirs = { t = "RN", n = "Bluey Heeler@" .. mine.at, r = "bd", at = mine.at, m = { "Bluey Heeler", "Ned Jones", "Chilli Heeler", "Bingo Heeler" },
-    c = { "WARRIOR", "SHAMAN", "PRIEST", "PRIEST" }, ro = { "", "", "", "" }, x = {}, e = {}, l = {}, g = 0, nv = GetServerTime() }
+    c = { "WARRIOR", "SHAMAN", "PRIEST", "PRIEST" }, ro = { "t", "", "h", "h" }, x = {}, e = {}, l = {}, g = 0, nv = GetServerTime(),
+    rf = 2, p = "d:900000000000000011/2", pa = START, pi = 10 }
 INJECT("YNM", Msg(theirs), "GUILD", "Bluey Heeler"); Tick(2)
 local now = RN.Current()
 check(now and now.k == theirs.n, "Bluey's record is taken (his key) [" .. tostring(now and now.k) .. " vs " .. theirs.n .. "]")

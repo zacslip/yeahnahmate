@@ -7,6 +7,8 @@ math.randomseed(5)
 YeahNahMateDB = nil
 FAKE.myRank = 4
 local ns = LoadAddon("YeahNahMate", "YeahNahMate")
+-- The fake clock is in 2025 and fake guildies announce this build: no 10 Dec clear, any version records.
+ns.RaidNight.FRESH_AT, ns.RaidNight.MIN_VER = 0, "0"
 LOGGED_IN = true
 FireEvent("PLAYER_LOGIN")
 ns.settings.sharePosition, ns.settings.shareProfessions = false, false
@@ -32,7 +34,7 @@ A.l = { { i = 100, e = 2, c = "WARRIOR", q = 4 }, { i = 101, e = 0, c = "MAGE", 
 local B = { k = "b@1", r = "bd", at = now - 9 * DAY, nv = 1, pa = now - 9 * DAY - 3600, pi = 5, p = "post2",
     m = { me, "Bluey Heeler" }, c = { "SHAMAN", "WARRIOR" }, ro = { "h", "t" }, x = {}, g = 0, l = {},
     e = { { i = 1, n = "Boss one", s = now - 9 * DAY + 100, f = now - 9 * DAY + 250, o = 1 } } }
-local C = { k = "c@1", r = "on", at = now - 40 * DAY, nv = 1, m = { "Bingo Heeler" }, c = { "PRIEST" }, ro = { "" }, x = {}, g = 0,
+local C = { k = "c@1", r = "on", at = now - 40 * DAY, nv = 1, p = "d:9", m = { "Bingo Heeler" }, c = { "PRIEST" }, ro = { "" }, x = {}, g = 0,
     e = { { i = 1084, n = "Onyxia", s = now - 40 * DAY + 60, f = now - 40 * DAY + 200, o = 0 } },
     l = { { i = 200, e = 0, c = "PRIEST", q = 4 } } }
 local nights = RN.Nights()
@@ -159,7 +161,7 @@ check(RS.Streak({ [RS.Week(now) - 1] = true, [RS.Week(now) - 2] = true, [RS.Week
     "streak: none yet this week counts from last week, stops at a gap")
 
 -- Old records fold into all-time totals, mine too, before they go.
-local old = { k = "old@1", r = "bd", at = now - 200 * DAY, nv = 1, pa = now - 200 * DAY, pi = 2, m = { me, "Bluey Heeler" },
+local old = { k = "old@1", r = "bd", p = "d:5", at = now - 200 * DAY, nv = 1, pa = now - 200 * DAY, pi = 2, m = { me, "Bluey Heeler" },
     c = { "SHAMAN", "WARRIOR" }, ro = { "h", "t" }, x = {}, g = 0, l = { { i = 9, e = 1, c = "WARRIOR", q = 4 } },
     e = { { i = 1, n = "Boss one", s = now - 200 * DAY + 10, f = now - 200 * DAY + 110, o = 1, md = 100,
         cm = { { "MAGE", 3, 30000, 0 } } } } }

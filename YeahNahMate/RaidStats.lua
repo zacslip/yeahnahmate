@@ -346,13 +346,57 @@ function RS.LootByClass(period)
     return out, eAll
 end
 
+-- Boss drops (Zacslip 10 Dec: the master looter trades loot on later, so who picked it up says
+-- nothing): rare and better from a boss in guild raids of the period, one row per item, newest first.
+-- { i, q, boss, raid, times, last }.
+function RS.BossDrops(period)
+    local since = RS.Range(period)
+    local by, out = {}, {}
+    for _, n in ipairs(RS.Nights(since)) do
+        for _, l in ipairs(n.l) do
+            local e = (l.e or 0) > 0 and n.e[l.e]
+            if e and (l.q or 0) >= 3 then
+                local d = by[l.i]
+                if not d then
+                    d = { i = l.i, q = l.q, boss = e.n, raid = RN().RaidName(n), times = 0, last = 0 }
+                    by[l.i] = d
+                    out[#out + 1] = d
+                end
+                d.times = d.times + 1
+                if n.at > d.last then d.last, d.boss, d.raid = n.at, e.n, RN().RaidName(n) end
+            end
+        end
+    end
+    table.sort(out, function(a, b)
+        if a.last ~= b.last then return a.last > b.last end
+        if a.q ~= b.q then return a.q > b.q end
+        return a.i < b.i
+    end)
+    return out
+end
+
+-- My records that aren't guild raids (You > Other raids), in the period: { n, at, raid, pulls, kills,
+-- items, gold }, newest first.
+function RS.OtherRaids(period)
+    local since = RS.Range(period)
+    local out = {}
+    for _, n in ipairs(RN().Others()) do
+        if not since or n.at >= since then
+            local kills = 0
+            for _, e in ipairs(n.e) do if e.o == 1 then kills = kills + 1 end end
+            out[#out + 1] = { n = n, at = n.at, raid = RN().RaidName(n), pulls = #n.e, kills = kills, items = #n.l, gold = n.g or 0 }
+        end
+    end
+    return out
+end
+
 ---------------------------------------------------------------------------------------------------
 -- One raid's report
 
 -- The guild's best kill time of a boss (kept nights and the all-time totals), or nil.
 function RS.BestKill(key)
     local best = (RN().Totals().fightBest or {})[key]
-    for _, n in pairs(RN().Nights()) do
+    for _, n in ipairs(RN().List()) do
         for _, e in ipairs(n.e) do
             if e.o == 1 and e.f > e.s and RS.BossKey(n, e) == key and (not best or e.f - e.s < best) then best = e.f - e.s end
         end
