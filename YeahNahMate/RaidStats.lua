@@ -179,7 +179,8 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Raid cards: progression per raid
 
--- Bosses of a raid the guild has killed (ever): { [boss key] = name }, and how many.
+-- Bosses of a raid the guild has killed (ever): { [boss key] = name }, and how many bosses the raid has
+-- (the lockout's total once anyone's been saved, else the kills).
 function RS.Learned(code)
     local out, n = {}, 0
     for _, night in ipairs(RN().List(nil, code)) do
@@ -192,10 +193,93 @@ function RS.Learned(code)
     for k in pairs(T.kills or {}) do
         if k:match("^" .. code .. ":") and not out[k] then out[k] = (T.boss or {})[k] or "?"; n = n + 1 end
     end
-    return out, n
+    -- The raid's real boss count (from a lockout) once known, so one kill isn't "1 / 1".
+    return out, math.max(n, RN().BossTotal(code))
 end
 
--- { code, name, size, down = bosses killed this reset, of = bosses known, status, best = full clear secs,
+-- Runs: one lockout of a raid, cleared over one or several raids (Zacslip 10 Dec: Hyjal takes several
+-- raids, so "clear time" per raid meant nothing). Records with the same lockout ID (li) are one run.
+-- A record without one (no boss down yet, or an older version) joins a run of the same raid in the same
+-- reset week (the one with the same Discord team if several), else it's a run of its own.
+-- Oldest first: { key, code, nights = { records, oldest first }, at, last, secs = raid time added up
+-- (the days between don't count), wipes, down = bosses killed, of, full, fullAt = when the last boss
+-- died, new = { names of bosses killed for the first time in this run } }.
+local function Team(n) return type(n.p) == "string" and n.p:match("/(%d+)$") or "" end
+function RS.RaidsText(n) return n == 1 and ns.L.RSTATS_RAIDS_1 or string.format(ns.L.RSTATS_RAIDS_N, n) end
+function RS.Runs(code)
+    local _, of = RS.Learned(code)
+    local list = RN().List(nil, code)
+    local recs = {}
+    for i = #list, 1, -1 do recs[#recs + 1] = list[i] end           -- oldest first
+    local runs, byKey = {}, {}
+    local function Add(key, n)
+        local r = byKey[key]
+        if not r then
+            r = { key = key, code = code, nights = {}, at = n.at, wk = RS.Week(n.at), team = Team(n) }
+            byKey[key] = r; runs[#runs + 1] = r
+        end
+        r.nights[#r.nights + 1] = n
+    end
+    for _, n in ipairs(recs) do if n.li then Add("li:" .. n.li, n) end end
+    for _, n in ipairs(recs) do
+        if not n.li then
+            local wk, team, pick = RS.Week(n.at), Team(n), nil
+            for _, r in ipairs(runs) do
+                if r.wk == wk and r.key:sub(1, 3) == "li:" and (not pick or (r.team == team and pick.team ~= team)) then pick = r end
+            end
+            Add(pick and pick.key or ("wk:" .. wk .. "/" .. team), n)
+        end
+    end
+    local seen = {}                                                   -- bosses killed in earlier runs
+    table.sort(runs, function(a, b) return a.at < b.at end)
+    for _, r in ipairs(runs) do
+        table.sort(r.nights, function(a, b) return a.at < b.at end)
+        r.at, r.secs, r.wipes, r.down, r.of, r.new = r.nights[1].at, 0, 0, 0, of, {}
+        local killed, lastKill = {}, nil
+        for _, n in ipairs(r.nights) do
+            local s = RS.Night(n)
+            r.secs, r.wipes = r.secs + (s.length or 0), r.wipes + s.wipes
+            r.last = math.max(r.last or 0, s.to or n.at)
+            for _, e in ipairs(n.e) do
+                if e.o == 1 then
+                    local k = RS.BossKey(n, e)
+                    if not killed[k] then
+                        killed[k] = true; r.down = r.down + 1
+                        lastKill = math.max(lastKill or 0, e.f)
+                        if not seen[k] then r.new[#r.new + 1] = e.n end
+                    end
+                end
+            end
+        end
+        for k in pairs(killed) do seen[k] = true end
+        r.full = of > 0 and r.down >= of
+        r.fullAt = r.full and lastKill or nil
+    end
+    return runs
+end
+
+-- The run a record belongs to, and how far it got by the end of that record: { run, down, nights, secs }.
+function RS.RunOf(n)
+    for _, r in ipairs(RS.Runs(n.r)) do
+        for i, x in ipairs(r.nights) do
+            if x.k == n.k then
+                local killed, down, secs = {}, 0, 0
+                for j = 1, i do
+                    local y = r.nights[j]
+                    secs = secs + (RS.Night(y).length or 0)
+                    for _, e in ipairs(y.e) do
+                        local k = RS.BossKey(y, e)
+                        if e.o == 1 and not killed[k] then killed[k] = true; down = down + 1 end
+                    end
+                end
+                return { run = r, down = down, nights = i, secs = secs }
+            end
+        end
+    end
+end
+
+-- { code, name, size, down = bosses killed this reset, of = bosses known, status, best = raid time of the
+--   best full clear (fewest raids, then least time; bestNights = its raids), furthest = most bosses in a run,
 --   runs = nights in the period, latest = newest night or nil }
 function RS.Card(code, period)
     local r = ns.RaidData.BY_CODE[code]
@@ -205,12 +289,17 @@ function RS.Card(code, period)
     local best, latest
     for _, n in ipairs(RN().List(nil, code)) do
         latest = latest or n
-        local s = RS.Night(n)
         if n.at >= resetFrom then
             for _, e in ipairs(n.e) do if e.o == 1 then down[RS.BossKey(n, e)] = true end end
         end
-        if of > 0 and s.kills >= of and s.length and (not best or s.length < best) then best = s.length end
     end
+    local bestRun, furthest = nil, 0
+    for _, run in ipairs(RS.Runs(code)) do
+        furthest = math.max(furthest, run.down)
+        if run.full and (not bestRun or #run.nights < #bestRun.nights
+            or (#run.nights == #bestRun.nights and run.secs < bestRun.secs)) then bestRun = run end
+    end
+    best = bestRun and bestRun.secs or nil
     -- A boss first killed this reset: still progressing.
     local T = RN().Totals()
     for k in pairs(learned) do
@@ -229,29 +318,23 @@ function RS.Card(code, period)
     local status = "none"
     if latest then status = (of > 0 and d >= of and not newThisReset) and "farm" or "prog" end
     return { code = code, name = r and r.name or code, size = r and r.size or 0, down = d, of = of, status = status,
-        best = best, runs = #RS.Nights((RS.Range(period)), nil, code), latest = latest }
+        best = best, bestNights = bestRun and #bestRun.nights or nil, furthest = furthest, runs = #RS.Nights((RS.Range(period)), nil, code), latest = latest }
 end
 
 ---------------------------------------------------------------------------------------------------
 -- The overview's lower panel
 
--- Clear-time trend: the last `weeks` weeks of one raid, oldest first: { week, at, secs, full, kills, of }.
--- secs = the week's shortest raid (first pull to last pull), full = it killed every known boss;
--- kills = bosses that raid killed, of = bosses the guild knows in this raid.
+-- Progress: the last `weeks` reset weeks of one raid, oldest first: { week, at, run }. run = the week's
+-- furthest run (most bosses, then fewest raids, then least raid time), or nil (no raid that week).
 function RS.Trend(code, weeks)
-    local _, of = RS.Learned(code)
     local now = RS.Week(Now())
     local out = {}
     for w = now - weeks + 1, now do out[#out + 1] = { week = w, at = (w * WEEK) + 4 * DAY } end
-    for _, n in ipairs(RN().List(nil, code)) do
-        local slot = out[RS.Week(n.at) - (now - weeks + 1) + 1]
-        local s = RS.Night(n)
-        if slot and s.length then
-            local full = of > 0 and s.kills >= of
-            if (full and not slot.full) or ((full == (slot.full or false)) and (not slot.secs or s.length < slot.secs)) then
-                slot.secs, slot.full, slot.kills, slot.of = s.length, full, s.kills, of
-            end
-        end
+    for _, run in ipairs(RS.Runs(code)) do
+        local slot = out[RS.Week(run.at) - (now - weeks + 1) + 1]
+        local b = slot and slot.run
+        if slot and (not b or run.down > b.down or (run.down == b.down and (#run.nights < #b.nights
+            or (#run.nights == #b.nights and run.secs < b.secs)))) then slot.run = run end
     end
     return out
 end
@@ -298,6 +381,23 @@ function RS.Walls(period)
             local w = Get(RS.BossKey(n, e), e.n, RN().RaidName(n))
             if e.o == 1 then w.kills = w.kills + 1 else w.wipes = w.wipes + 1 end
         end
+    end
+    -- Pulls until the guild's first kill (the kill counts), from every kept record: nil = not down yet.
+    local pulls = {}
+    for _, n in ipairs(RN().List()) do
+        for _, e in ipairs(n.e) do
+            local k = RS.BossKey(n, e)
+            local p = pulls[k] or {}
+            pulls[k] = p
+            p[#p + 1] = { s = e.s, o = e.o }
+        end
+    end
+    for k, p in pairs(pulls) do
+        table.sort(p, function(a, b) return a.s < b.s end)
+        for i, x in ipairs(p) do if x.o == 1 then p.toFirst = i; break end end
+        -- Kills older than the kept records were folded into totals: the count from here would be wrong.
+        local folded = (RN().Totals().kills or {})[k]
+        if by[k] and not folded then by[k].toFirst, by[k].pulls = p.toFirst, #p end
     end
     if not since then
         local T = RN().Totals()

@@ -83,6 +83,23 @@ function RN.Totals()
     return g.raidTotals
 end
 
+-- How many bosses a raid has. Hyjal's and Barrow Deeps' bosses are still encrypted in the game files
+-- (checked 10 Dec), but a raid lockout lists every boss: the total comes from mine or a guildie's
+-- lockout, else the raid's known count (Data/Raids.lua), else 0. It only grows.
+function RN.BossTotal(code)
+    local g = ns.GuildData()
+    local t = g and type(g.raidBossN) == "table" and g.raidBossN or {}
+    local r = ns.RaidData.BY_CODE[code]
+    return math.max(tonumber(t[code]) or 0, r and r.bosses or 0)
+end
+function RN.NoteBossTotal(code, n)
+    n = tonumber(n)
+    local g = ns.GuildData()
+    if not g or not ns.RaidData.BY_CODE[code] or not n or n < 1 or n > 40 then return end
+    if type(g.raidBossN) ~= "table" then g.raidBossN = {} end
+    if n > (tonumber(g.raidBossN[code]) or 0) then g.raidBossN[code] = math.floor(n) end
+end
+
 -- Is a record a guild raid: linked to a guild Discord raid (p = "d:<id>[/<team>]"), or to a raid
 -- posted in the addon (the older way the guild organised raids)?
 function RN.IsGuild(n)
@@ -440,7 +457,7 @@ local heard = {}                 -- night key -> pulls in the newest copy heard 
 local function Packed(n)
     -- Only these fields go: my own numbers (raidMe) are never part of a night.
     return { t = "RN", n = n.k, r = n.r, zn = n.zn, at = n.at, p = n.p, pa = n.pa, pi = n.pi, ps = n.ps, m = n.m, c = n.c,
-        ro = n.ro, x = n.x, e = n.e, l = n.l, g = n.g, nv = n.nv, dg = n.dg, gs = n.gs, rf = RN.RF }
+        ro = n.ro, x = n.x, e = n.e, l = n.l, g = n.g, nv = n.nv, dg = n.dg, gs = n.gs, li = n.li, rf = RN.RF }
 end
 
 local Ser = LibStub("AceSerializer-3.0")
@@ -756,14 +773,22 @@ function RN.CheckSaved()
     local seen = savedSeen[n.k]
     local found = 0
     for i = 1, num do
-        local ok2, name, _, _, _, locked = pcall(GetSavedInstanceInfo, i)
+        local ok2, name, lockId, _, _, locked = pcall(GetSavedInstanceInfo, i)
         name = ok2 and Public(name, "string")
         local code = name and (RN.CodeFor(name) or RN.OTHER)
         if name and Public(locked, "boolean") and code == n.r and (code ~= RN.OTHER or name == n.zn) then
+            -- The lockout's ID: records on the same lockout are one run (a raid cleared over several
+            -- raids). Shared with the record.
+            lockId = Public(lockId, "number")
+            if lockId and lockId > 0 and lockId < 2 ^ 53 and n.li ~= lockId then
+                n.li = lockId
+                n.nv = math.max((n.nv or 0) + 1, Now())
+            end
             for j = 1, 40 do
                 local ok3, boss, _, killed = pcall(GetSavedInstanceEncounterInfo, i, j)
                 boss = ok3 and Public(boss, "string")
                 if not boss then break end
+                RN.NoteBossTotal(code, j)
                 local key = Loose(boss)
                 if Public(killed, "boolean") and not seen[key] then
                     seen[key] = true
@@ -933,7 +958,8 @@ function RN.Clean(msg)
     if not at or not nv or at < now - RN.KEEP_DAYS * DAY then return nil end
     local n = { k = msg.n, r = msg.r, at = at, nv = nv, lt = at, m = {}, c = {}, ro = {}, x = {}, e = {}, l = {},
         g = Num(msg.g, 0, 2 ^ 40) or 0, zn = msg.r == RN.OTHER and ns.CutLetters(msg.zn, 40) or nil,
-        dg = type(msg.dg) == "string" and ns.CutLetters(msg.dg, 60) or nil, gs = Num(msg.gs, 0, 40) }
+        dg = type(msg.dg) == "string" and ns.CutLetters(msg.dg, 60) or nil, gs = Num(msg.gs, 0, 40),
+        li = Num(msg.li, 1, 2 ^ 53 - 1) }
     if type(msg.p) == "string" and #msg.p <= 80 then n.p = msg.p; n.pa = Num(msg.pa, 0, now + 30 * DAY) end
     n.pi, n.ps = Num(msg.pi, 0, 200), Num(msg.ps, 0, 200)
     local seen = {}

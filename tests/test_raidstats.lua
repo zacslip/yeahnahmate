@@ -83,16 +83,27 @@ check(card.down == 2 and card.of == 2 and card.best == 1100 and card.runs == 2 a
 check(card.status == "prog", "Boss two died for the first time this reset: Progressing")
 T.firstKill = { ["bd:2"] = now - 30 * DAY }
 check(RS.Card("bd", "4").status == "farm", "every known boss down and none new: Farm")
+-- The boss total from a lockout (10 Dec: one Hyjal kill showed "1 / 1" and a full bar).
+local RNx = ns.RaidNight
+RNx.NoteBossTotal("bd", 8)
+_, of = RS.Learned("bd")
+check(of == 8 and RNx.BossTotal("bd") == 8, "a lockout's 8 bosses become the total")
+card = RS.Card("bd", "4")
+check(card.down == 2 and card.of == 8 and card.status == "prog", "card: 2 / 8, still progressing")
+RNx.NoteBossTotal("bd", 5); RNx.NoteBossTotal("bd", 99); RNx.NoteBossTotal("zz", 4)
+check(RNx.BossTotal("bd") == 8 and RNx.BossTotal("zz") == 0, "the total only grows; bad counts and unknown raids ignored")
+check(RNx.BossTotal("on") == 1, "Onyxia's Lair: 1 boss from the game files")
+ns.GuildData().raidBossN = nil
 check(RS.Card("hy", "4").status == "none" and RS.Card("hy", "4").latest == nil, "Hyjal: not raided yet")
 
 -- Lower panel.
 local tr = RS.Trend("bd", 8)
 local sawA, sawB
 for _, w in ipairs(tr) do
-    if w.secs == 1100 and w.full and w.kills and w.of and w.kills >= w.of then sawA = true end
-    if w.secs == 150 and not w.full then sawB = true end
+    if w.run and w.run.secs == 1100 and w.run.full and w.run.down == 2 then sawA = true end
+    if w.run and w.run.secs == 150 and not w.run.full and w.run.down == 1 then sawB = true end
 end
-check(#tr == 8 and sawA and sawB, "clear time: a bar a week, full clears marked")
+check(#tr == 8 and sawA and sawB, "progress: a bar a reset week, full clears marked")
 local h = RS.Health("4")
 check(near(h.att, 0.7) and near(h.onTime, 0.5) and near(h.depth, 0.6) and near(h.players, 3.5),
     "guild health: attendance 70%, on time 50%, depth 60%, 3.5 players")

@@ -1,0 +1,91 @@
+-- Raid runs (RaidStats.lua, 10 Dec): a raid lockout cleared over several raids is one run. Records with
+-- the same lockout ID join; one without (no boss down yet) joins its week's run; the raid card's best
+-- clear is the fewest raids, then the least raid time; Progress shows a bar a reset week; a record's
+-- "run so far"; pulls until a boss's first kill; the lockout ID travels with the record.
+math.randomseed(7)
+YeahNahMateDB = nil
+FAKE.myRank = 4
+local ns = LoadAddon("YeahNahMate", "YeahNahMate")
+ns.RaidNight.FRESH_AT, ns.RaidNight.MIN_VER = 0, "0"
+LOGGED_IN = true
+FireEvent("PLAYER_LOGIN")
+ns.settings.sharePosition, ns.settings.shareProfessions = false, false
+Tick(15)
+local RN, RS = ns.RaidNight, ns.RaidStats
+local DAY = 86400
+local now = GetServerTime()
+local me = ns.me
+-- The start of this reset week (RS.Week counts from Thursday 00:00 UTC) plus some hours.
+local wk0 = (RS.Week(now) * 7 + 4) * DAY
+
+local function Rec(k, at, li, team, bosses)
+    local n = { k = k, r = "hy", at = at, nv = 1, p = "d:" .. k .. "/" .. team, li = li, rf = 2,
+        m = { me, "Bluey Heeler" }, c = { "SHAMAN", "WARRIOR" }, ro = { "h", "t" }, x = {}, g = 0, l = {}, e = {} }
+    local t = at + 60
+    for _, b in ipairs(bosses) do
+        n.e[#n.e + 1] = { i = b[1], n = "Boss " .. b[1], s = t, f = t + b[3], o = b[2] }
+        t = t + b[3] + 600
+    end
+    return n
+end
+local nights = RN.Nights()
+RN.NoteBossTotal("hy", 3)
+
+-- Last week: night 1 (no kills, no lockout yet), night 2 kills boss 1 (lockout 77), night 3 kills 2 and 3.
+local w1 = wk0 - 7 * DAY + 3600
+local N1 = Rec("n1", w1, nil, 1, { { 1, 0, 100 }, { 1, 0, 120 } })
+local N2 = Rec("n2", w1 + DAY, 77, 1, { { 1, 1, 200 } })
+local N3 = Rec("n3", w1 + 3 * DAY, 77, 1, { { 2, 0, 90 }, { 2, 1, 150 }, { 3, 1, 300 } })
+-- This week: one raid (lockout 88) kills 1 and 2.
+local N4 = Rec("n4", wk0 + 3600, 88, 1, { { 1, 1, 180 }, { 2, 1, 140 } })
+for _, n in ipairs({ N1, N2, N3, N4 }) do nights[n.k] = n end
+
+local runs = RS.Runs("hy")
+check(#runs == 2, "two runs: last week's lockout and this week's (" .. #runs .. ")")
+local r1, r2 = runs[1], runs[2]
+check(#r1.nights == 3 and r1.nights[1] == N1 and r1.down == 3 and r1.of == 3 and r1.full and r1.wipes == 3,
+    "last week: 3 raids (the no-lockout one joined), 3 / 3 bosses, cleared, 3 wipes")
+check(r1.fullAt == N3.e[3].f, "cleared when the last boss died")
+check(#r1.new == 3 and #r2.new == 0, "first kills: all 3 last week, none new this week")
+check(#r2.nights == 1 and r2.down == 2 and not r2.full, "this week: 1 raid, 2 / 3")
+
+local card = RS.Card("hy", "all")
+check(card.best == r1.secs and card.bestNights == 3 and card.furthest == 3, "card: best clear over 3 raids, furthest 3")
+
+local so = RS.RunOf(N2)
+check(so and so.run.key == r1.key and so.down == 1 and so.nights == 2, "run so far at night 2: 1 / 3 over 2 raids")
+
+local tr = RS.Trend("hy", 8)
+check(tr[8].run and tr[8].run.key == r2.key and tr[7].run and tr[7].run.key == r1.key and tr[6].run == nil, "progress: this week's and last week's runs, nothing before")
+
+-- Two teams the same week without lockout IDs stay apart; a lockout-less record joins its own team's run.
+local N5 = Rec("n5", wk0 + 7200, nil, 2, { { 1, 0, 50 } })
+nights[N5.k] = N5
+local N6 = Rec("n6", wk0 + 8000, 99, 2, { { 1, 1, 60 } })
+nights[N6.k] = N6
+runs = RS.Runs("hy")
+local team2
+for _, r in ipairs(runs) do if r.key == "li:99" then team2 = r end end
+check(team2 and #team2.nights == 2 and team2.nights[1] == N5, "team 2's first raid joins team 2's lockout, not team 1's")
+
+-- Biggest walls: pulls until the first kill.
+local walls = RS.Walls("all")
+local b1, b2
+for _, w in ipairs(walls) do if w.name == "Boss 1" then b1 = w elseif w.name == "Boss 2" then b2 = w end end
+check(b1 and b1.toFirst == 3 and b2 and b2.toFirst == 2, "Boss 1 first died on pull 3, Boss 2 on pull 2")
+
+-- The lockout ID travels with the record and comes back clean.
+local back = RN.Clean({ n = "x@1", r = "hy", at = now - 60, nv = now - 60, li = 12345, m = {}, e = {}, l = {} })
+check(back and back.li == 12345, "li survives Clean")
+back = RN.Clean({ n = "x@2", r = "hy", at = now - 60, nv = now - 60, li = "junk", m = {}, e = {}, l = {} })
+check(back and back.li == nil, "a bad li is dropped")
+
+-- The saved list gives the record its lockout ID.
+RN.cur = N4.k
+N4.li, N4.lt = nil, now
+GetNumSavedInstances = function() return 1 end
+GetSavedInstanceInfo = function() return "Hyjal Summit", 4242, 86400, 0, true, false, 0, true, 20, "Normal", 3, 2 end
+GetSavedInstanceEncounterInfo = function(_, j) if j <= 3 then return "Boss " .. j, nil, j <= 2 end end
+RN.CheckSaved()
+check(N4.li == 4242, "the saved list sets the lockout ID")
+RN.cur = nil

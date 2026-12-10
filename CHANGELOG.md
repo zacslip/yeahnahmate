@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.34.0
+
+- Raids > Stats: a raid's boss total now comes from the game's raid lockout, so one kill in Hyjal shows 1 / 13, not 1 / 1 and a finished bar.
+- Raids > Stats: **Clear time** is now **Progress**. A raid cleared over several nights counts as one run (one lockout). Each reset week shows how many bosses it got to, how many raids it took, the time in raid and the wipes. The raid card shows the furthest run, or the best clear by fewest raids.
+- Raids > Stats, one raid: the header shows the run so far ("3 / 13 over 2 raids").
+- Raids > Stats > Biggest walls: hover a boss to see which pull first killed it.
+
 ## 0.33.0
 
 - Raids > Stats: only the guild's own raids count now (groups matched to one of the guild's Discord raids). Pugs, other guilds' runs and farming groups are kept for you only, on You > Other raids, and never sent to the guild. Click one for the same raid view as a guild raid.

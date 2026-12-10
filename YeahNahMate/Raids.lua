@@ -435,6 +435,7 @@ function Raids.MyStatus()
         local code = name and ns.RaidNight and ns.RaidNight.CodeFor(name)
         if code and ns.Public(locked, "boolean") and ns.Public(isRaid, "boolean") ~= false and reset and reset > 0 then
             st.lk[code] = { k = ns.Public(progress, "number") or 0, n = ns.Public(numEnc, "number") or 0, r = now + reset }
+            if ns.RaidNight.NoteBossTotal then ns.RaidNight.NoteBossTotal(code, st.lk[code].n) end
         end
     end
     return st
@@ -489,6 +490,12 @@ local function Clean(st)
     return out
 end
 
+-- A guildie's lockout tells how many bosses the raid has (Stats shows "kills / bosses").
+function Raids.NoteTotals(st)
+    if not (ns.RaidNight and ns.RaidNight.NoteBossTotal) then return end
+    for code, x in pairs(st.lk or {}) do ns.RaidNight.NoteBossTotal(code, x.n) end
+end
+
 local lastSent, lastAt, pendingSend = nil, 0, false
 -- Send my status if it changed (or force), throttled, only while I'm signed up for a raid.
 function Raids.SendStatus(force)
@@ -513,7 +520,7 @@ end
 ns.Comm.On("RST", function(msg, from, channel, isSelf)
     if isSelf or channel ~= "GUILD" or not ns.Guild.IsMember(from) then return end
     local st = Clean(msg)
-    if st then Raids.Statuses()[from] = st; ns.Fire("RAIDS_STATUS") end
+    if st then Raids.Statuses()[from] = st; Raids.NoteTotals(st); ns.Fire("RAIDS_STATUS") end
 end)
 
 ns.Listen("HI_OUT", function(msg)
@@ -525,7 +532,7 @@ end)
 ns.Listen("HI_IN", function(msg, from)
     if ns.Sim and ns.Sim.IsFake(from) then return end
     local st = Clean(msg.rst)
-    if st then Raids.Statuses()[from] = st; ns.Fire("RAIDS_STATUS") end
+    if st then Raids.Statuses()[from] = st; Raids.NoteTotals(st); ns.Fire("RAIDS_STATUS") end
 end)
 
 -- What I know of a guildie: has = amulet true/false/nil (unknown), lock = { k, n, r } for this raid or nil.

@@ -4,7 +4,7 @@
 --   Stats, overview: range (This reset / 4 wk / 12 wk / All time); 6 tiles with a change against the
 --          period before; a card per raid (bosses down this reset of those known, Farm / Progressing,
 --          best clear, raids run; click = its latest raid); under them Recent raids (click one to
---          open it), Clear time (a bar a week), Guild health, Biggest walls, Boss drops (what dropped,
+--          open it), Progress (a bar a reset: how far the run got), Guild health, Biggest walls, Boss drops (what dropped,
 --          not who got it: the master looter trades it on). Only the guild's raids (RN.IsGuild).
 --   Stats, one raid: < Overview, the raid, < date > through that raid's records; 6 tiles against the
 --          raid before; the timeline of pulls (green kill, red wipe; hover one); Bosses, Group,
@@ -326,7 +326,7 @@ local function BuildOverview(s)
     o.drops = Table(o, 10, PY, PAGE_W - 20, 6, {
         { L.RSTATS_COL_ITEM, 0, 290, icon = true }, { L.RSTATS_COL_BOSS, 292, 180 }, { L.RSTATS_COL_RAID, 474, 120 },
         { L.RSTATS_COL_TIMES, 596, 56 }, { L.RSTATS_COL_LAST, 654, 62 } }, ICON_ROW_H)
-    -- Clear time: a bar a week.
+    -- Progress: a bar a reset week (how far that week's run got).
     local tr = CreateFrame("Frame", nil, o)
     tr:SetPoint("TOPLEFT", 10, PY)
     tr:SetSize(PAGE_W - 20, 180)
@@ -362,8 +362,8 @@ local function RefreshTrend(o, period)
     Lit(tr.raidBtns, ri)
     local weeks = period == "12" and 12 or 8
     local list = RS().Trend(code, weeks)
-    local most, any = 1, false
-    for _, w in ipairs(list) do if w.secs then most = math.max(most, w.secs); any = true end end
+    local any = false
+    for _, w in ipairs(list) do if w.run then any = true end end
     local name = ns.RaidData.BY_CODE[code].name
     tr.head:SetText(string.format(L.RSTATS_TREND_HEAD, name))
     tr.empty:SetText(any and "" or string.format(L.RSTATS_TREND_EMPTY, name))
@@ -372,24 +372,35 @@ local function RefreshTrend(o, period)
         local w = list[i]
         col:SetShown(w ~= nil and any)
         if w then
+            local run = w.run
+            local of = run and math.max(run.of, run.down) or 0
             col:ClearAllPoints()
             col:SetPoint("TOPLEFT", (i - 1) * cw, -22)
             col:SetSize(cw, 150)
-            local hgt = w.secs and math.max(2, math.floor(104 * w.secs / most)) or 1
+            -- Height = how far the run got; a raid with no boss down yet still shows a sliver.
+            local hgt = run and math.max(3, math.floor(104 * (of > 0 and run.down / of or 0))) or 1
             col.bar:SetSize(cw - 12, hgt)
             local latest = i == #list
-            if not w.secs then col.bar:SetColorTexture(1, 1, 1, 0.05)
-            elseif w.full then col.bar:SetColorTexture(0.44, 0.75, 0.54, latest and 1 or 0.6)
+            if not run then col.bar:SetColorTexture(1, 1, 1, 0.05)
+            elseif run.full then col.bar:SetColorTexture(0.44, 0.75, 0.54, latest and 1 or 0.6)
             else col.bar:SetColorTexture(0.9, 0.76, 0.36, latest and 1 or 0.5) end
             col.value:ClearAllPoints()
             col.value:SetPoint("BOTTOMLEFT", col, "BOTTOMLEFT", 0, 16 + hgt)
             col.value:SetWidth(cw)
-            col.value:SetText(w.secs and RS().Dur(w.secs) or "")
+            col.value:SetText(run and (run.down .. "/" .. of) or "")
             col.week:SetWidth(cw)
             col.week:SetText((latest and ns.GOLD or "") .. date("%d %b", w.at) .. (latest and "|r" or ""))
-            col.tip = w.secs and { string.format(L.RSTATS_TREND_WEEK, date("%d %b", w.at)), RS().Dur(w.secs),
-                (w.full and GOOD or "") .. string.format(L.RSTATS_TREND_BOSSES, w.kills or 0, w.of or 0) .. (w.full and "|r" or "") }
-                or { string.format(L.RSTATS_TREND_WEEK, date("%d %b", w.at)), L.RSTATS_TREND_NONE }
+            if run then
+                local tip = { string.format(L.RSTATS_TREND_WEEK, date("%d %b", w.at)),
+                    (run.full and GOOD or "") .. string.format(L.RSTATS_TREND_BOSSES, run.down, of) .. (run.full and "|r" or ""),
+                    string.format(L.RSTATS_TREND_RUN, RS().RaidsText(#run.nights), RS().Dur(run.secs), run.wipes) }
+                if run.fullAt then tip[#tip + 1] = GOOD .. string.format(L.RSTATS_TREND_CLEARED, date("%a %d %b", run.fullAt)) .. "|r" end
+                if #run.new > 0 then tip[#tip + 1] = string.format(L.RSTATS_TREND_NEW, table.concat(run.new, ", ")) end
+                tip[#tip + 1] = ns.GREY .. L.RSTATS_TREND_RUN_TIP .. "|r"
+                col.tip = tip
+            else
+                col.tip = { string.format(L.RSTATS_TREND_WEEK, date("%d %b", w.at)), L.RSTATS_TREND_NONE }
+            end
         end
     end
 end
@@ -432,7 +443,9 @@ local function RefreshOverview(s, period)
         card.bar:SetWidth(math.max(1, card.barW * (d.of > 0 and d.down / d.of or 0)))
         if full then card.bar:SetColorTexture(0.44, 0.75, 0.54, 1) else card.bar:SetColorTexture(0.91, 0.72, 0.35, 1) end
         card.bar:SetShown(d.down > 0)
-        card.best:SetText(string.format(L.RSTATS_CARD_BEST, d.best and R.Dur(d.best) or "-", d.runs))
+        if d.best then card.best:SetText(string.format(L.RSTATS_CARD_BEST, R.Dur(d.best), R.RaidsText(d.bestNights), d.runs))
+        elseif (d.furthest or 0) > 0 then card.best:SetText(string.format(L.RSTATS_CARD_FURTHEST, d.furthest, math.max(d.of, d.furthest), d.runs))
+        else card.best:SetText(string.format(L.RSTATS_CARD_NOT_CLEARED, d.runs)) end
     end
     local tab = ns.settings.raidStatsTab or "recent"
     local ti = 1
@@ -481,7 +494,12 @@ local function RefreshOverview(s, period)
         local rows = {}
         for _, w in ipairs(list) do
             rows[#rows + 1] = { cells = { w.name, ns.GREY .. w.raid .. "|r", { text = BAD .. w.wipes .. "|r", bar = w.wipes / most, rgb = { 0.88, 0.48, 0.4 } },
-                tostring(w.kills) }, tip = function() return { w.name, string.format(L.RSTATS_WALL_TIP, w.wipes, w.kills) } end }
+                tostring(w.kills) }, tip = function()
+                local t = { w.name, string.format(L.RSTATS_WALL_TIP, w.wipes, w.kills) }
+                if w.toFirst then t[#t + 1] = string.format(L.RSTATS_WALL_FIRST, w.toFirst)
+                elseif w.pulls then t[#t + 1] = string.format(L.RSTATS_WALL_NOT_YET, w.pulls) end
+                return t
+            end }
         end
         o.walls.Set(rows, L.RSTATS_WALLS_EMPTY)
     elseif tab == "drops" then
@@ -616,8 +634,10 @@ local function RefreshReport(s, n)
     r.prev:SetEnabled(idx < #list)
     r.next:SetEnabled(idx > 1)
     local when = st.from and (UI.TimeText(st.from) .. " - " .. UI.TimeText(st.to)) or UI.TimeText(n.at)
+    local run = guild and n.r ~= RN.OTHER and R.RunOf(n)
     r.meta:SetText(string.format(L.RSTATS_META, when, st.players,
-        n.r == RN.OTHER and tostring(st.kills) or (st.kills .. "/" .. math.max(of, st.kills))))
+        n.r == RN.OTHER and tostring(st.kills) or (st.kills .. "/" .. math.max(of, st.kills)))
+        .. ((run and run.nights > 1) and string.format(L.RSTATS_META_RUN, run.down, math.max(of, run.down), R.RaidsText(run.nights)) or ""))
     local T = r.tiles
     local vs = before and string.format(L.RSTATS_VS_DATE, date("%d %b", before.at)) or L.RSTATS_NO_BEFORE
     T[1].Set(L.RSTATS_T_CLEAR, R.Dur(st.length), Delta(st.length, sb.length, true, R.Dur), { L.RSTATS_T_CLEAR, L.RSTATS_T_CLEAR_TIP, vs })
