@@ -89,3 +89,28 @@ GetSavedInstanceEncounterInfo = function(_, j) if j <= 3 then return "Boss " .. 
 RN.CheckSaved()
 check(N4.li == 4242, "the saved list sets the lockout ID")
 RN.cur = nil
+
+-- A newer copy from a recorder on 0.33.0 (no lockout ID) keeps the ID my copy already has.
+nights["n4"] = N4
+local copy = Rec("n4", N4.at, nil, 1, { { 1, 1, 180 }, { 2, 1, 140 }, { 3, 0, 90 } })
+copy.nv = N4.nv + 5
+check(RN.Take(copy, "Bluey Heeler") and nights["n4"].li == 4242, "a copy without a lockout ID keeps mine")
+
+-- Short wipes (11 Dec): a wipe under MIN_WIPE kept by an older version comes out, loot moves with the pulls.
+local S = Rec("short", now - 3600, nil, 1, { { 1, 0, 200 }, { 1, 0, 1 }, { 1, 1, 300 } })
+S.l = { { i = 5, e = 3, c = "WARRIOR", q = 4 }, { i = 6, e = 2, c = "SHAMAN", q = 2 }, { i = 7, e = 0, c = "?", q = 1 } }
+check(RN.DropShortWipes(S) == 1 and #S.e == 2 and S.e[2].o == 1, "the 1 s wipe is dropped, the kill stays")
+check(S.l[1].e == 2 and S.l[2].e == 0 and S.l[3].e == 0, "loot follows its pull; loot on the dropped wipe is trash loot")
+local K = Rec("kills", now - 3600, nil, 1, { { 1, 1, 5 } })
+check(RN.DropShortWipes(K) == 0 and #K.e == 1, "a short kill is kept")
+-- Heard over the wire: dropped on taking.
+local W = Rec("wire", now - 7200, nil, 1, { { 2, 0, 3 }, { 2, 0, 120 } })
+W.nv = now
+check(RN.Take(W, "Bluey Heeler") and #nights["wire"].e == 1, "a short wipe in a heard record is dropped")
+-- Already saved: the one-time sweep takes them out, my own copy too.
+local g = ns.GuildData()
+nights["old"] = Rec("old", now - 9000, nil, 1, { { 3, 0, 2 }, { 3, 1, 200 } })
+RN.Mine()["old"] = { r = "hy", at = now - 9000, p = { { i = 3, n = "Boss 3", o = 0, s = 1, f = 2 }, { i = 3, n = "Boss 3", o = 1, s = 10, f = 210 } }, l = {} }
+g.rnShortSweep = nil
+RN.Nights()
+check(#nights["old"].e == 1 and #RN.Mine()["old"].p == 1 and g.rnShortSweep == RN.SHORT_SWEEP, "the sweep cleans saved records once")

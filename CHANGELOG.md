@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Raids: very short wipes (under 30 seconds, a reset) that older versions kept are taken out of raid records already saved, so they no longer count as tries.
+- Raids: the raid lockout is no longer lost when the person recording hasn't updated yet.
+
 ## 0.34.0
 
 - Raids > Stats: a raid's boss total now comes from the game's raid lockout, so one kill in Hyjal shows 1 / 13, not 1 / 1 and a finished bar.

@@ -45,6 +45,7 @@ RN.FALLBACK = 30                 -- seconds to wait for the recorder before send
 RN.LOOT_WIN = 600                -- loot this soon after a kill (before the next pull) is that boss's
 RN.MAX_M, RN.MAX_E, RN.MAX_L = 40, 60, 300
 RN.MIN_WIPE = 30                 -- a wipe shorter than this (seconds) is a reset, not kept
+RN.SHORT_SWEEP = 1               -- bump to take short wipes out of saved records again (RN.Fresh)
 -- Guild raids only (Zacslip, 10 Dec): a record counts for the guild when it's linked to one of the
 -- guild's Discord raids (closest match, LinkDiscord). Every other record (pugs, other guilds' runs,
 -- trash farms) is private: kept on this PC for the You page, never sent.
@@ -68,7 +69,7 @@ function RN.Nights()
     if not g then return {} end
     if type(g.raidNights) ~= "table" then g.raidNights = {} end
     -- The one-time clear runs before anything reads the records (not only 20 s after log-in).
-    if g.rnFresh ~= RN.FRESH_AT and not freshing then
+    if (g.rnFresh ~= RN.FRESH_AT or g.rnShortSweep ~= RN.SHORT_SWEEP) and not freshing then
         freshing = true
         ns.Safe(RN.Fresh)
         freshing = false
@@ -148,8 +149,21 @@ function RN.Others(all)
 end
 
 -- The one-time clear (10 Dec): records, and my own numbers, from before FRESH_AT go.
+-- Once per save: short wipes kept by older versions come out of the records already here.
+local function SweepShortWipes(g)
+    if g.rnShortSweep == RN.SHORT_SWEEP then return end
+    local gone = 0
+    for _, n in pairs(type(g.raidNights) == "table" and g.raidNights or {}) do gone = gone + RN.DropShortWipes(n) end
+    for _, byKey in pairs(type(g.raidMe) == "table" and g.raidMe or {}) do
+        for _, me in pairs(type(byKey) == "table" and byKey or {}) do gone = gone + RN.DropShortWipesMine(me) end
+    end
+    g.rnShortSweep = RN.SHORT_SWEEP
+    if gone > 0 then ns.Log("raid record: took out " .. gone .. " wipe(s) shorter than " .. RN.MIN_WIPE .. " s") end
+end
+
 function RN.Fresh()
     local g = ns.GuildData()
+    if g then SweepShortWipes(g) end
     if not g or g.rnFresh == RN.FRESH_AT then return 0 end
     local gone = 0
     local list = type(g.raidNights) == "table" and g.raidNights or {}
@@ -684,6 +698,35 @@ local function AfterFight(then_)
     C_Timer.After(1, Try)
 end
 
+-- Drop wipes shorter than MIN_WIPE from a record (a reset, not a try). Versions before 0.33.0 kept
+-- them, and a record started on one carries them on after the update (10 Dec Hyjal, pull 6: 1 s).
+-- Loot points at pulls by place, so it moves with them; loot on a dropped pull becomes trash loot.
+local function ShortWipe(e)
+    return type(e) == "table" and e.o ~= 1 and not e.b and (tonumber(e.f) or 0) - (tonumber(e.s) or 0) < RN.MIN_WIPE
+end
+function RN.DropShortWipes(n)
+    if type(n) ~= "table" or type(n.e) ~= "table" then return 0 end
+    local out, at, gone = {}, {}, 0
+    for i, e in ipairs(n.e) do
+        if ShortWipe(e) then gone = gone + 1 else out[#out + 1] = e; at[i] = #out end
+    end
+    if gone == 0 then return 0 end
+    n.e = out
+    for _, l in ipairs(type(n.l) == "table" and n.l or {}) do
+        if (tonumber(l.e) or 0) > 0 then l.e = at[l.e] or 0 end
+    end
+    return gone
+end
+-- The same for my own copy of a record (its loot names the boss, not the pull's place).
+function RN.DropShortWipesMine(me)
+    if type(me) ~= "table" or type(me.p) ~= "table" then return 0 end
+    local gone = 0
+    for i = #me.p, 1, -1 do
+        if ShortWipe(me.p[i]) then table.remove(me.p, i); gone = gone + 1 end
+    end
+    return gone
+end
+
 function RN.OnPullStart(id, name)
     local n = RN.Check()
     if not n then return end
@@ -1046,10 +1089,12 @@ end
 
 function RN.Take(n, from)
     local list = RN.Nights()
-    heard[n.k] = math.max(heard[n.k] or 0, #n.e)
+    heard[n.k] = math.max(heard[n.k] or 0, #n.e)    -- the sender's count, before short wipes go
+    RN.DropShortWipes(n)
     local cur = RN.Current()
     if cur and cur.k ~= n.k and cur.r == n.r and InMembers(n, ns.me) and math.abs(cur.at - n.at) <= RN.GAP then
         KeepLink(n, cur)
+        n.li = n.li or cur.li                          -- a recorder on 0.33.0 sends no lockout ID
         list[cur.k] = nil
         -- My own record follows the night to its new key (added to one already there).
         local mine = RN.Mine()
@@ -1075,6 +1120,7 @@ function RN.Take(n, from)
     local old = list[n.k]
     if old and old.nv >= n.nv then return false end
     KeepLink(n, old)
+    if old then n.li = n.li or old.li end           -- a recorder on 0.33.0 sends no lockout ID
     n.mine = old and old.mine or nil
     list[n.k] = n
     ns.Fire("RAID_NIGHT")
