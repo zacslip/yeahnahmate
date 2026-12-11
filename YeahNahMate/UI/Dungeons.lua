@@ -1,7 +1,7 @@
 -- Dungeons tab, in the Ask tab's layout. The sidebar is four cards, in two parts with a
 -- line between: what I'm putting up (am I available; my posted group) and what's out there (open
 -- groups; available guildies). Each card says how things stand; a click opens its page on the right:
--- Make me available, Post a group or Your group with its applicants, or the list of groups or
+-- Make me available, Start a group or Looking for more with its applicants, or the list of groups or
 -- guildies. Forms are two columns: the dungeon list on the left.
 local ADDON, ns = ...
 local L = ns.L
@@ -120,7 +120,7 @@ local function BuildLeft(p)
         p.mode = "avail"
         UI.Dirty()
     end)
-    p.groupCard = UI.SideBox(p, -72, "Interface\\GroupFrame\\UI-Group-LeaderIcon", L.YOUR_GROUP, function()
+    p.groupCard = UI.SideBox(p, -72, "Interface\\GroupFrame\\UI-Group-LeaderIcon", L.START_GROUP, function()
         p.mode = ns.Dungeons.MyGroup() and "group" or "post"
         UI.Dirty()
     end)
@@ -548,7 +548,7 @@ local function RefreshMyGroup(f)
     end
 end
 
--- The sidebar: the action (Post a group, or Your group while I lead one), the views with counts, and
+-- The sidebar: the action (Start a group, or Looking for more while I lead one), the views with counts, and
 -- my status (leading, available, or not) in the box.
 local function RefreshSide(p)
     local D = ns.Dungeons
@@ -570,9 +570,11 @@ local function RefreshSide(p)
     if g then
         local apps = 0
         for _, e in ipairs(D.Applicants()) do if not e.joined then apps = apps + 1 end end
+        p.groupCard.title:SetText(ns.GOLD .. L.LOOKING_FOR_MORE .. "|r")
         p.groupCard.text:SetText(ns.GOLD .. D.Name(g.d) .. "|r")
         p.groupCard.pts:SetText(string.format(L.DUNGEON_STATUS_LEADING, apps))
     else
+        p.groupCard.title:SetText(ns.GOLD .. L.START_GROUP .. "|r")
         p.groupCard.text:SetText(ns.GREY .. L.DUNGEON_NO_GROUP .. "|r")
         p.groupCard.pts:SetText(L.DUNGEON_POST_CLICK)
     end
