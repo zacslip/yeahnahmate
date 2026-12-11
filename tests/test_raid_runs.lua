@@ -68,6 +68,33 @@ local team2
 for _, r in ipairs(runs) do if r.key == "li:99" then team2 = r end end
 check(team2 and #team2.nights == 2 and team2.nights[1] == N5, "team 2's first raid joins team 2's lockout, not team 1's")
 
+-- Another group (other people) with a wipe-only raid this week: a run of its own, not added to a
+-- lockout run it shares nobody with (11 Dec gap).
+local N7 = Rec("Other Lead@7", wk0 + 9000, nil, 2, { { 1, 0, 70 } })
+N7.m, N7.c, N7.ro = { "Stranger One", "Stranger Two" }, { "MAGE", "PRIEST" }, { "d", "h" }
+nights[N7.k] = N7
+runs = RS.Runs("hy")
+local own
+for _, r in ipairs(runs) do for _, x in ipairs(r.nights) do if x == N7 then own = r end end end
+check(own and #own.nights == 1 and own.key:sub(1, 3) == "wk:" and own.lead == "Other Lead",
+    "another group's wipe-only raid is its own run, named for its recorder")
+-- The card: the furthest group, not every group's kills added together.
+local cardNow = RS.Card("hy", "all")
+check(cardNow.down == 2 and #cardNow.groups == 3, "card: best group 2 / 3 this reset, 3 groups ("
+    .. cardNow.down .. ", " .. #cardNow.groups .. ")")
+-- Group 1 kills boss 1, group 2 kills boss 3 only: the card says 1, not 2.
+local G1 = Rec("g1", wk0 + 3600, 501, 1, { { 3, 1, 100 } })
+G1.r = "on"
+local G2 = Rec("g2", wk0 + 3700, 502, 1, { { 4, 1, 100 } })
+G2.r, G2.m = "on", { "Stranger One" }
+nights[G1.k], nights[G2.k] = G1, G2
+local con = RS.Card("on", "all")
+check(con.down == 1 and #con.groups == 2, "two groups each kill a different boss: 1 down, not 2 (" .. con.down .. ")")
+-- Progress lists every group's run that week, furthest first.
+local tw = RS.Trend("hy", 8)
+check(tw[8].runs and #tw[8].runs == 3 and tw[8].run == tw[8].runs[1] and tw[8].run.key == "li:88",
+    "progress: this week's three runs, the furthest first")
+
 -- Biggest walls: pulls until the first kill.
 local walls = RS.Walls("all")
 local b1, b2

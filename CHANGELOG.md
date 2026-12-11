@@ -5,6 +5,7 @@
 - Dungeons > Start a group: you now say who you're **looking for** (0 = not needed), not how big the whole group is. Before, filling in who was already with you made the post ask for those roles instead of the missing ones. People already in your party count too, so the post never offers more places than the party has.
 - Dungeons: "Post a group" is now **Start a group**, and once it's up the card says **Looking for more**. On that page, "Still looking for" with - and + under each role, and the group's five places shown like Blizzard's Group Finder. When someone who signed up joins, their place is filled; if they leave, it opens again.
 - Dungeons: Upper Blackrock Spire groups have room for 10 (it's a 10-player dungeon), every other dungeon 5.
+- Raids > Stats: groups raiding the same raid in one week are kept apart by their raid lockout. The raid card shows the furthest group (not every group's kills added together) and says how many groups ran it; hover for each group. Progress shows a bar per group each week, and Recent names the group when more than one ran. A raid with no boss down yet only joins a run it shares people with.
 - Dungeons > Open groups and Available guildies: new look, closer to Blizzard's Group Finder: the leader with a crown, the dungeon underneath, the role circles on the right.
 
 ## 0.34.1

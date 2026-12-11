@@ -205,6 +205,8 @@ end
 -- (the days between don't count), wipes, down = bosses killed, of, full, fullAt = when the last boss
 -- died, new = { names of bosses killed for the first time in this run } }.
 local function Team(n) return type(n.p) == "string" and n.p:match("/(%d+)$") or "" end
+-- "Bluey Heeler's group": a run's name, from its first raid's recorder.
+function RS.GroupName(lead) return string.format(ns.L.RSTATS_GROUP_OF, lead or "?") end
 function RS.RaidsText(n) return n == 1 and ns.L.RSTATS_RAIDS_1 or string.format(ns.L.RSTATS_RAIDS_N, n) end
 function RS.Runs(code)
     local _, of = RS.Learned(code)
@@ -221,19 +223,38 @@ function RS.Runs(code)
         r.nights[#r.nights + 1] = n
     end
     for _, n in ipairs(recs) do if n.li then Add("li:" .. n.li, n) end end
+    -- A record without a lockout ID (no boss down yet) joins the same week's run that shares at least
+    -- half its people: a lockout holds one group. The most shared wins, then a run with a lockout, then
+    -- the same Discord team. Else it's a run of its own (11 Dec: a second group's wipe-only raid was
+    -- added to the first group's run).
     for _, n in ipairs(recs) do
         if not n.li then
-            local wk, team, pick = RS.Week(n.at), Team(n), nil
+            local wk, team = RS.Week(n.at), Team(n)
+            local mine = {}
+            for _, k in ipairs(n.m or {}) do mine[k] = true end
+            local need = math.max(1, math.ceil(#(n.m or {}) / 2))
+            local pick, best
             for _, r in ipairs(runs) do
-                if r.wk == wk and r.key:sub(1, 3) == "li:" and (not pick or (r.team == team and pick.team ~= team)) then pick = r end
+                if r.wk == wk then
+                    local shared, seen = 0, {}
+                    for _, x in ipairs(r.nights) do
+                        for _, k in ipairs(x.m or {}) do
+                            if mine[k] and not seen[k] then seen[k] = true; shared = shared + 1 end
+                        end
+                    end
+                    local score = shared * 4 + (r.key:sub(1, 3) == "li:" and 2 or 0) + (r.team == team and 1 or 0)
+                    if shared >= need and (not best or score > best) then pick, best = r, score end
+                end
             end
-            Add(pick and pick.key or ("wk:" .. wk .. "/" .. team), n)
+            Add(pick and pick.key or ("wk:" .. wk .. "/" .. n.k), n)
         end
     end
     local seen = {}                                                   -- bosses killed in earlier runs
     table.sort(runs, function(a, b) return a.at < b.at end)
     for _, r in ipairs(runs) do
         table.sort(r.nights, function(a, b) return a.at < b.at end)
+        -- Whose group: the first raid's recorder (the group leader when they have the addon).
+        r.lead = type(r.nights[1].k) == "string" and r.nights[1].k:match("^(.-)@%d+$") or nil
         r.at, r.secs, r.wipes, r.down, r.of, r.new = r.nights[1].at, 0, 0, 0, of, {}
         local killed, lastKill = {}, nil
         for _, n in ipairs(r.nights) do
@@ -285,20 +306,28 @@ function RS.Card(code, period)
     local r = ns.RaidData.BY_CODE[code]
     local learned, of = RS.Learned(code)
     local resetFrom = RS.ResetStart()
-    local down, newThisReset = {}, false
+    local newThisReset = false
     local best, latest
-    for _, n in ipairs(RN().List(nil, code)) do
-        latest = latest or n
-        if n.at >= resetFrom then
-            for _, e in ipairs(n.e) do if e.o == 1 then down[RS.BossKey(n, e)] = true end end
-        end
-    end
-    local bestRun, furthest = nil, 0
+    for _, n in ipairs(RN().List(nil, code)) do latest = latest or n end
+    -- This reset, each group's run on its own (11 Dec: two groups' kills were added into one count):
+    -- groups = { { run, lead, down } }, furthest first; the card shows the furthest.
+    local bestRun, furthest, groups = nil, 0, {}
     for _, run in ipairs(RS.Runs(code)) do
         furthest = math.max(furthest, run.down)
         if run.full and (not bestRun or #run.nights < #bestRun.nights
             or (#run.nights == #bestRun.nights and run.secs < bestRun.secs)) then bestRun = run end
+        local killed, n = {}, 0
+        for _, x in ipairs(run.nights) do
+            if x.at >= resetFrom then
+                for _, e in ipairs(x.e) do
+                    local k = RS.BossKey(x, e)
+                    if e.o == 1 and not killed[k] then killed[k] = true; n = n + 1 end
+                end
+            end
+        end
+        if run.last and run.last >= resetFrom then groups[#groups + 1] = { run = run, lead = run.lead, down = n } end
     end
+    table.sort(groups, function(a, b) return a.down > b.down or (a.down == b.down and a.run.at < b.run.at) end)
     best = bestRun and bestRun.secs or nil
     -- A boss first killed this reset: still progressing.
     local T = RN().Totals()
@@ -313,28 +342,39 @@ function RS.Card(code, period)
         end
         if first and first >= resetFrom then newThisReset = true end
     end
-    local d = 0
-    for _ in pairs(down) do d = d + 1 end
+    local d = groups[1] and groups[1].down or 0
     local status = "none"
     if latest then status = (of > 0 and d >= of and not newThisReset) and "farm" or "prog" end
-    return { code = code, name = r and r.name or code, size = r and r.size or 0, down = d, of = of, status = status,
+    return { code = code, name = r and r.name or code, size = r and r.size or 0, down = d, of = of, status = status, groups = groups,
         best = best, bestNights = bestRun and #bestRun.nights or nil, furthest = furthest, runs = #RS.Nights((RS.Range(period)), nil, code), latest = latest }
 end
 
 ---------------------------------------------------------------------------------------------------
 -- The overview's lower panel
 
--- Progress: the last `weeks` reset weeks of one raid, oldest first: { week, at, run }. run = the week's
--- furthest run (most bosses, then fewest raids, then least raid time), or nil (no raid that week).
+-- Progress: the last `weeks` reset weeks of one raid, oldest first: { week, at, run, runs }. run = the
+-- week's furthest run (most bosses, then fewest raids, then least raid time), or nil (no raid that
+-- week); runs = every group's run that week, furthest first (11 Dec: one bar hid the other groups).
 function RS.Trend(code, weeks)
     local now = RS.Week(Now())
     local out = {}
     for w = now - weeks + 1, now do out[#out + 1] = { week = w, at = (w * WEEK) + 4 * DAY } end
+    local function Better(a, b)
+        return a.down > b.down or (a.down == b.down and (#a.nights < #b.nights
+            or (#a.nights == #b.nights and a.secs < b.secs)))
+    end
     for _, run in ipairs(RS.Runs(code)) do
         local slot = out[RS.Week(run.at) - (now - weeks + 1) + 1]
-        local b = slot and slot.run
-        if slot and (not b or run.down > b.down or (run.down == b.down and (#run.nights < #b.nights
-            or (#run.nights == #b.nights and run.secs < b.secs)))) then slot.run = run end
+        if slot then
+            slot.runs = slot.runs or {}
+            slot.runs[#slot.runs + 1] = run
+        end
+    end
+    for _, slot in ipairs(out) do
+        if slot.runs then
+            table.sort(slot.runs, Better)
+            slot.run = slot.runs[1]
+        end
     end
     return out
 end

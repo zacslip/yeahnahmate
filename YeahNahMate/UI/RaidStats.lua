@@ -29,6 +29,7 @@ local RAIDS = { "bd", "hy", "on" }
 local PERIOD_LABELS = { "reset", "4", "12", "all" }
 local GOOD, BAD = "|cff6fc08a", "|cffe07a66"
 
+local TREND_BARS = 3                     -- groups shown side by side in a Progress week (more: in the tip)
 local RS = function() return ns.RaidStats end
 
 local function Tip(owner, lines)
@@ -297,7 +298,16 @@ local function BuildOverview(s)
         c.code = code
         c:SetScript("OnClick", function(self) if self.latest then s.OpenNight(self.latest) end end)
         WithTip(c, function()
-            return { ns.RaidData.BY_CODE[code].name, c.latest and L.RSTATS_CARD_TIP or L.RSTATS_CARD_NONE }
+            local t = { ns.RaidData.BY_CODE[code].name }
+            -- Each group's run this reset (11 Dec: groups are kept apart, the card shows the furthest).
+            if c.groups and #c.groups > 1 then
+                t[#t + 1] = L.RSTATS_GROUPS_HEAD
+                for _, g in ipairs(c.groups) do
+                    t[#t + 1] = string.format(L.RSTATS_GROUP_LINE, RS().GroupName(g.lead), g.down, c.of or 0)
+                end
+            end
+            t[#t + 1] = c.latest and L.RSTATS_CARD_TIP or L.RSTATS_CARD_NONE
+            return t
         end)
         o.cards[i] = c
     end
@@ -341,10 +351,14 @@ local function BuildOverview(s)
     for i = 1, 12 do
         local col = CreateFrame("Frame", nil, tr)
         col:SetSize(50, 150)
-        col.bar = col:CreateTexture(nil, "ARTWORK")
-        col.bar:SetPoint("BOTTOMLEFT", 6, 14)
-        col.bar:SetSize(38, 1)
-        col.value = Text(col, "", "GameFontHighlightSmall", 0, 0, 50, "CENTER")
+        -- One bar per group's run that week (11 Dec: one bar hid the other groups), side by side.
+        col.bars, col.values = {}, {}
+        for j = 1, TREND_BARS do
+            col.bars[j] = col:CreateTexture(nil, "ARTWORK")
+            col.bars[j]:SetSize(38, 1)
+            col.values[j] = Text(col, "", "GameFontHighlightSmall", 0, 0, 50, "CENTER")
+        end
+        col.bar, col.value = col.bars[1], col.values[1]
         col.week = Text(col, "", "GameFontDisableSmall", 0, -138, 50, "CENTER")
         col:EnableMouse(true)
         col:SetScript("OnEnter", function(self) if self.tip then Tip(self, self.tip) end end)
@@ -352,6 +366,14 @@ local function BuildOverview(s)
         tr.cols[i] = col
     end
     tr.empty = Text(tr, "", "GameFontDisable", 8, -26, PAGE_W - 36)
+end
+
+local function RunTip(tip, run, of, named)
+    if named then tip[#tip + 1] = ns.GOLD .. RS().GroupName(run.lead) .. "|r" end
+    tip[#tip + 1] = (run.full and GOOD or "") .. string.format(L.RSTATS_TREND_BOSSES, run.down, of) .. (run.full and "|r" or "")
+    tip[#tip + 1] = string.format(L.RSTATS_TREND_RUN, RS().RaidsText(#run.nights), RS().Dur(run.secs), run.wipes)
+    if run.fullAt then tip[#tip + 1] = GOOD .. string.format(L.RSTATS_TREND_CLEARED, date("%a %d %b", run.fullAt)) .. "|r" end
+    if #run.new > 0 then tip[#tip + 1] = string.format(L.RSTATS_TREND_NEW, table.concat(run.new, ", ")) end
 end
 
 local function RefreshTrend(o, period)
@@ -372,30 +394,51 @@ local function RefreshTrend(o, period)
         local w = list[i]
         col:SetShown(w ~= nil and any)
         if w then
-            local run = w.run
-            local of = run and math.max(run.of, run.down) or 0
+            local runs = w.runs or {}
+            local shown = math.min(#runs, TREND_BARS)
             col:ClearAllPoints()
             col:SetPoint("TOPLEFT", (i - 1) * cw, -22)
             col:SetSize(cw, 150)
-            -- Height = how far the run got; a raid with no boss down yet still shows a sliver.
-            local hgt = run and math.max(3, math.floor(104 * (of > 0 and run.down / of or 0))) or 1
-            col.bar:SetSize(cw - 12, hgt)
             local latest = i == #list
-            if not run then col.bar:SetColorTexture(1, 1, 1, 0.05)
-            elseif run.full then col.bar:SetColorTexture(0.44, 0.75, 0.54, latest and 1 or 0.6)
-            else col.bar:SetColorTexture(0.9, 0.76, 0.36, latest and 1 or 0.5) end
-            col.value:ClearAllPoints()
-            col.value:SetPoint("BOTTOMLEFT", col, "BOTTOMLEFT", 0, 16 + hgt)
-            col.value:SetWidth(cw)
-            col.value:SetText(run and (run.down .. "/" .. of) or "")
+            local inner = cw - 12
+            local bw = shown > 1 and math.floor((inner - (shown - 1) * 2) / shown) or inner
+            -- A value over each bar when there's room, else only over the furthest.
+            local roomy = shown <= 1 or bw >= 24
+            for j = 1, TREND_BARS do
+                local bar, value, run = col.bars[j], col.values[j], runs[j]
+                local on = j <= math.max(1, shown)
+                bar:SetShown(on)
+                value:SetShown(on and (roomy or j == 1))
+                if on then
+                    local of = run and math.max(run.of, run.down) or 0
+                    -- Height = how far the run got; a raid with no boss down yet still shows a sliver.
+                    local hgt = run and math.max(3, math.floor(104 * (of > 0 and run.down / of or 0))) or 1
+                    local x = 6 + (j - 1) * (bw + 2)
+                    bar:ClearAllPoints()
+                    bar:SetPoint("BOTTOMLEFT", x, 14)
+                    bar:SetSize(bw, hgt)
+                    if not run then bar:SetColorTexture(1, 1, 1, 0.05)
+                    elseif run.full then bar:SetColorTexture(0.44, 0.75, 0.54, latest and 1 or 0.6)
+                    else bar:SetColorTexture(0.9, 0.76, 0.36, latest and 1 or 0.5) end
+                    value:ClearAllPoints()
+                    if roomy and shown > 1 then
+                        value:SetPoint("BOTTOMLEFT", col, "BOTTOMLEFT", x - 6, 16 + hgt)
+                        value:SetWidth(bw + 12)
+                    else
+                        value:SetPoint("BOTTOMLEFT", col, "BOTTOMLEFT", 0, 16 + hgt)
+                        value:SetWidth(cw)
+                    end
+                    value:SetText(run and (run.down .. "/" .. of) or "")
+                end
+            end
             col.week:SetWidth(cw)
             col.week:SetText((latest and ns.GOLD or "") .. date("%d %b", w.at) .. (latest and "|r" or ""))
-            if run then
-                local tip = { string.format(L.RSTATS_TREND_WEEK, date("%d %b", w.at)),
-                    (run.full and GOOD or "") .. string.format(L.RSTATS_TREND_BOSSES, run.down, of) .. (run.full and "|r" or ""),
-                    string.format(L.RSTATS_TREND_RUN, RS().RaidsText(#run.nights), RS().Dur(run.secs), run.wipes) }
-                if run.fullAt then tip[#tip + 1] = GOOD .. string.format(L.RSTATS_TREND_CLEARED, date("%a %d %b", run.fullAt)) .. "|r" end
-                if #run.new > 0 then tip[#tip + 1] = string.format(L.RSTATS_TREND_NEW, table.concat(run.new, ", ")) end
+            if #runs > 0 then
+                local tip = { string.format(L.RSTATS_TREND_WEEK, date("%d %b", w.at)) }
+                for _, run in ipairs(runs) do
+                    if #runs > 1 and #tip > 1 then tip[#tip + 1] = " " end
+                    RunTip(tip, run, math.max(run.of, run.down), #runs > 1)
+                end
                 tip[#tip + 1] = ns.GREY .. L.RSTATS_TREND_RUN_TIP .. "|r"
                 col.tip = tip
             else
@@ -438,7 +481,10 @@ local function RefreshOverview(s, period)
         local st = d.status == "farm" and (GOOD .. L.RSTATS_FARM .. "|r") or (d.status == "prog" and (ns.GOLD .. L.RSTATS_PROG .. "|r"))
             or (ns.GREY .. L.RSTATS_NOT_YET .. "|r")
         card.status:SetText(st)
-        card.bosses:SetText(d.of > 0 and string.format(L.RSTATS_CARD_BOSSES, d.down, d.of) or (ns.GREY .. L.RSTATS_CARD_NO_KILLS .. "|r"))
+        card.groups, card.of = d.groups, math.max(d.of, d.down)
+        local bossText = #d.groups > 1 and string.format(L.RSTATS_CARD_BOSSES_GROUPS, d.down, d.of, #d.groups)
+            or string.format(L.RSTATS_CARD_BOSSES, d.down, d.of)
+        card.bosses:SetText(d.of > 0 and bossText or (ns.GREY .. L.RSTATS_CARD_NO_KILLS .. "|r"))
         local full = d.of > 0 and d.down >= d.of
         card.bar:SetWidth(math.max(1, card.barW * (d.of > 0 and d.down / d.of or 0)))
         if full then card.bar:SetColorTexture(0.44, 0.75, 0.54, 1) else card.bar:SetColorTexture(0.91, 0.72, 0.35, 1) end
@@ -459,16 +505,34 @@ local function RefreshOverview(s, period)
     local since = R.Range(period)
     if tab == "recent" then
         local rows = {}
+        -- Which group's run each raid is in, and how many groups ran that raid that week (11 Dec:
+        -- rows from two groups looked the same; the group shows when there was more than one).
+        local runOf, perWeek = {}, {}
+        for _, code in ipairs(RAIDS) do
+            for _, run in ipairs(R.Runs(code)) do
+                local wk = code .. ":" .. run.wk
+                perWeek[wk] = (perWeek[wk] or 0) + 1
+                for _, x in ipairs(run.nights) do runOf[x.k] = run end
+            end
+        end
         for _, n in ipairs(R.Nights(since)) do
             local ns_ = R.Night(n)
             local _, of = R.Learned(n.r)
             local key = n.k
-            rows[#rows + 1] = { cells = { UI.DayText(n.at), ns.GOLD .. ns.RaidNight.RaidName(n) .. "|r",
+            local run = runOf[n.k]
+            local group = run and (perWeek[n.r .. ":" .. run.wk] or 0) > 1 and R.GroupName(run.lead) or nil
+            rows[#rows + 1] = { cells = { UI.DayText(n.at), ns.GOLD .. ns.RaidNight.RaidName(n) .. "|r"
+                .. (group and (ns.GREY .. " - " .. (run.lead or "?") .. "|r") or ""),
                 n.r == ns.RaidNight.OTHER and tostring(ns_.kills) or (ns_.kills .. "/" .. math.max(of, ns_.kills)),
                 R.Dur(ns_.length), ns_.wipes > 0 and (BAD .. ns_.wipes .. "|r") or "0",
                 ns_.hasMeter and tostring(ns_.deaths) or "-", tostring(ns_.epics), tostring(ns_.players),
                 ns.GOLD .. L.RSTATS_DETAILS_LINK .. "|r" },
-                tip = function() return { ns.RaidNight.RaidName(n) .. ", " .. UI.DayText(n.at), L.RSTATS_OPEN_TIP } end,
+                tip = function()
+                    local t = { ns.RaidNight.RaidName(n) .. ", " .. UI.DayText(n.at) }
+                    if group then t[#t + 1] = group end
+                    t[#t + 1] = L.RSTATS_OPEN_TIP
+                    return t
+                end,
                 click = function() s.OpenNight(key) end }
         end
         o.recent.Set(rows, L.RSTATS_EMPTY)
