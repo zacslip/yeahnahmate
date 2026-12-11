@@ -266,3 +266,44 @@ Tick(1)
 
 check(#UISpecialFrames == 0 and PanelManagerCalls == 0, "no taint tripwires touched")
 check(#ERRORS == 0, "no errors (" .. (ERRORS[1] or "none") .. ")")
+
+-- Review fixes (11 Dec): no double counting, friends take room, older versions' caps, old saved groups.
+D.Close()
+FAKE.party = {}
+FireEvent("GROUP_ROSTER_UPDATE")
+check(D.Post("wc", "d", { t = 1, h = 1, d = 2 }, ""), "posted: a tank, a healer, 2 DPS")
+local mg = D.MyGroup()
+INJECT("YNM", Msg({ v = 1, t = "SIGN", id = mg.id, r = "t" }), "WHISPER", "Bluey Heeler")
+INJECT("YNM", Msg({ v = 1, t = "SIGN", id = mg.id, r = "t" }), "WHISPER", "Bingo Heeler")
+Tick(1)
+FAKE.party = { "Bluey Heeler", "Bingo Heeler" }
+FireEvent("GROUP_ROSTER_UPDATE")
+check(D.Wanted().t == 0 and D.Wanted().h == 1 and D.Wanted().d == 1, "two tanks joined for one place: tank filled, the extra one takes a DPS place")
+INJECT("YNM", Msg({ v = 1, t = "SIGN", id = mg.id, r = "t" }), "WHISPER", "Bluey Heeler")
+Tick(1)
+FireEvent("GROUP_ROSTER_UPDATE")
+check(D.Wanted().t == 0 and D.Wanted().h == 1, "signing up again after joining counts nothing twice")
+FAKE.party = {}
+FireEvent("GROUP_ROSTER_UPDATE")
+check(D.Wanted().t == 1 and D.Wanted().h == 1 and D.Wanted().d == 2, "both left: back to what I asked for, no more")
+before = #SENT
+FAKE.party = { "Chilli Heeler", "Bandit Heeler" }     -- friends, not applicants
+FireEvent("GROUP_ROSTER_UPDATE")
+Tick(4)
+grp = Sent("GRP", before + 1)
+check(#grp == 1 and grp[1].ps == 3 and grp[1].wt + grp[1].wh + grp[1].wd == 2, "2 friends joined: sent, party of 3, only 2 places open")
+D.Close()
+FAKE.party = {}
+FireEvent("GROUP_ROSTER_UPDATE")
+check(D.Post("wc", "t", { t = 2, h = 0, d = 0 }, ""), "a tank looking for 2 more tanks")
+grp = Sent("GRP", #SENT)
+check(grp[1] and grp[1].nt == 2 and grp[1].wt == 2, "older versions' cap kept (nt 2), the real open count in wt")
+D.Close()
+-- A group saved by 0.34 (n* counting me) carries on after the update.
+D.Mine().group = { id = GetServerTime(), d = "wc", me = "d", nt = 1, nh = 1, nd = 3, note = "", u = GetServerTime() + 600,
+    at = GetServerTime(), apps = { ["Bluey Heeler"] = { r = "d", at = 1 } } }
+FAKE.party = { "Bluey Heeler" }
+FireEvent("GROUP_ROSTER_UPDATE")
+check(D.Wanted().t == 1 and D.Wanted().h == 1 and D.Wanted().d == 1, "old group: me + a joined DPS of 3 DPS = 1 DPS still open")
+D.Close()
+FAKE.party = {}

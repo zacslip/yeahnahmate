@@ -3,12 +3,13 @@
 -- player clicks Sign up (no automation: CONTRIBUTING.md, Rules).
 --
 -- Messages
---   GRP  { id, d, me, nt, nh, nd, ht, hh, hd, ps, note, u }  my group: dungeon, my role, tanks/
---                                                        healers/DPS in it (h*: me + applicants who
---                                                        joined) and h* + still looking for (n*),
+--   GRP  { id, d, me, nt, nh, nd, ht, hh, hd, ps, wt, wh, wd, note, u }  my group: dungeon, my role,
+--                                                        tanks/healers/DPS in it (h*: me + applicants
+--                                                        who joined), still looking for (w*, 0.35+),
+--                                                        h* + w* within older versions' caps (n*),
 --                                                        party size (ps, 0.35+), note, expiry (server
 --                                                        time). GUILD, or WHISPER to a guildie who
---                                                        just logged in. Open slots = n* - h*.
+--                                                        just logged in. Older versions: open = n* - h*.
 --   GRP  { id, x = true }                                my group is closed
 --   SIGN { id, r }  /  { id, x = true }                  sign up as t/h/d, or cancel (WHISPER to leader)
 --   ANS  { id, a = "x" }                                 the leader said not this time (WHISPER)
@@ -187,48 +188,59 @@ local function PartySize()
     return math.min(D.PARTY_MAX, n)
 end
 
--- What the leader is still looking for (w*). A group posted before 0.35 kept n* = the whole group
--- (counting the leader): what's open is n* - in it.
-local function Want(g)
+-- Places the leader wants filled beyond themselves (w*: wt, wh, wd), set when posting and by -/+.
+-- Applicants who joined fill them; what's still open is worked out each time, never counted up or
+-- down, so a join, a leave or a second sign-up can't count twice (review, 11 Dec).
+-- A group posted before 0.35 kept n* = the whole group, counting the leader.
+local function Places(g)
     if g.wt == nil then
-        local h = { t = 0, h = 0, d = 0 }
-        h[g.me] = 1
-        for _, a in pairs(g.apps or {}) do if a.joined and D.ROLES[a.r] then h[a.r] = h[a.r] + 1 end end
-        g.wt = math.max(0, (g.nt or 0) - h.t)
-        g.wh = math.max(0, (g.nh or 0) - h.h)
-        g.wd = math.max(0, (g.nd or 0) - h.d)
+        g.wt = math.max(0, (g.nt or 0) - (g.me == "t" and 1 or 0))
+        g.wh = math.max(0, (g.nh or 0) - (g.me == "h" and 1 or 0))
+        g.wd = math.max(0, (g.nd or 0) - (g.me == "d" and 1 or 0))
     end
     return { t = g.wt, h = g.wh, d = g.wd }
 end
 
--- Who's in my group (me plus applicants who joined my party), counted by role. An applicant who joins
--- fills one of the slots I was looking for (once); one who leaves the party opens it again.
+-- Who's in my group (me plus applicants who joined my party), counted by role.
 local function Have(g)
-    Want(g)
     local h = { t = 0, h = 0, d = 0 }
     h[g.me] = h[g.me] + 1
     local party = PartyKeys()
     for name, a in pairs(g.apps or {}) do
         a.joined = party[name] or nil
-        if D.ROLES[a.r] then
-            local key = "w" .. a.r
-            if a.joined then
-                h[a.r] = h[a.r] + 1
-                if not a.counted then a.counted = true; g[key] = math.max(0, g[key] - 1) end
-            elseif a.counted then
-                a.counted = nil
-                g[key] = math.min(D.WANT_MAX[a.r], g[key] + 1)
-            end
-        end
+        if a.joined and D.ROLES[a.r] then h[a.r] = h[a.r] + 1 end
     end
     return h
 end
 
+-- What's still open: places wanted less the applicants who joined in that role, and no more in all
+-- than the party has room for (friends who joined without the addon take room too). DPS give way
+-- first, then healers.
+local function Open(g, h, party)
+    h = h or Have(g)
+    party = math.max(party or PartySize(), h.t + h.h + h.d)
+    local w = Places(g)
+    local open = { t = 0, h = 0, d = 0 }
+    for r in pairs(open) do open[r] = math.max(0, w[r] - (h[r] - (g.me == r and 1 or 0))) end
+    local over = open.t + open.h + open.d - math.max(0, D.PARTY_MAX - party)
+    for _, r in ipairs({ "d", "h", "t" }) do
+        if over <= 0 then break end
+        local cut = math.min(over, open[r])
+        open[r], over = open[r] - cut, over - cut
+    end
+    return open, party
+end
+
+-- Older versions read n* capped at 2 tanks, 2 healers, 4 DPS: kept inside that, so they never see
+-- more open than there is (they may see fewer when someone wants 2 tanks as a tank).
+local OLD_CAP = { t = 2, h = 2, d = 4 }
 local function GroupMessage(g)
     local h = Have(g)
-    local w = Want(g)
-    return { t = "GRP", id = g.id, d = g.d, me = g.me, nt = h.t + w.t, nh = h.h + w.h, nd = h.d + w.d,
-             ht = h.t, hh = h.h, hd = h.d, ps = math.max(PartySize(), h.t + h.h + h.d), note = g.note, u = g.u }
+    local open, party = Open(g, h)
+    local n = {}
+    for r in pairs(open) do n[r] = math.min(OLD_CAP[r], h[r] + open[r]) end
+    return { t = "GRP", id = g.id, d = g.d, me = g.me, nt = n.t, nh = n.h, nd = n.d,
+             ht = h.t, hh = h.h, hd = h.d, ps = party, wt = open.t, wh = open.h, wd = open.d, note = g.note, u = g.u }
 end
 
 local function AvailMessage(a)
@@ -242,7 +254,7 @@ local function ShowMine()
     if g then
         local m = GroupMessage(g)
         D.groups[ns.me .. ":" .. g.id] = { owner = ns.me, id = g.id, d = g.d, me = g.me, nt = m.nt, nh = m.nh, nd = m.nd,
-            ht = m.ht, hh = m.hh, hd = m.hd, wt = g.wt, wh = g.wh, wd = g.wd, ps = m.ps,
+            ht = m.ht, hh = m.hh, hd = m.hd, wt = m.wt, wh = m.wh, wd = m.wd, ps = m.ps,
             note = g.note, u = g.u, at = g.at, mine = true }
     end
     local a = D.MyAvail()
@@ -265,10 +277,12 @@ local function SendGroupSoon()
 end
 
 -- The most of one role I can look for: its cap, and no more than the party has room for.
--- want = the counts so far (nil: my posted group's), party = how many are in the party.
+-- want = the open counts so far (nil: my posted group's), party = how many are in the party.
 function D.WantRoom(role, want, party)
     local g = D.MyGroup()
-    want = want or (g and Want(g)) or { t = 0, h = 0, d = 0 }
+    if not want then
+        if g then want, party = Open(g) else want = { t = 0, h = 0, d = 0 } end
+    end
     party = party or PartySize()
     local others = 0
     for r in pairs(D.ROLES) do if r ~= role then others = others + (want[r] or 0) end end
@@ -281,7 +295,7 @@ function D.PartySize() return PartySize() end
 function D.Post(key, me, want, note)
     if not D.BY_KEY[key] or not D.ROLES[me] then return false end
     local w = { t = 0, h = 0, d = 0 }
-    for _, r in ipairs({ "t", "h", "d" }) do w[r] = math.min(Count(want[r], D.WANT_MAX[r]), D.WantRoom(r, w)) end
+    for _, r in ipairs({ "t", "h", "d" }) do w[r] = math.min(Count(want[r], D.WANT_MAX[r]), D.WantRoom(r, w, PartySize())) end
     if w.t + w.h + w.d == 0 then return false end
     local now = GetServerTime()
     Mine().group = { id = now, d = key, me = me, wt = w.t, wh = w.h, wd = w.d,
@@ -291,18 +305,21 @@ function D.Post(key, me, want, note)
     return true
 end
 
--- Change how many of a role I'm still looking for (the leader's -/+ buttons).
+-- Set how many of a role I'm still looking for (the leader's -/+ buttons): n open on top of the
+-- applicants in that role who already joined.
 function D.SetWant(role, n)
     local g = D.MyGroup()
     if not g or not D.ROLES[role] then return end
-    Want(g)
-    g["w" .. role] = math.min(Count(n, D.WANT_MAX[role]), D.WantRoom(role))
+    local h = Have(g)
+    n = math.min(Count(n, D.WANT_MAX[role]), D.WantRoom(role))
+    g["w" .. role] = n + (h[role] - (g.me == role and 1 or 0))
     SendGroupSoon()
     Changed()
 end
+-- What I'm still looking for (open places).
 function D.Wanted()
     local g = D.MyGroup()
-    return g and Want(g) or { t = 0, h = 0, d = 0 }
+    return g and (Open(g)) or { t = 0, h = 0, d = 0 }
 end
 
 function D.Close()
@@ -460,8 +477,13 @@ ns.Comm.On("GRP", function(msg, from, channel, isSelf)
         nt = Count(msg.nt, 5), nh = Count(msg.nh, 5), nd = Count(msg.nd, 5),
         ht = Count(msg.ht, 5), hh = Count(msg.hh, 5), hd = Count(msg.hd, 5),
         note = Clean(msg.note, MAX_NOTE), u = u, at = D.groups[key] and D.groups[key].at or now }
-    -- Open slots, and who's in it (older versions send no ps: the ones we know of).
-    g.wt, g.wh, g.wd = math.max(0, g.nt - g.ht), math.max(0, g.nh - g.hh), math.max(0, g.nd - g.hd)
+    -- Open places: sent as w* since 0.35 (n* is kept inside older versions' caps); older ones: n* - h*.
+    -- Who's in it: ps since 0.35, else the ones we know of.
+    if msg.wt ~= nil or msg.wh ~= nil or msg.wd ~= nil then
+        g.wt, g.wh, g.wd = Count(msg.wt, D.WANT_MAX.t), Count(msg.wh, D.WANT_MAX.h), Count(msg.wd, D.WANT_MAX.d)
+    else
+        g.wt, g.wh, g.wd = math.max(0, g.nt - g.ht), math.max(0, g.nh - g.hh), math.max(0, g.nd - g.hd)
+    end
     g.ps = math.max(Count(msg.ps, D.PARTY_MAX), math.min(D.PARTY_MAX, g.ht + g.hh + g.hd))
     D.groups[key] = g
     ns.Fire("DUNGEONS")
@@ -588,10 +610,10 @@ end)
 function D.Recount()
     local g = D.MyGroup()
     if not g then return end
-    local before = (g._ht or 0) .. (g._hh or 0) .. (g._hd or 0)
+    -- Roles in it, and the party's size (a friend joining without the addon takes a place too).
     local h = Have(g)
-    g._ht, g._hh, g._hd = h.t, h.h, h.d
-    if before ~= (h.t .. h.h .. h.d) then SendGroupSoon(); Changed() end
+    local now = h.t .. h.h .. h.d .. ":" .. PartySize()
+    if g._sig ~= now then g._sig = now; SendGroupSoon(); Changed() end
 end
 ns.OnEvent("GROUP_ROSTER_UPDATE", D.Recount)
 
