@@ -1347,8 +1347,8 @@ function UI.RaidYouRefresh(p)
         local mine = R.MeLoot(period, raid)
         local newest = {}
         for _, l in ipairs(mine) do
-            local x = newest[l.i]
-            if not x or l.at > x.at then newest[l.i] = l end
+            local had = newest[l.i]
+            if not had or l.at > had.at then newest[l.i] = l end
         end
         for _, d in ipairs(R.Collapse(mine)) do
             local l = newest[d.i]
