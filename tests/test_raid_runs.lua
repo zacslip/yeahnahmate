@@ -16,7 +16,7 @@ local DAY = 86400
 local now = GetServerTime()
 local me = ns.me
 -- The start of this reset week (RS.Week counts from Thursday 00:00 UTC) plus some hours.
-local wk0 = (RS.Week(now) * 7 + 4) * DAY
+local wk0 = RS.WeekStart(RS.Week(now))
 
 local function Rec(k, at, li, team, bosses)
     local n = { k = k, r = "hy", at = at, nv = 1, p = "d:" .. k .. "/" .. team, li = li, rf = 2,
@@ -78,6 +78,11 @@ local own
 for _, r in ipairs(runs) do for _, x in ipairs(r.nights) do if x == N7 then own = r end end end
 check(own and #own.nights == 1 and own.key:sub(1, 3) == "wk:" and own.lead == "Other Lead",
     "another group's wipe-only raid is its own run, named for its recorder")
+-- The group's leader in game names the run when a record knows it; the recorder otherwise.
+N7.gl = "Real Leader"
+runs = RS.Runs("hy")
+for _, r in ipairs(runs) do for _, x in ipairs(r.nights) do if x == N7 then own = r end end end
+check(own.lead == "Real Leader", "the in-game leader names the group (" .. tostring(own.lead) .. ")")
 -- The card: the furthest group, not every group's kills added together.
 local cardNow = RS.Card("hy", "all")
 check(cardNow.down == 2 and #cardNow.groups == 3, "card: best group 2 / 3 this reset, 3 groups ("
@@ -100,6 +105,32 @@ local walls = RS.Walls("all")
 local b1, b2
 for _, w in ipairs(walls) do if w.name == "Boss 1" then b1 = w elseif w.name == "Boss 2" then b2 = w end end
 check(b1 and b1.toFirst == 3 and b2 and b2.toFirst == 2, "Boss 1 first died on pull 3, Boss 2 on pull 2")
+
+-- Weeks follow the game's reset: with the reset on Thursday 09:00 Brisbane (Wednesday 23:00 UTC),
+-- a Sunday and a Monday night are one week, and the week turns at the reset.
+local realNow = GetServerTime
+local wed = 1797462000            -- Wed 16 Dec 2026 23:00 UTC, a reset
+GetServerTime = function() return wed - 3600 end
+C_DateAndTime = { GetSecondsUntilWeeklyReset = function() return 3600 end }
+local sun, mon = wed - 3 * DAY - 14 * 3600, wed - 2 * DAY - 14 * 3600     -- Sun/Mon 09:00 UTC (7 PM Brisbane)
+check(RS.Week(sun) == RS.Week(mon), "Sunday and Monday night raids are the same week")
+check(RS.Week(wed - 60) ~= RS.Week(wed + 60) and RS.WeekStart(RS.Week(wed + 60)) == wed, "the week turns at the reset")
+-- A Monday wipe-only raid (no lockout) joins that group's weekend run.
+GetServerTime = function() return wed + 3 * DAY end
+local S1 = Rec("s1", sun, 4242, 1, { { 1, 1, 100 } })
+local S2 = Rec("s2", mon, nil, 1, { { 2, 0, 100 } })
+S1.r, S2.r = "bd", "bd"
+nights[S1.k], nights[S2.k] = S1, S2
+local bdRuns = RS.Runs("bd")
+local sr
+for _, r in ipairs(bdRuns) do if r.key == "li:4242" then sr = r end end
+check(sr and #sr.nights == 2, "the Monday wipe night joins the Sunday lockout run")
+C_DateAndTime, GetServerTime = nil, realNow
+nights[S1.k], nights[S2.k] = nil, nil
+
+-- The group's leader travels with the record.
+local gl = RN.Clean({ n = "x@3", r = "hy", at = now - 60, nv = now - 60, gl = "Some Leader|cff", m = {}, e = {}, l = {} })
+check(gl and gl.gl == "Some Leadercff", "gl survives Clean, pipes taken out (" .. tostring(gl and gl.gl) .. ")")
 
 -- The lockout ID travels with the record and comes back clean.
 local back = RN.Clean({ n = "x@1", r = "hy", at = now - 60, nv = now - 60, li = 12345, m = {}, e = {}, l = {} })

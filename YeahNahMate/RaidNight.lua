@@ -21,8 +21,9 @@
 -- Only guild raids are shared (10 Dec): a record linked to a guild Discord raid (RN.IsGuild). Other
 -- records are kept on this PC for the You page and never sent; records heard without the link, from
 -- older versions (no rf) or from before FRESH_AT are ignored.
+-- li = the raid lockout ID (0.34.0+), gl = the group's leader in game, the first one seen (0.35.0+).
 -- Messages:
---   RN  { n, r, at, p, pa, pi, ps, m, c, ro, x, e, l, g, nv, dg, gs, rf }   the whole night (newer nv wins). GUILD
+--   RN  { n, r, at, p, pa, pi, ps, m, c, ro, x, e, l, g, nv, dg, gs, li, gl, rf }   the whole night (newer nv wins). GUILD
 --       after each pull ends (and LOOT_SEND after new loot), from the night's recorder only: the group leader if they have the addon,
 --       else the loot master, else the first addon user in the group. Everyone else in the group sends
 --       their own copy only if nothing came within FALLBACK seconds. Held during a boss fight (Comm).
@@ -438,6 +439,12 @@ local function TakeGroup(n)
         end
     end
     n.dg = string.format("%d: %d roster, %d first, %d game, %d none", total, c.roster, c.first, c.game, c.none)
+    -- The group's leader in game, the first one seen (11 Dec: names the group on Raids > Stats; the
+    -- recorder isn't always the leader, and one Discord post can hold two groups).
+    if not n.gl then
+        local lead = Raids().Leader()
+        if lead then n.gl = lead end
+    end
     table.sort(present)
     return present, #present == #n.m
 end
@@ -447,9 +454,9 @@ end
 -- a fight and on loot. A newer nv when someone new was added, so the next send carries them.
 function RN.ReadGroup(n)
     if not n or (InCombatLockdown and InCombatLockdown()) then return false end
-    local before = #n.m + #n.x * 100 + (n.gs or 0) * 10000
+    local before, hadLead = #n.m + #n.x * 100 + (n.gs or 0) * 10000, n.gl
     TakeGroup(n)
-    if #n.m + #n.x * 100 + (n.gs or 0) * 10000 ~= before then
+    if #n.m + #n.x * 100 + (n.gs or 0) * 10000 ~= before or n.gl ~= hadLead then
         n.nv = math.max(Now(), n.nv + 1)
         ns.Fire("RAID_NIGHT")
         return true
@@ -471,7 +478,7 @@ local heard = {}                 -- night key -> pulls in the newest copy heard 
 local function Packed(n)
     -- Only these fields go: my own numbers (raidMe) are never part of a night.
     return { t = "RN", n = n.k, r = n.r, zn = n.zn, at = n.at, p = n.p, pa = n.pa, pi = n.pi, ps = n.ps, m = n.m, c = n.c,
-        ro = n.ro, x = n.x, e = n.e, l = n.l, g = n.g, nv = n.nv, dg = n.dg, gs = n.gs, li = n.li, rf = RN.RF }
+        ro = n.ro, x = n.x, e = n.e, l = n.l, g = n.g, nv = n.nv, dg = n.dg, gs = n.gs, li = n.li, gl = n.gl, rf = RN.RF }
 end
 
 local Ser = LibStub("AceSerializer-3.0")
@@ -1009,7 +1016,8 @@ function RN.Clean(msg)
     local n = { k = msg.n, r = msg.r, at = at, nv = nv, lt = at, m = {}, c = {}, ro = {}, x = {}, e = {}, l = {},
         g = Num(msg.g, 0, 2 ^ 40) or 0, zn = msg.r == RN.OTHER and ns.CutLetters(msg.zn, 40) or nil,
         dg = type(msg.dg) == "string" and ns.CutLetters(msg.dg, 60) or nil, gs = Num(msg.gs, 0, 40),
-        li = Num(msg.li, 1, 2 ^ 53 - 1) }
+        li = Num(msg.li, 1, 2 ^ 53 - 1),
+        gl = type(msg.gl) == "string" and ns.Key(ns.CutLetters((msg.gl:gsub("[|%c]", "")), 40)) or nil }
     if type(msg.p) == "string" and #msg.p <= 80 then n.p = msg.p; n.pa = Num(msg.pa, 0, now + 30 * DAY) end
     n.pi, n.ps = Num(msg.pi, 0, 200), Num(msg.ps, 0, 200)
     local seen = {}
@@ -1102,6 +1110,7 @@ function RN.Take(n, from)
     if cur and cur.k ~= n.k and cur.r == n.r and InMembers(n, ns.me) and math.abs(cur.at - n.at) <= RN.GAP then
         KeepLink(n, cur)
         n.li = n.li or cur.li or (list[n.k] and list[n.k].li)                         -- a recorder on 0.33.0 sends no lockout ID
+        n.gl = n.gl or cur.gl or (list[n.k] and list[n.k].gl)                         -- nor before 0.35.0 the group's leader
         list[cur.k] = nil
         -- My own record follows the night to its new key (added to one already there).
         local mine = RN.Mine()
@@ -1127,7 +1136,7 @@ function RN.Take(n, from)
     local old = list[n.k]
     if old and old.nv >= n.nv then return false end
     KeepLink(n, old)
-    if old then n.li = n.li or old.li end           -- a recorder on 0.33.0 sends no lockout ID
+    if old then n.li, n.gl = n.li or old.li, n.gl or old.gl end   -- older recorders send no lockout ID / leader
     n.mine = old and old.mine or nil
     list[n.k] = n
     ns.Fire("RAID_NIGHT")

@@ -306,6 +306,7 @@ local function BuildOverview(s)
                     t[#t + 1] = string.format(L.RSTATS_GROUP_LINE, RS().GroupName(g.lead), g.down, c.of or 0)
                 end
             end
+            if c.bestBy then t[#t + 1] = string.format(L.RSTATS_BEST_BY, RS().GroupName(c.bestBy)) end
             t[#t + 1] = c.latest and L.RSTATS_CARD_TIP or L.RSTATS_CARD_NONE
             return t
         end)
@@ -489,8 +490,11 @@ local function RefreshOverview(s, period)
         card.bar:SetWidth(math.max(1, card.barW * (d.of > 0 and d.down / d.of or 0)))
         if full then card.bar:SetColorTexture(0.44, 0.75, 0.54, 1) else card.bar:SetColorTexture(0.91, 0.72, 0.35, 1) end
         card.bar:SetShown(d.down > 0)
-        if d.best then card.best:SetText(string.format(L.RSTATS_CARD_BEST, R.Dur(d.best), R.RaidsText(d.bestNights), d.runs))
-        elseif (d.furthest or 0) > 0 then card.best:SetText(string.format(L.RSTATS_CARD_FURTHEST, d.furthest, math.max(d.of, d.furthest), d.runs))
+        -- Which group did it, once more than one group has run this raid (11 Dec).
+        local by = function(lead) return d.manyGroups and lead and (ns.GREY .. " - " .. lead .. "|r") or "" end
+        card.bestBy = d.best and d.bestLead or ((d.furthest or 0) > 0 and d.furthestLead) or nil
+        if d.best then card.best:SetText(string.format(L.RSTATS_CARD_BEST, R.Dur(d.best), R.RaidsText(d.bestNights), d.runs) .. by(d.bestLead))
+        elseif (d.furthest or 0) > 0 then card.best:SetText(string.format(L.RSTATS_CARD_FURTHEST, d.furthest, math.max(d.of, d.furthest), d.runs) .. by(d.furthestLead))
         else card.best:SetText(string.format(L.RSTATS_CARD_NOT_CLEARED, d.runs)) end
     end
     local tab = ns.settings.raidStatsTab or "recent"

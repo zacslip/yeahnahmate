@@ -52,8 +52,26 @@ function RS.Range(period)
     return nil, nil, nil
 end
 
--- The week a time is in (weeks start on Monday; 5 Jan 1970 was one).
-function RS.Week(at) return math.floor((at - 4 * DAY) / WEEK) end
+-- Weeks are the game's reset weeks (11 Dec: they started on Monday 00:00 UTC, so a Monday night raid
+-- fell in another week than that weekend's, and the current week held the last lockout's raids).
+-- The reset's place in the week comes from the game, else Monday 00:00 UTC (5 Jan 1970 was one).
+local phase, phaseAt
+local function Phase()
+    local now = Now()
+    if phase and phaseAt and math.abs(now - phaseAt) < 60 then return phase end
+    phase, phaseAt = 4 * DAY, now
+    local f = C_DateAndTime and C_DateAndTime.GetSecondsUntilWeeklyReset
+    if f then
+        local ok, s = pcall(f)
+        s = ok and ns.Public(s, "number")
+        -- Whole minutes, so the second the game reports doesn't move the weeks.
+        if s and s > 0 and s <= WEEK then phase = math.floor(((now + s) % WEEK) / 60 + 0.5) * 60 % WEEK end
+    end
+    return phase
+end
+-- The week a time is in, and when a week starts.
+function RS.Week(at) return math.floor((at - Phase()) / WEEK) end
+function RS.WeekStart(w) return w * WEEK + Phase() end
 
 -- Nights from since up to (not including) untilT, optionally one raid; newest first.
 function RS.Nights(since, untilT, code)
@@ -253,8 +271,9 @@ function RS.Runs(code)
     table.sort(runs, function(a, b) return a.at < b.at end)
     for _, r in ipairs(runs) do
         table.sort(r.nights, function(a, b) return a.at < b.at end)
-        -- Whose group: the first raid's recorder (the group leader when they have the addon).
-        r.lead = type(r.nights[1].k) == "string" and r.nights[1].k:match("^(.-)@%d+$") or nil
+        -- Whose group: its leader in game (the first raid that knows it), else the first raid's recorder.
+        for _, x in ipairs(r.nights) do if x.gl then r.lead = x.gl break end end
+        r.lead = r.lead or (type(r.nights[1].k) == "string" and r.nights[1].k:match("^(.-)@%d+$")) or nil
         r.at, r.secs, r.wipes, r.down, r.of, r.new = r.nights[1].at, 0, 0, 0, of, {}
         local killed, lastKill = {}, nil
         for _, n in ipairs(r.nights) do
@@ -311,9 +330,10 @@ function RS.Card(code, period)
     for _, n in ipairs(RN().List(nil, code)) do latest = latest or n end
     -- This reset, each group's run on its own (11 Dec: two groups' kills were added into one count):
     -- groups = { { run, lead, down } }, furthest first; the card shows the furthest.
-    local bestRun, furthest, groups = nil, 0, {}
+    local bestRun, furthest, furthestRun, groups, leads = nil, 0, nil, {}, {}
     for _, run in ipairs(RS.Runs(code)) do
-        furthest = math.max(furthest, run.down)
+        if run.down > furthest then furthest, furthestRun = run.down, run end
+        leads[run.lead or "?"] = true
         if run.full and (not bestRun or #run.nights < #bestRun.nights
             or (#run.nights == #bestRun.nights and run.secs < bestRun.secs)) then bestRun = run end
         local killed, n = {}, 0
@@ -343,10 +363,13 @@ function RS.Card(code, period)
         if first and first >= resetFrom then newThisReset = true end
     end
     local d = groups[1] and groups[1].down or 0
+    local nLeads = 0
+    for _ in pairs(leads) do nLeads = nLeads + 1 end
     local status = "none"
     if latest then status = (of > 0 and d >= of and not newThisReset) and "farm" or "prog" end
-    return { code = code, name = r and r.name or code, size = r and r.size or 0, down = d, of = of, status = status, groups = groups,
-        best = best, bestNights = bestRun and #bestRun.nights or nil, furthest = furthest, runs = #RS.Nights((RS.Range(period)), nil, code), latest = latest }
+    return { code = code, name = r and r.name or code, size = r and r.size or 0, down = d, of = of, status = status, groups = groups, manyGroups = nLeads > 1,
+        best = best, bestNights = bestRun and #bestRun.nights or nil, bestLead = bestRun and bestRun.lead or nil,
+        furthestLead = furthestRun and furthestRun.lead or nil, furthest = furthest, runs = #RS.Nights((RS.Range(period)), nil, code), latest = latest }
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -358,7 +381,7 @@ end
 function RS.Trend(code, weeks)
     local now = RS.Week(Now())
     local out = {}
-    for w = now - weeks + 1, now do out[#out + 1] = { week = w, at = (w * WEEK) + 4 * DAY } end
+    for w = now - weeks + 1, now do out[#out + 1] = { week = w, at = RS.WeekStart(w) } end
     local function Better(a, b)
         return a.down > b.down or (a.down == b.down and (#a.nights < #b.nights
             or (#a.nights == #b.nights and a.secs < b.secs)))
