@@ -689,6 +689,65 @@ function RS.Loot(nights, filter)
     return rows, counts
 end
 
+-- Loot rows folded to one row per item (Zacslip, 11 Dec: unique items with a count, everywhere the Raids
+-- tab shows loot). rows = { i, q, src, c, w, at, raid }; returns { i, q, count, last (newest at), srcs =
+-- { names, nil = trash as "" }, who = { { w, c } }, raids = { names } }, in the order first seen.
+function RS.Collapse(rows)
+    local out, by = {}, {}
+    for _, l in ipairs(rows) do
+        local d = by[l.i]
+        if not d then
+            d = { i = l.i, q = l.q or 0, count = 0, last = 0, srcs = {}, who = {}, raids = {}, seen = {} }
+            by[l.i] = d
+            out[#out + 1] = d
+        end
+        d.count = d.count + 1
+        d.q = math.max(d.q, l.q or 0)
+        if (l.at or 0) > d.last then d.last = l.at or 0 end
+        local function Once(list, key, v)
+            if d.seen[key] then return end
+            d.seen[key] = true
+            list[#list + 1] = v
+        end
+        Once(d.srcs, "s:" .. (l.src or ""), l.src or "")
+        if l.w or l.c then Once(d.who, "w:" .. (l.w or "") .. "/" .. (l.c or ""), { w = l.w, c = l.c }) end
+        if l.raid then Once(d.raids, "r:" .. l.raid, l.raid) end
+    end
+    for _, d in ipairs(out) do d.seen = nil end
+    return out
+end
+
+-- Raids > Loot (Zacslip, 11 Dec): everything picked up in the guild's raids, every record kept, one
+-- raid (code) or all (nil), folded to unique items. rarity: "epic" (4+), "rare" (3), "uncommon" (2),
+-- "common" (1) or nil = all. Returns the items (best rarity first, then most picked up, then newest),
+-- counts by rarity { epic, rare, uncommon, common, total, unique } over the raid (all rarities).
+RS.RARITY = { epic = function(q) return q >= 4 end, rare = function(q) return q == 3 end,
+    uncommon = function(q) return q == 2 end, common = function(q) return q <= 1 end }
+function RS.AllLoot(code, rarity)
+    local rows = {}
+    for _, n in ipairs(RS.Nights(nil, nil, code)) do
+        for _, l in ipairs(n.l) do
+            local e = (l.e or 0) > 0 and n.e[l.e]
+            rows[#rows + 1] = { i = l.i, q = l.q, src = e and e.n or nil, c = l.c, w = l.w, at = n.at, raid = RN().RaidName(n) }
+        end
+    end
+    local all = RS.Collapse(rows)
+    local counts = { epic = 0, rare = 0, uncommon = 0, common = 0, total = #rows, unique = #all }
+    local out = {}
+    local keep = rarity and RS.RARITY[rarity]
+    for _, d in ipairs(all) do
+        for name, f in pairs(RS.RARITY) do if f(d.q) then counts[name] = counts[name] + d.count end end
+        if not keep or keep(d.q) then out[#out + 1] = d end
+    end
+    table.sort(out, function(a, b)
+        if a.q ~= b.q then return a.q > b.q end
+        if a.count ~= b.count then return a.count > b.count end
+        if a.last ~= b.last then return a.last > b.last end
+        return a.i < b.i
+    end)
+    return out, counts
+end
+
 ---------------------------------------------------------------------------------------------------
 -- The You page: my own numbers (this character, this PC only)
 

@@ -47,12 +47,38 @@ local function WithTip(f, lines)
     return f
 end
 
-local function ItemTip(owner, id)
+-- The item's own tooltip, then our lines under it (extra: who picked it up, where from).
+local function ItemTip(owner, id, extra)
     if not GameTooltip or not id then return end
     GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
     local ok = GameTooltip.SetItemByID and pcall(GameTooltip.SetItemByID, GameTooltip, id)
     if not ok then pcall(GameTooltip.SetHyperlink, GameTooltip, "item:" .. id) end
+    if extra and #extra > 0 then
+        GameTooltip:AddLine(" ")
+        for _, line in ipairs(extra) do GameTooltip:AddLine(line, 1, 1, 1, true) end
+    end
     GameTooltip:Show()
+end
+
+-- Ctrl-click an item to see it on your character, like an item in your bags (Zacslip, 11 Dec). A test
+-- for now (dev console: Try on gear): opening the dressing room from an addon goes through Blizzard's
+-- window code, which has tainted Forever's UI before, so it's checked in game first. Returns true when
+-- the click was a try-on. UI.tryOnLast: what the last one did, for the console.
+function UI.TryOnClick(id)
+    if not (ns.settings.devTryOn and id and IsControlKeyDown and IsControlKeyDown()) then return false end
+    local link = "item:" .. id
+    local info = C_Item and C_Item.GetItemInfo or GetItemInfo
+    if info then
+        local ok, _, l = pcall(info, id)
+        l = ok and ns.Public(l, "string")
+        if l then link = l end
+    end
+    local ok, err = false, "the game has no DressUpItemLink"
+    if DressUpItemLink then ok, err = pcall(DressUpItemLink, link) end
+    UI.tryOnLast = string.format("item %d: %s (%s)", id, ok and "sent to the dressing room" or ("failed: " .. tostring(err)),
+        date("%H:%M:%S"))
+    ns.Log("try on " .. UI.tryOnLast)
+    return true
 end
 
 -- An item's icon from the game's own item data; a question mark (and the game is asked) until it's loaded.
@@ -88,6 +114,43 @@ local function ItemText(id, q)
     local c = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q or 1]
     local hex = c and ns.Public(c.hex, "string")
     return (hex or "") .. "[" .. (name or string.format(L.RSTATS_ITEM, id)) .. "]" .. (hex and "|r" or "")
+end
+
+-- A folded item (RaidStats.Collapse): its name with "x3" when picked up more than once.
+local function FoldedText(d)
+    return ItemText(d.i, d.q) .. (d.count > 1 and (ns.GOLD .. string.format(L.RSTATS_TIMES_SUFFIX, d.count) .. "|r") or "")
+end
+-- Where a folded item came from: the boss (or trash), "+N" when from more than one.
+local function FoldedSource(d)
+    local first = d.srcs[1]
+    local text = (first and first ~= "") and first or (ns.GREY .. L.RSTATS_TRASH .. "|r")
+    if #d.srcs > 1 then text = text .. ns.GREY .. string.format(L.RSTATS_MORE, #d.srcs - 1) .. "|r" end
+    return text
+end
+-- Who picked a folded item up: the one name, or "3 people".
+local function FoldedWho(d)
+    if #d.who == 1 then return LooterText(d.who[1].w, d.who[1].c) end
+    if #d.who == 0 then return ns.GREY .. "-" .. "|r" end
+    return string.format(L.RSTATS_N_PEOPLE, #d.who)
+end
+-- Tooltip lines under a folded item: every source and everyone who picked it up.
+local function FoldedTip(d, withWho)
+    local t = {}
+    if d.count > 1 then t[#t + 1] = ns.GOLD .. string.format(L.RSTATS_PICKED_N, d.count) .. "|r" end
+    local srcs = {}
+    for _, x in ipairs(d.srcs) do srcs[#srcs + 1] = x ~= "" and x or L.RSTATS_TRASH end
+    if #srcs > 0 then t[#t + 1] = string.format(L.RSTATS_FROM_LIST, table.concat(srcs, ", ")) end
+    if #d.raids > 0 then t[#t + 1] = string.format(L.RSTATS_IN_LIST, table.concat(d.raids, ", ")) end
+    if withWho and #d.who > 0 then
+        local who = {}
+        for i, x in ipairs(d.who) do
+            if i > 12 then who[#who + 1] = string.format(L.RSTATS_MORE, #d.who - 12) break end
+            who[#who + 1] = LooterText(x.w, x.c)
+        end
+        t[#t + 1] = string.format(L.RSTATS_WENT_LIST, table.concat(who, ", "))
+    end
+    t[#t + 1] = ns.GREY .. L.RSTATS_LOOT_SHOWS_PICKUP .. "|r"
+    return t
 end
 
 -- A change against before: "+3 vs before" in green when better, red when worse.
@@ -179,11 +242,15 @@ local function Table(parent, x, y, w, nrows, cols, rowH)
                 r.cells[j] = Text(r, "", "GameFontHighlightSmall", c[2] + 4, ty, c[3] - 6, c[4])
             end
         end
-        r:SetScript("OnClick", function(self) if self.data and self.data.click then self.data.click() end end)
+        r:SetScript("OnClick", function(self)
+            local d = self.data
+            if d and d.item and UI.TryOnClick(d.item) then return end
+            if d and d.click then d.click() end
+        end)
         r:SetScript("OnEnter", function(self)
             self.hl:Show()
             local d = self.data
-            if d and d.item then ItemTip(self, d.item)
+            if d and d.item then ItemTip(self, d.item, d.extra and d.extra())
             elseif d and d.tip then Tip(self, d.tip()) end
         end)
         r:SetScript("OnLeave", function(self) self.hl:Hide(); NoTip() end)
@@ -790,11 +857,13 @@ local function RefreshReport(s, n)
         r.scope:SetChecked(all)
         local nights = (all and RN.IsGuild(n)) and R.Nights((R.Range(Period())), nil, n.r) or { n }
         local rows_, counts = R.Loot(nights, LOOT_FILTERS[fi])
+        for _, l in ipairs(rows_) do l.raid = all and (ns.RaidNight.RaidName(l.n) .. ", " .. date("%d %b", l.at)) or nil end
         local rows = {}
-        for _, l in ipairs(rows_) do
-            rows[#rows + 1] = { cells = { { text = ItemText(l.i, l.q), icon = ItemIcon(l.i) }, ns.GREY .. R.ItemKind(l.i).slot .. "|r",
-                l.src or (ns.GREY .. L.RSTATS_TRASH .. "|r") .. (all and (ns.GREY .. "  " .. date("%d %b", l.at) .. "|r") or ""),
-                LooterText(l.w, l.c) }, item = l.i }
+        -- One row per item, with how many (Zacslip, 11 Dec).
+        for _, d in ipairs(R.Collapse(rows_)) do
+            rows[#rows + 1] = { cells = { { text = FoldedText(d), icon = ItemIcon(d.i) }, ns.GREY .. R.ItemKind(d.i).slot .. "|r",
+                FoldedSource(d) .. (all and (ns.GREY .. "  " .. date("%d %b", d.last) .. "|r") or ""),
+                FoldedWho(d) }, item = d.i, extra = function() return FoldedTip(d, true) end }
         end
         r.loot.Set(rows, L.RSTATS_LOOT_EMPTY)
         r.lootCounts:SetText(string.format(L.RSTATS_LOOT_COUNTS, counts.total, counts.epic, counts.set, counts.boe, counts.mat, R.Gold(counts.gold)))
@@ -827,6 +896,65 @@ local function RefreshReport(s, n)
         end
         g.classes.Set(rows, L.RSTATS_NO_PULLS)
     end
+end
+
+---------------------------------------------------------------------------------------------------
+-- Raids > Loot (Zacslip, 11 Dec): everything picked up in the guild's raids, from the raid records:
+-- pick a raid (or all), then a rarity; one row per item with how many. Before, this listed only the
+-- addon's raid roll winners, and the guild hands loot out with master loot, so it stayed empty.
+
+local LOOT_RAIDS = { false, "bd", "hy", "on" }          -- false = every raid
+local RARITIES = { false, "epic", "rare", "uncommon", "common" }
+
+function UI.RaidLootBuild(p)
+    local b = Box(p, 0, -BAR_H, PAGE_W, H)
+    b.title = Text(b, "", "GameFontNormal", 10, -8, 460)
+    Text(b, L.RLOOT_RAID, "GameFontHighlightSmall", 10, -34, 40)
+    local _, rb = UI.Choice(b, { L.RLOOT_ALL, "Barrow", "Hyjal", "Onyxia" }, 48, -28, { 44, 70, 60, 64 }, function(i)
+        ns.settings.raidLootRaid = LOOT_RAIDS[i] or nil
+        b.table.offset = 0
+        UI.Dirty()
+    end)
+    b.raidBtns = rb
+    Text(b, L.RLOOT_RARITY, "GameFontHighlightSmall", 330, -34, 50)
+    local _, qb = UI.Choice(b, { L.RLOOT_ALL, L.RLOOT_EPIC, L.RLOOT_RARE, L.RLOOT_UNCOMMON, L.RLOOT_COMMON }, 384, -28,
+        { 44, 64, 64, 80, 72 }, function(i)
+            ns.settings.raidLootRarity = RARITIES[i] or nil
+            b.table.offset = 0
+            UI.Dirty()
+        end)
+    b.rarityBtns = qb
+    b.counts = Text(b, "", "GameFontHighlightSmall", 10, -58, PAGE_W - 20)
+    b.table = Table(b, 10, -78, PAGE_W - 20, 10, {
+        { L.RSTATS_COL_ITEM, 0, 290, icon = true }, { L.RSTATS_COL_SLOT, 292, 120 }, { L.RSTATS_COL_SOURCE, 414, 170 },
+        { L.RLOOT_COL_COUNT, 586, 50 }, { L.RSTATS_COL_LAST, 638, 78 } }, ICON_ROW_H)
+    b.hint = Text(b, ns.GREY .. L.RLOOT_HINT .. "|r", "GameFontDisableSmall", 10, -H + 14, PAGE_W - 240)
+    return b
+end
+
+local function Quality(q)
+    local c = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
+    return c and ns.Public(c.hex, "string") or ""
+end
+
+function UI.RaidLootRefresh(p)
+    local b = p.loot
+    local R = RS()
+    local code, rarity = ns.settings.raidLootRaid, ns.settings.raidLootRarity
+    for i, c in ipairs(LOOT_RAIDS) do if (c or nil) == code then Lit(b.raidBtns, i) end end
+    for i, r in ipairs(RARITIES) do if (r or nil) == rarity then Lit(b.rarityBtns, i) end end
+    local list, c = R.AllLoot(code, rarity)
+    b.title:SetText(string.format(L.RLOOT_TITLE, c.total, c.unique))
+    b.counts:SetText(string.format(L.RLOOT_COUNTS, Quality(4), c.epic, Quality(3), c.rare, Quality(2), c.uncommon, Quality(1), c.common))
+    local rows = {}
+    for _, d in ipairs(list) do
+        rows[#rows + 1] = { cells = { { text = ItemText(d.i, d.q), icon = ItemIcon(d.i) }, ns.GREY .. R.ItemKind(d.i).slot .. "|r",
+            FoldedSource(d) .. (code == nil and #d.raids > 0 and (ns.GREY .. "  " .. d.raids[1] .. (#d.raids > 1 and "+" or "") .. "|r") or ""),
+            ns.GOLD .. tostring(d.count) .. "|r", ns.GREY .. date("%d %b", d.last) .. "|r" },
+            item = d.i, extra = function() return FoldedTip(d, true) end }
+    end
+    local empty = (c.total == 0) and L.RLOOT_EMPTY or string.format(L.RLOOT_EMPTY_RARITY, (rarity and L["RLOOT_" .. rarity:upper()] or ""):lower())
+    b.table.Set(rows, empty)
 end
 
 function UI.RaidStatsBuild(p)
@@ -1215,10 +1343,19 @@ function UI.RaidYouRefresh(p)
     else
         local rows = {}
         y.loot.Heads({ L.RSTATS_COL_ITEM, L.RSTATS_COL_SLOT, L.RSTATS_COL_SOURCE, raid and L.RSTATS_COL_DATE or L.RSTATS_COL_RAID })
-        for _, l in ipairs(R.MeLoot(period, raid)) do
-            rows[#rows + 1] = { cells = { { text = ItemText(l.i, l.q), icon = ItemIcon(l.i) }, ns.GREY .. R.ItemKind(l.i).slot .. "|r",
-                l.src or (ns.GREY .. L.RSTATS_TRASH .. "|r"),
-                ns.GREY .. (raid and date("%d %b", l.at) or (l.raid .. ", " .. date("%d %b", l.at))) .. "|r" }, item = l.i }
+        -- One row per item, with how many (Zacslip, 11 Dec); the newest raid it came from.
+        local mine = R.MeLoot(period, raid)
+        local newest = {}
+        for _, l in ipairs(mine) do
+            local x = newest[l.i]
+            if not x or l.at > x.at then newest[l.i] = l end
+        end
+        for _, d in ipairs(R.Collapse(mine)) do
+            local l = newest[d.i]
+            rows[#rows + 1] = { cells = { { text = FoldedText(d), icon = ItemIcon(d.i) }, ns.GREY .. R.ItemKind(d.i).slot .. "|r",
+                FoldedSource(d),
+                ns.GREY .. (raid and date("%d %b", l.at) or (l.raid .. ", " .. date("%d %b", l.at))) .. "|r" }, item = d.i,
+                extra = function() return FoldedTip(d, false) end }
         end
         y.loot.Set(rows, L.RYOU_LOOT_EMPTY)
     end

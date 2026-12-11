@@ -157,24 +157,19 @@ local loot = Raids.Loot()
 check(#loot == 1 and loot[1].winner == "Bingo Heeler" and loot[1].item == link and loot[1].roll == 91, "the win is in Loot")
 local rlh = Sent("RLH", before + 1)
 check(#rlh == 1 and rlh[1].w == "Bingo Heeler", "and sent to the guild")
+-- Raids > Loot now lists the raid records' loot (11 Dec), not roll winners: the wins stay in the data.
 p.viewBtns[3]:Click(); Tick(1)
-check(p.loot:IsShown() and p.loot.rows[1]:IsShown() and p.loot.rows[1].cells[3]:GetText():find("Bingo", 1, true), "the Loot view lists it")
+check(p.loot:IsShown() and p.loot.table.empty:IsShown(), "the Loot view shows the records' loot (none yet)")
 
--- Someone else's win arrives; mine can be taken out (two right-clicks), theirs can't.
+-- Someone else's win arrives; mine can be taken out, theirs can't.
 INJECT("YNM", Msg({ t = "RLH", id = "9-1", i = "Onyxia Hide Backpack", w = "Bluey Heeler", n = 77, z = "Onyxia's Lair" }), "GUILD", "Bingo Heeler")
 Tick(1)
 check(#Raids.Loot() == 2, "a guildie's raid loot arrives")
-local mineRow, theirRow
-for _, r in ipairs(p.loot.rows) do
-    if r.entry and r.entry.by == ns.me then mineRow = r elseif r.entry then theirRow = r end
-end
-theirRow._scripts.OnClick(theirRow); theirRow._scripts.OnClick(theirRow); Tick(1)
-check(#Raids.Loot() == 2, "someone else's can't be taken out")
+local mine
+for _, e in ipairs(Raids.Loot()) do if e.by == ns.me then mine = e end end
 before = #SENT
-mineRow._scripts.OnClick(mineRow); Tick(1)
-check(#Raids.Loot() == 2, "one right-click asks first")
-mineRow._scripts.OnClick(mineRow); Tick(1)
-check(#Raids.Loot() == 1 and #Sent("RLX", before + 1) == 1, "the second takes mine out, and tells the guild")
+Raids.RemoveLoot(mine.id); Tick(1)
+check(#Raids.Loot() == 1 and #Sent("RLX", before + 1) == 1, "taking mine out tells the guild")
 INJECT("YNM", Msg({ t = "RLX", id = "9-1" }), "GUILD", "Bluey Heeler"); Tick(1)
 check(#Raids.Loot() == 1, "a removal from someone who didn't run it does nothing")
 INJECT("YNM", Msg({ t = "RLX", id = "9-1" }), "GUILD", "Bingo Heeler"); Tick(1)

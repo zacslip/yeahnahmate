@@ -63,9 +63,9 @@ p.detail.back:Click(); Tick(1)
 p.viewBtns[2]:Click(); Tick(1)
 check(p.rollNote:IsShown() and not p.roll:IsShown() and p.group:IsShown() and p.group.rows[1]:IsShown(),
     "Raid roll: the notice where the roll would be, an example group beside it")
--- Loot: example winners.
+-- Loot: the example raids' loot (from their records, 11 Dec).
 p.viewBtns[3]:Click(); Tick(1)
-check(p.loot.rows[1]:IsShown() and p.loot.rows[10]:IsShown(), "ten example loot winners")
+check(p.loot:IsShown() and #ERRORS == 0, "the Loot view opens (" .. tostring(ERRORS[1]) .. ")")
 -- Stats and You: example numbers.
 p.viewBtns[4]:Click(); Tick(1)
 check(p.stats.ov.tiles[1].value:GetText() ~= "0", "Stats: example raids counted (" .. tostring(p.stats.ov.tiles[1].value:GetText()) .. ")")
