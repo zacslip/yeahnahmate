@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.35.0
 
 - Dungeons > Start a group: you now say who you're **looking for** (0 = not needed), not how big the whole group is. Before, filling in who was already with you made the post ask for those roles instead of the missing ones. People already in your party count too, so the post never offers more places than the party has.
 - Dungeons: "Post a group" is now **Start a group**, and once it's up the card says **Looking for more**. On that page, "Still looking for" with - and + under each role, and the group's five places shown like Blizzard's Group Finder. When someone who signed up joins, their place is filled; if they leave, it opens again.
