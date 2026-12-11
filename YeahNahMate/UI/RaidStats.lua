@@ -60,12 +60,12 @@ local function ItemTip(owner, id, extra)
     GameTooltip:Show()
 end
 
--- Ctrl-click an item to see it on your character, like an item in your bags (Zacslip, 11 Dec). A test
--- for now (dev console: Try on gear): opening the dressing room from an addon goes through Blizzard's
--- window code, which has tainted Forever's UI before, so it's checked in game first. Returns true when
--- the click was a try-on. UI.tryOnLast: what the last one did, for the console.
+-- Ctrl-click an item to see it on your character, like an item in your bags (Zacslip, 11 Dec). Opening
+-- the dressing room goes through Blizzard's window code, which has tainted Forever's UI before: tested
+-- in game first (11 Dec: dressing room, character window and a fight, no errors), then on for everyone.
+-- Returns true when the click was a try-on. UI.tryOnLast: what the last one did, for the dev console.
 function UI.TryOnClick(id)
-    if not (ns.settings.devTryOn and id and IsControlKeyDown and IsControlKeyDown()) then return false end
+    if not (id and IsControlKeyDown and IsControlKeyDown()) then return false end
     local link = "item:" .. id
     local info = C_Item and C_Item.GetItemInfo or GetItemInfo
     if info then

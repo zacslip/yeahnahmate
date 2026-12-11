@@ -65,22 +65,18 @@ check(b.table.rows[1]:IsShown(), "Hyjal commons: the white item")
 b.raidBtns[2]:Click(); Tick(1)                 -- Barrow
 check(not b.table.rows[1]:IsShown() and b.table.empty:IsShown(), "Barrow commons: none, says so")
 
--- Try on: off by default, so Ctrl-click does nothing special; on, it goes to the dressing room.
+-- Try on: Ctrl-click sends the item to the dressing room (on for everyone since 11 Dec); a plain click doesn't.
 local dressed = {}
 DressUpItemLink = function(link) dressed[#dressed + 1] = link; return true end
 IsControlKeyDown = function() return true end
 b.raidBtns[1]:Click(); b.rarityBtns[1]:Click(); Tick(1)
 local row = b.table.rows[1]
 row._scripts.OnClick(row)
-check(#dressed == 0, "try-on off: nothing")
-ns.settings.devTryOn = true
-row._scripts.OnClick(row)
-check(#dressed == 1 and UI.tryOnLast and UI.tryOnLast:find("dressing room", 1, true), "try-on on: Ctrl-click sends it ("
+check(#dressed == 1 and UI.tryOnLast and UI.tryOnLast:find("dressing room", 1, true), "Ctrl-click sends it ("
     .. tostring(UI.tryOnLast) .. ")")
 IsControlKeyDown = function() return false end
 row._scripts.OnClick(row)
 check(#dressed == 1, "a plain click doesn't")
-ns.settings.devTryOn = nil
 
 -- Stats > a raid > Loot folds too.
 ns.settings.raidView = "stats"

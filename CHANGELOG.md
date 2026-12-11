@@ -7,6 +7,7 @@
 - Dungeons: Upper Blackrock Spire groups have room for 10 (it's a 10-player dungeon), every other dungeon 5.
 - Raids > Stats: groups raiding the same raid in one week are kept apart by their raid lockout. The raid card shows the furthest group (not every group's kills added together) and says how many groups ran it; hover for each group. Progress shows a bar per group each week, and Recent names the group when more than one ran. A group is named after its raid leader in game, and the best clear says which group did it. A raid with no boss down yet only joins a run it shares people with.
 - Raids > Loot: now lists everything picked up in the guild's raids (except grey items), from the raid records. Pick a raid (or all) and a rarity (Epic, Rare, Uncommon, Common); each item shows once with how many were picked up, and hovering it shows where it came from and who picked it up. Before, it only listed winners of the addon's raid roll, so it stayed empty.
+- Raids: Ctrl-click an item in any loot list to see it on your character in the dressing room, like an item in your bags.
 - Raids: loot lists show each item once with how many ("x3"), on Stats > a raid > Loot and You > Loot too.
 - Raids > Stats: weeks now follow the game's weekly reset, so a Monday night raid counts in the same week as that weekend's.
 - Dungeons > Open groups and Available guildies: new look, closer to Blizzard's Group Finder: the leader with a crown, the dungeon underneath, the role circles on the right.
