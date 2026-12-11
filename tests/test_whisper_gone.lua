@@ -171,4 +171,13 @@ check(Comm.Reachable("Logoff Lou"), "back online: whispers again")
 FireEvent("CHAT_MSG_SYSTEM", "|Hplayer:Not Lou|h[Not Lou]|h has gone offline.")
 check(Comm.Reachable("Logoff Lou"), "someone else going offline changes nothing for Lou")
 
+-- Review fixes: a linked, coloured offline line names the link's target; logging back in counts as heard.
+Add("Link Lee")
+Tick(5)
+FireEvent("CHAT_MSG_SYSTEM", string.format(ERR_FRIEND_OFFLINE_S, "|cffffd200|Hplayer:Link Lee|h[Link]|h|r"))
+check(not Comm.Reachable("Link Lee"), "a linked offline line holds the right person")
+members["Link Lee"].online = false            -- the roster catches up
+FireEvent("CHAT_MSG_SYSTEM", string.format(ERR_FRIEND_ONLINE_SS, "Link Lee", "Link Lee"))
+check(Comm.Reachable("Link Lee"), "back online while the roster still says offline: whispers go")
+
 check(#ns.db.errors == 0, "no errors " .. tostring(ns.db.errors[1] and ns.db.errors[1].msg))

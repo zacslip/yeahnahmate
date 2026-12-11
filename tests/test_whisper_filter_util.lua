@@ -3,7 +3,7 @@
 ERR_CHAT_PLAYER_NOT_FOUND_S = "No player named '%s' is currently playing."
 ChatFrame_AddMessageEventFilter = nil
 local filters = {}
-ChatFrameUtil = { AddMessageEventFilter = function(event, fn) filters[event] = fn end }
+ChatFrameUtil = nil                              -- not loaded yet at the first whisper
 
 YeahNahMateDB = nil
 local ns = LoadAddon("YeahNahMate", "YeahNahMate")
@@ -16,8 +16,12 @@ ns.Guild.Get = function(n) if n == "Util Ula" then return { name = n, online = t
 ns.Guild.IsMember = function(n) return n == "Util Ula" or realIs(n) end
 
 Comm.Send({ t = "ZZ" }, "WHISPER", "Util Ula", "NORMAL")
+check(filters.CHAT_MSG_SYSTEM == nil, "no filter function yet: nothing added")
+ChatFrameUtil = { AddMessageEventFilter = function(event, fn) filters[event] = fn end }
+Tick(6)
+Comm.Send({ t = "ZZ" }, "WHISPER", "Util Ula", "NORMAL")
 Tick(1)
 local F = filters.CHAT_MSG_SYSTEM
-check(type(F) == "function", "the filter goes on ChatFrameUtil")
+check(type(F) == "function", "it goes on ChatFrameUtil once that loads")
 check(F and F(nil, "CHAT_MSG_SYSTEM", string.format(ERR_CHAT_PLAYER_NOT_FOUND_S, "Util Ula")) == true, "and hides the line")
 check(#ns.db.errors == 0, "no errors " .. tostring(ns.db.errors[1] and ns.db.errors[1].msg))

@@ -152,12 +152,12 @@ end
 -- Once per save: short wipes kept by older versions come out of the records already here.
 local function SweepShortWipes(g)
     if g.rnShortSweep == RN.SHORT_SWEEP then return end
+    g.rnShortSweep = RN.SHORT_SWEEP                -- first: a bad record can't make it run every time
     local gone = 0
     for _, n in pairs(type(g.raidNights) == "table" and g.raidNights or {}) do gone = gone + RN.DropShortWipes(n) end
     for _, byKey in pairs(type(g.raidMe) == "table" and g.raidMe or {}) do
         for _, me in pairs(type(byKey) == "table" and byKey or {}) do gone = gone + RN.DropShortWipesMine(me) end
     end
-    g.rnShortSweep = RN.SHORT_SWEEP
     if gone > 0 then ns.Log("raid record: took out " .. gone .. " wipe(s) shorter than " .. RN.MIN_WIPE .. " s") end
 end
 
@@ -701,8 +701,13 @@ end
 -- Drop wipes shorter than MIN_WIPE from a record (a reset, not a try). Versions before 0.33.0 kept
 -- them, and a record started on one carries them on after the update (10 Dec Hyjal, pull 6: 1 s).
 -- Loot points at pulls by place, so it moves with them; loot on a dropped pull becomes trash loot.
+-- How long: from start to end, or the meter's length when the start wasn't seen (s = f: a /reload or
+-- joining mid-fight). Unknown length: kept.
 local function ShortWipe(e)
-    return type(e) == "table" and e.o ~= 1 and not e.b and (tonumber(e.f) or 0) - (tonumber(e.s) or 0) < RN.MIN_WIPE
+    if type(e) ~= "table" or e.o == 1 or e.b then return false end
+    local s, f, md = tonumber(e.s), tonumber(e.f), tonumber(e.md)
+    local secs = (s and f and f > s) and (f - s) or (md and md > 0 and md) or nil
+    return secs ~= nil and secs < RN.MIN_WIPE
 end
 function RN.DropShortWipes(n)
     if type(n) ~= "table" or type(n.e) ~= "table" then return 0 end
@@ -713,7 +718,7 @@ function RN.DropShortWipes(n)
     if gone == 0 then return 0 end
     n.e = out
     for _, l in ipairs(type(n.l) == "table" and n.l or {}) do
-        if (tonumber(l.e) or 0) > 0 then l.e = at[l.e] or 0 end
+        if type(l) == "table" and (tonumber(l.e) or 0) > 0 then l.e = at[l.e] or 0 end
     end
     return gone
 end
@@ -739,11 +744,13 @@ function RN.OnPullEnd(id, name, success)
     id, name = Public(id, "number"), Public(name, "string")
     if not id then pull = nil return end
     local now = Now()
-    local s = (pull and pull.id == id) and pull.s or now
+    local seen = pull and pull.id == id
+    local s = seen and pull.s or now
     pull = nil
     local ok = Public(success, "number") == 1 or success == true
-    -- A wipe this short is a reset, not a try (a 19 s Onyxia "wipe" on 10 Dec).
-    if not ok and now - s < RN.MIN_WIPE then return end
+    -- A wipe this short is a reset, not a try (a 19 s Onyxia "wipe" on 10 Dec). If its start wasn't
+    -- seen (a /reload mid-fight) its length is unknown: kept, and the meter's length may come later.
+    if not ok and seen and now - s < RN.MIN_WIPE then return end
     local present, all = TakeGroup(n)
     if #n.e >= RN.MAX_E then return end        -- loot points at pulls by place: never shift them
     local e = { i = id, n = name and ns.CutLetters(name, 40) or "?", s = s, f = now, o = ok and 1 or 0,
@@ -1094,7 +1101,7 @@ function RN.Take(n, from)
     local cur = RN.Current()
     if cur and cur.k ~= n.k and cur.r == n.r and InMembers(n, ns.me) and math.abs(cur.at - n.at) <= RN.GAP then
         KeepLink(n, cur)
-        n.li = n.li or cur.li                          -- a recorder on 0.33.0 sends no lockout ID
+        n.li = n.li or cur.li or (list[n.k] and list[n.k].li)                         -- a recorder on 0.33.0 sends no lockout ID
         list[cur.k] = nil
         -- My own record follows the night to its new key (added to one already there).
         local mine = RN.Mine()

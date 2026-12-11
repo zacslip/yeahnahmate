@@ -252,7 +252,9 @@ local function NameIn(key, text)
     if patterns[key] == nil then patterns[key] = LinePattern(rawget(_G, key)) end
     local who = patterns[key] and text:match(patterns[key])
     if not who then return nil end
-    who = who:gsub("|Hplayer:[^|]*|h%[?([^%]|]*)%]?|h", "%1")     -- a name link: just the name
+    -- A name link: its target (the whole name), not the shown text; colour codes off.
+    who = who:match("|Hplayer:([^|:]+)") or who
+    who = who:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
     return Fold(who)
 end
 -- Who a "No player named" line is about (folded), or nil.
@@ -278,12 +280,14 @@ local function WatchChat()
     local util = rawget(_G, "ChatFrameUtil")
     local add = type(util) == "table" and util.AddMessageEventFilter or rawget(_G, "ChatFrame_AddMessageEventFilter")
     if type(add) ~= "function" then
-        ns.Log("no chat filter in this game: \"No player named\" lines can't be hidden")
-        filtering = true
+        -- Not there (yet?): the next whisper looks again. Logged once.
+        if not Comm.noFilterLogged then
+            Comm.noFilterLogged = true
+            ns.Log("no chat filter in this game: \"No player named\" lines can't be hidden")
+        end
         return
     end
-    filtering = true
-    pcall(add, "CHAT_MSG_SYSTEM", Comm.QuietLine)
+    filtering = pcall(add, "CHAT_MSG_SYSTEM", Comm.QuietLine)
 end
 
 -- May an addon whisper go to them now?
@@ -377,7 +381,8 @@ ns.OnEvent("CHAT_MSG_SYSTEM", function(text)
         return
     end
     local on = NameIn("ERR_FRIEND_ONLINE_SS", text)
-    if on then gone[on] = nil return end
+    -- Back: whispers again, even while the roster still says offline (as if we'd heard from them).
+    if on then gone[on], heard[on] = nil, GetTime() return end
     local who = NotFoundName(text)
     if not who or not recent[who] then return end       -- not someone the addon whispered
     gone[who] = GetTime() + GONE

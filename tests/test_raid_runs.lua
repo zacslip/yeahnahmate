@@ -114,3 +114,15 @@ RN.Mine()["old"] = { r = "hy", at = now - 9000, p = { { i = 3, n = "Boss 3", o =
 g.rnShortSweep = nil
 RN.Nights()
 check(#nights["old"].e == 1 and #RN.Mine()["old"].p == 1 and g.rnShortSweep == RN.SHORT_SWEEP, "the sweep cleans saved records once")
+
+-- Review fixes: a wipe whose start wasn't seen (s = f) is kept unless the meter says it was short.
+local U = Rec("unseen", now - 3600, nil, 1, { { 1, 0, 0 }, { 1, 0, 0 } })
+U.e[1].md = 240
+U.e[2].md = 4
+check(RN.DropShortWipes(U) == 1 and #U.e == 1 and U.e[1].md == 240, "unseen start: meter length decides; none: kept")
+local U2 = Rec("unseen2", now - 3600, nil, 1, { { 1, 0, 0 } })
+check(RN.DropShortWipes(U2) == 0, "no start, no meter: kept")
+-- A malformed loot entry doesn't stop the sweep.
+local B = Rec("badloot", now - 3600, nil, 1, { { 1, 0, 2 } })
+B.l = { "junk" }
+check(RN.DropShortWipes(B) == 1, "bad loot entry skipped")
