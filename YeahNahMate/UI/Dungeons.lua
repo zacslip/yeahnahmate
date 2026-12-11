@@ -451,11 +451,11 @@ local function RefreshAvail(p)
         c.who = e and e.name
         if e then
             local a = e.a
-            local j = 0
+            local nr = 0
             for _, r in ipairs({ "t", "h", "d" }) do
-                if a.r[r] then j = j + 1; c.roleCircles[j].Set(r, "in", ROLE_NAME[r]) end
+                if a.r[r] then nr = nr + 1; c.roleCircles[nr].Set(r, "in", ROLE_NAME[r]) end
             end
-            for k = j + 1, 3 do c.roleCircles[k].Set(nil, nil) end
+            for k = nr + 1, 3 do c.roleCircles[k].Set(nil, nil) end
             c.name:SetText(LeaderLine(e.name) .. (a.mine and ("   " .. ns.GREEN .. "(" .. L.YOU .. ")|r") or ""))
             c.left:SetText(string.format(L.FOR_ANOTHER, Duration(a.u - now)))
             local names = {}
