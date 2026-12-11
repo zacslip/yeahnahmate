@@ -77,7 +77,9 @@ local function DungeonRows(p, parent, y, single, picked, count)
             local r, d = rows[i], list[rows.offset + i]
             r.key = d and d.key
             if d then
-                r.name:SetText((d.dist == 0 and ns.GREEN or "") .. d.name .. "|r")
+                local size = ns.Dungeons.Size(d.key)
+                r.name:SetText((d.dist == 0 and ns.GREEN or "") .. d.name .. "|r"
+                    .. (size > 5 and (" " .. ns.GREY .. "(" .. size .. ")|r") or ""))
                 r.range:SetText(d.min .. "-" .. d.max)
                 r.check:SetChecked(rows.picked[d.key] == true)
                 r.stripe:SetColorTexture(1, 1, 1, (i % 2 == 0) and 0.04 or 0)
@@ -299,10 +301,12 @@ local function BuildPostForm(p)
     -- Who I'm looking for, not the whole group (10 Dec report: "counting you" read as who's with me
     -- already, and the post asked for the roles they had). No more than the party has room for.
     Text(f, L.GROUP_NEEDS, "GameFontHighlightSmall", CX + 2, -60)
+    -- The picked dungeon's size sets the room (10 for Upper Blackrock Spire, else 5).
+    local function Size() local k = next(f.picked); return ns.Dungeons.Size(k) end
     f.roles = UI.RoleCounts(f, CX, -74, function(r) return f.need[r] end, function(r, n)
-        f.need[r] = math.min(n, ns.Dungeons.WantRoom(r, f.need))
+        f.need[r] = math.min(n, ns.Dungeons.WantRoom(r, f.need, nil, Size()))
         UI.Dirty()
-    end)
+    end, nil, function(r) return ns.Dungeons.WantMax(r, Size()) end)
     Text(f, L.NOTE, "GameFontHighlightSmall", CX + 2, -152)
     f.note = EditBox(f, CX + 34, -148, CW - 44)
     -- What you've picked: red until there's a dungeon and your role, then green.
@@ -387,7 +391,7 @@ end
 local function SetSlots(slots, g)
     local have = { t = g.ht or 0, h = g.hh or 0, d = g.hd or 0 }
     local others = math.max(0, (g.ps or 0) - have.t - have.h - have.d)
-    slots.Set(have, others, { t = g.wt or 0, h = g.wh or 0, d = g.wd or 0 })
+    slots.Set(have, others, { t = g.wt or 0, h = g.wh or 0, d = g.wd or 0 }, ns.Dungeons.Size(g.d))
 end
 
 local function LeaderLine(name)
@@ -409,7 +413,8 @@ local function RefreshGroups(p)
         if g then
             local d = D.BY_KEY[g.d]
             c.leader:SetText(LeaderLine(g.owner))
-            c.title:SetText((D.AtMyLevel(g.d) and ns.GREEN or "") .. d.name .. "|r  " .. ns.GREY .. "(" .. d.min .. "-" .. d.max .. ")|r")
+            c.title:SetText((D.AtMyLevel(g.d) and ns.GREEN or "") .. d.name .. "|r  " .. ns.GREY .. "(" .. d.min .. "-" .. d.max .. ")"
+                .. (d.size > 5 and ("  " .. string.format(L.N_PLAYERS, d.size)) or "") .. "|r")
             local note = (g.note ~= "" and ("   |cffffffff\"" .. g.note .. "\"|r") or "")
             c.ago:SetText(string.format(L.POSTED_AGO, Duration(now - (g.at or now))) .. note)
             SetSlots(c.slots, g)
@@ -616,8 +621,14 @@ local function Refresh(p)
     elseif p.mode == "post" then
         local f = p.postForm
         f.rows.Refresh()
-        f.roles.Refresh()
         local key = next(f.picked)
+        -- A smaller dungeon picked after a bigger one: no more than it has room for.
+        local trimmed = { t = 0, h = 0, d = 0 }
+        for _, r in ipairs({ "t", "h", "d" }) do
+            f.need[r] = math.min(f.need[r], D.WantRoom(r, trimmed, nil, D.Size(key)))
+            trimmed[r] = f.need[r]
+        end
+        f.roles.Refresh()
         local okD = f.dungeonLine.Set(key and (L.READY_DUNGEON .. " " .. D.Name(key)) or nil, L.READY_NO_DUNGEON)
         local okR = f.roleLine.Set(f.me and (L.READY_MY_ROLE .. " " .. ROLE_ICON[f.me] .. " " .. ROLE_NAME[f.me]) or nil, L.READY_NO_ROLE)
         local wants = {}

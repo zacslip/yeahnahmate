@@ -256,6 +256,8 @@ function UnitName(u)
     if u == "player" then return PLAYER_NAME, PLAYER_SURNAME end
     local i = type(u) == "string" and tonumber(u:match("^party(%d)$"))
     local k = i and FAKE.party[i]
+    local ri = type(u) == "string" and tonumber(u:match("^raid(%d+)$"))
+    if ri and FAKE.raid and FAKE.raidList then k = FAKE.raidList[ri] end
     if k then return k:match("^(%S+)%s+(.+)$") end
 end
 function UnitGUID(u) if u == "player" then return "Player-6797-0000NED1" end end

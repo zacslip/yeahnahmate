@@ -60,11 +60,15 @@ D.LIST = {
     { "shaper", "Shaper's Terrace", 58, 60, 62 },       -- Forever: Un'Goro Crater
     { "ubrs", "Upper Blackrock Spire", 59, 60, 62 },
 }
+-- Group size: 5, except Upper Blackrock Spire (10), from Forever's own Group Finder list
+-- (GroupFinderActivity MaxPlayers, read 11 Dec 2026; Zacslip: "upper black rock spire is 10 man").
+D.SIZE = { ubrs = 10 }
 D.BY_KEY = {}
 for _, d in ipairs(D.LIST) do
     D.BY_KEY[d[1]] = { key = d[1], name = d[2], min = d[3], max = d[4], boss = d[5],
-                       best = math.min(d[5] - 2, 60), side = d[6] }   -- best: 2 under the boss, so hits still land
+                       best = math.min(d[5] - 2, 60), side = d[6], size = D.SIZE[d[1]] or 5 }   -- best: 2 under the boss, so hits still land
 end
+function D.Size(key) local d = D.BY_KEY[key]; return d and d.size or 5 end
 
 -- Can my faction use this dungeon? Unknown faction: show it. pretendFaction is for the dev console.
 local function MyFaction()
@@ -167,19 +171,24 @@ function D.MyAvail()
     return a
 end
 
--- Party members by key, plus fake guildies who "joined" in sim mode.
+-- Party (or raid, for a 10-player dungeon) members by key, not me, plus fake guildies who "joined"
+-- in sim mode.
 local function PartyKeys()
     local keys = {}
-    for i = 1, 4 do
-        local k = ns.UnitKey("party" .. i)
-        if k then keys[k] = true end
+    local raid = IsInRaid and IsInRaid()
+    for i = 1, raid and 40 or 4 do
+        local k = ns.UnitKey((raid and "raid" or "party") .. i)
+        if k and k ~= ns.me then keys[k] = true end
     end
     if ns.Sim and ns.Sim.Joined then for k in pairs(ns.Sim.Joined()) do keys[k] = true end end
     return keys
 end
 
-D.PARTY_MAX = 5
+D.PARTY_MAX = 10                -- the biggest group (Upper Blackrock Spire); most are 5
 D.WANT_MAX = { t = 2, h = 2, d = 4 }
+local WANT_MAX_10 = { t = 3, h = 4, d = 8 }
+-- The most of a role one group can look for, by its dungeon's size.
+function D.WantMax(role, size) return ((size or 5) > 5 and WANT_MAX_10 or D.WANT_MAX)[role] end
 
 -- How many are in my party (me included), from the game: also people who were in it before I posted.
 local function PartySize()
@@ -219,10 +228,11 @@ end
 local function Open(g, h, party)
     h = h or Have(g)
     party = math.max(party or PartySize(), h.t + h.h + h.d)
+    local size = D.Size(g.d)
     local w = Places(g)
     local open = { t = 0, h = 0, d = 0 }
     for r in pairs(open) do open[r] = math.max(0, w[r] - (h[r] - (g.me == r and 1 or 0))) end
-    local over = open.t + open.h + open.d - math.max(0, D.PARTY_MAX - party)
+    local over = open.t + open.h + open.d - math.max(0, size - party)
     for _, r in ipairs({ "d", "h", "t" }) do
         if over <= 0 then break end
         local cut = math.min(over, open[r])
@@ -276,17 +286,19 @@ local function SendGroupSoon()
     end)
 end
 
--- The most of one role I can look for: its cap, and no more than the party has room for.
--- want = the open counts so far (nil: my posted group's), party = how many are in the party.
-function D.WantRoom(role, want, party)
+-- The most of one role I can look for: its cap, and no more than the group has room for.
+-- want = the open counts so far (nil: my posted group's), party = how many are in the party,
+-- size = the dungeon's group size (nil: my posted group's dungeon, else 5).
+function D.WantRoom(role, want, party, size)
     local g = D.MyGroup()
     if not want then
         if g then want, party = Open(g) else want = { t = 0, h = 0, d = 0 } end
     end
+    size = size or (g and D.Size(g.d)) or 5
     party = party or PartySize()
     local others = 0
     for r in pairs(D.ROLES) do if r ~= role then others = others + (want[r] or 0) end end
-    return math.max(0, math.min(D.WANT_MAX[role], D.PARTY_MAX - party - others))
+    return math.max(0, math.min(D.WantMax(role, size), size - party - others))
 end
 function D.PartySize() return PartySize() end
 
@@ -295,7 +307,8 @@ function D.PartySize() return PartySize() end
 function D.Post(key, me, want, note)
     if not D.BY_KEY[key] or not D.ROLES[me] then return false end
     local w = { t = 0, h = 0, d = 0 }
-    for _, r in ipairs({ "t", "h", "d" }) do w[r] = math.min(Count(want[r], D.WANT_MAX[r]), D.WantRoom(r, w, PartySize())) end
+    local size = D.Size(key)
+    for _, r in ipairs({ "t", "h", "d" }) do w[r] = math.min(Count(want[r], D.WantMax(r, size)), D.WantRoom(r, w, PartySize(), size)) end
     if w.t + w.h + w.d == 0 then return false end
     local now = GetServerTime()
     Mine().group = { id = now, d = key, me = me, wt = w.t, wh = w.h, wd = w.d,
@@ -311,7 +324,7 @@ function D.SetWant(role, n)
     local g = D.MyGroup()
     if not g or not D.ROLES[role] then return end
     local h = Have(g)
-    n = math.min(Count(n, D.WANT_MAX[role]), D.WantRoom(role))
+    n = math.min(Count(n, D.WantMax(role, D.Size(g.d))), D.WantRoom(role))
     g["w" .. role] = n + (h[role] - (g.me == role and 1 or 0))
     SendGroupSoon()
     Changed()
@@ -474,17 +487,19 @@ ns.Comm.On("GRP", function(msg, from, channel, isSelf)
     local u = math.min(msg.u, now + D.GROUP_TIME)          -- nobody posts for longer than 2 hours
     local isNew = D.groups[key] == nil
     local g = { owner = from, id = msg.id, d = msg.d, me = msg.me,
-        nt = Count(msg.nt, 5), nh = Count(msg.nh, 5), nd = Count(msg.nd, 5),
-        ht = Count(msg.ht, 5), hh = Count(msg.hh, 5), hd = Count(msg.hd, 5),
+        nt = Count(msg.nt, 10), nh = Count(msg.nh, 10), nd = Count(msg.nd, 10),
+        ht = Count(msg.ht, 10), hh = Count(msg.hh, 10), hd = Count(msg.hd, 10),
         note = Clean(msg.note, MAX_NOTE), u = u, at = D.groups[key] and D.groups[key].at or now }
     -- Open places: sent as w* since 0.35 (n* is kept inside older versions' caps); older ones: n* - h*.
     -- Who's in it: ps since 0.35, else the ones we know of.
     if msg.wt ~= nil or msg.wh ~= nil or msg.wd ~= nil then
-        g.wt, g.wh, g.wd = Count(msg.wt, D.WANT_MAX.t), Count(msg.wh, D.WANT_MAX.h), Count(msg.wd, D.WANT_MAX.d)
+        local size = D.Size(msg.d)
+        g.wt, g.wh, g.wd = Count(msg.wt, D.WantMax("t", size)), Count(msg.wh, D.WantMax("h", size)), Count(msg.wd, D.WantMax("d", size))
     else
         g.wt, g.wh, g.wd = math.max(0, g.nt - g.ht), math.max(0, g.nh - g.hh), math.max(0, g.nd - g.hd)
     end
-    g.ps = math.max(Count(msg.ps, D.PARTY_MAX), math.min(D.PARTY_MAX, g.ht + g.hh + g.hd))
+    local size = D.Size(msg.d)
+    g.ps = math.max(Count(msg.ps, size), math.min(size, g.ht + g.hh + g.hd))
     D.groups[key] = g
     ns.Fire("DUNGEONS")
     if isNew then ns.Fire("GROUP_POSTED", D.groups[key]) end

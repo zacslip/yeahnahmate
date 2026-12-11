@@ -307,3 +307,23 @@ FireEvent("GROUP_ROSTER_UPDATE")
 check(D.Wanted().t == 1 and D.Wanted().h == 1 and D.Wanted().d == 1, "old group: me + a joined DPS of 3 DPS = 1 DPS still open")
 D.Close()
 FAKE.party = {}
+
+-- Upper Blackrock Spire is 10 players (Forever's Group Finder; Zacslip 11 Dec).
+check(D.Size("ubrs") == 10 and D.Size("lbrs") == 5, "UBRS is 10 players, LBRS 5")
+check(D.Post("ubrs", "t", { t = 1, h = 3, d = 9 }, ""), "posted UBRS as a tank")
+local w = D.Wanted()
+check(w.t == 1 and w.h == 3 and w.d == 5, "room for 9 more: a tank, 3 healers, 5 DPS (" .. w.t .. "/" .. w.h .. "/" .. w.d .. ")")
+grp = Sent("GRP", #SENT)
+check(grp[1] and grp[1].wd == 5 and grp[1].nd == 4, "sent: 5 DPS open, older versions' cap kept")
+FAKE.raid, FAKE.raidList = true, { PLAYER_NAME .. " " .. PLAYER_SURNAME, "Bluey Heeler", "Bingo Heeler", "Chilli Heeler" }
+FireEvent("GROUP_ROSTER_UPDATE")
+w = D.Wanted()
+check(D.PartySize() == 4 and w.t + w.h + w.d == 6, "a raid of 4 (friends): 6 places open")
+FAKE.raid, FAKE.raidList = nil, nil
+FireEvent("GROUP_ROSTER_UPDATE")
+D.Close()
+INJECT("YNM", Msg({ v = 1, t = "GRP", id = 90, d = "ubrs", me = "h", nt = 2, nh = 1, nd = 4, ht = 0, hh = 1, hd = 0, ps = 6,
+    wt = 2, wh = 0, wd = 2, note = "", u = GetServerTime() + 600 }), "GUILD", "Chilli Heeler")
+Tick(1)
+local ub = D.groups["Chilli Heeler:90"]
+check(ub and ub.ps == 6 and ub.wd == 2 and ub.wt == 2, "a heard UBRS group keeps a party of 6")

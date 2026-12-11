@@ -4,6 +4,7 @@
 
 - Dungeons > Post a group: you now say who you're **looking for** (0 = not needed), not how big the whole group is. Before, filling in who was already with you made the post ask for those roles instead of the missing ones. People already in your party count too, so the post never offers more places than the party has.
 - Dungeons > Your group: "Still looking for" with - and + under each role, and the group's five places shown like Blizzard's Group Finder. When someone who signed up joins, their place is filled; if they leave, it opens again.
+- Dungeons: Upper Blackrock Spire groups have room for 10 (it's a 10-player dungeon), every other dungeon 5.
 - Dungeons > Open groups and Available guildies: new look, closer to Blizzard's Group Finder: the leader with a crown, the dungeon underneath, the role circles on the right.
 
 ## 0.34.1

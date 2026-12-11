@@ -196,12 +196,12 @@ function UI.RoleCircle(parent, size)
             c.tex:SetAtlas(UI.EMPTY_ATLAS)
             c.tex:SetDesaturated(false)
             c.tex:SetAlpha(1)
-            c:SetSize(size * 0.45, size * 0.45)
+            c:SetSize((c.full or size) * 0.45, (c.full or size) * 0.45)
         else
             c.tex:SetAtlas(UI.ROLE_ATLAS[role])
             c.tex:SetDesaturated(how == "want")
             c.tex:SetAlpha(how == "want" and 0.5 or 1)
-            c:SetSize(size, size)
+            c:SetSize(c.full or size, c.full or size)
         end
         c:Show()
     end
@@ -215,18 +215,26 @@ function UI.RoleCircle(parent, size)
     return c
 end
 
--- A group's five places in a row, like Blizzard's: who's in it (roles first, then others in the party),
+-- A group's places in a row, like Blizzard's: who's in it (roles first, then others in the party),
 -- then the open ones it's looking for. have = { t, h, d } in it by role, others = more in the party
--- (role unknown), want = { t, h, d } still looking for.
+-- (role unknown), want = { t, h, d } still looking for, places = the dungeon's group size (5, or 10
+-- for Upper Blackrock Spire: smaller circles so ten fit where five do).
 local SLOT_TIP = { t = "TANK", h = "HEALER", d = "DPS" }
 function UI.RoleSlots(parent, x, y, size)
     local rs = { slots = {} }
-    for i = 1, 5 do
-        local c = UI.RoleCircle(parent, size)
-        c:SetPoint("CENTER", parent, "TOPLEFT", x + (i - 1) * (size + 4) + size / 2, y - size / 2)
-        rs.slots[i] = c
+    for i = 1, 10 do rs.slots[i] = UI.RoleCircle(parent, size) end
+    local function Place(places)
+        local s = places > 5 and math.floor(size * 0.55) or size
+        local step = places > 5 and (s + 2) or (s + 4)
+        for i, c in ipairs(rs.slots) do
+            c.full = s
+            c:ClearAllPoints()
+            c:SetPoint("CENTER", parent, "TOPLEFT", x + (i - 1) * step + s / 2, y - size / 2)
+        end
     end
-    function rs.Set(have, others, want)
+    function rs.Set(have, others, want, places)
+        places = places or 5
+        Place(places)
         local L = ns.L
         local list = {}
         for _, r in ipairs({ "t", "h", "d" }) do
@@ -237,7 +245,7 @@ function UI.RoleSlots(parent, x, y, size)
             for _ = 1, (want and want[r] or 0) do list[#list + 1] = { r, "want", L["SLOT_WANT_" .. SLOT_TIP[r]] } end
         end
         for i, c in ipairs(rs.slots) do
-            local e = list[i]
+            local e = i <= places and list[i]
             if e then c.Set(e[1], e[2], e[3]) else c.Set(nil, nil) end
         end
     end
@@ -248,10 +256,13 @@ end
 -- Three clear rows, one per role:  [shield] Tanks   [-]  1  [+]   (the side-by-side ones overlapped
 -- and it wasn't obvious what they did). get(role) gives the number; set(role, n) changes it.
 -- least(r), if given: the lowest a role can go (the leader's own role is at least 1: they're in it).
-function UI.RoleCounts(parent, x, y, get, set, least)
+-- most(r), if given: the highest (else 2 tanks, 2 healers, 4 DPS).
+function UI.RoleCounts(parent, x, y, get, set, least, most)
     local rc = { rows = {} }
     local function Min(r) return least and least(r) or 0 end
-    local MAX = { t = 2, h = 2, d = 4 }
+    local MAX = setmetatable({}, { __index = function(_, r)
+        return most and most(r) or ({ t = 2, h = 2, d = 4 })[r]
+    end })
     local NAME = { t = ns.L.TANKS, h = ns.L.HEALERS, d = ns.L.ROLE_DPS }
     for i, r in ipairs({ "t", "h", "d" }) do
         local ry = y - (i - 1) * 22
