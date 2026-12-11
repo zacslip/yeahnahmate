@@ -26,9 +26,14 @@ Tick(15)
 -- Posting: the guild hears it; it shows as mine.
 local before = #SENT
 check(D.Post("zzz", "d", { t = 1, h = 1, d = 3 }, "") == false, "an unknown dungeon can't be posted")
+check(D.Post("wc", "d", { t = 0, h = 0, d = 0 }, "") == false, "looking for nobody: not posted")
+-- 10 Dec report: the counts are who I'm looking for, not the whole group. Me (DPS) + 4 wanted fills it;
+-- a 3rd DPS wanted is more than the party has room for.
 check(D.Post("wc", "d", { t = 1, h = 1, d = 3 }, "Quests too|cffff0000") == true, "posted Wailing Caverns")
 local grp = Sent("GRP", before + 1)
-check(#grp == 1 and grp[1]._channel == "GUILD" and grp[1].d == "wc" and grp[1].hd == 1 and grp[1].nt == 1, "GRP sent: WC, me as DPS (1/3), needs a tank")
+check(#grp == 1 and grp[1]._channel == "GUILD" and grp[1].d == "wc" and grp[1].hd == 1 and grp[1].nt == 1 and grp[1].ht == 0,
+    "GRP sent: WC, me as DPS, looking for a tank")
+check(grp[1].nh - grp[1].hh == 1 and grp[1].nd - grp[1].hd == 2 and grp[1].ps == 1, "and a healer, and 2 DPS (room for 4 with me in), party of 1")
 check(grp[1].note == "Quests toocffff0000", "colour codes stripped from the note")
 local mine = D.MyGroup()
 local list = D.Groups()
@@ -64,17 +69,28 @@ FAKE.party = { "Bluey Heeler" }
 FireEvent("GROUP_ROSTER_UPDATE")
 Tick(4)
 grp = Sent("GRP", before + 1)
-check(#grp == 1 and grp[1].ht == 1 and grp[1].hd == 1, "after Bluey joined: tank 1/1 sent to the guild")
+check(#grp == 1 and grp[1].ht == 1 and grp[1].hd == 1 and grp[1].nt == 1 and grp[1].ps == 2, "after Bluey joined: tank filled, party of 2, sent to the guild")
+check(D.Wanted().t == 0 and D.Wanted().h == 1, "no longer looking for a tank")
 check(App("Bluey Heeler").joined and not App("Bingo Heeler").joined, "Bluey shows as joined")
 
--- The leader changes how many are needed.
+-- The leader changes who they're still looking for.
 before = #SENT
-D.SetNeed("d", 2)
-D.SetNeed("d", 9)
+D.SetWant("d", 1)
+D.SetWant("d", 9)
 Tick(4)
 grp = Sent("GRP", before + 1)
-check(#grp == 1 and grp[1].nd == 4, "need changes sent once, capped at 4 DPS")
-D.SetNeed("d", 3)
+check(#grp == 1 and grp[1].nd - grp[1].hd == 2, "changes sent once, no more than the party has room for (2 DPS)")
+D.SetWant("t", 1)
+check(D.Wanted().t == 0, "a full party: no room for another tank")
+D.SetWant("d", 1)
+
+-- A joined applicant who leaves opens their place again.
+FAKE.party = {}
+FireEvent("GROUP_ROSTER_UPDATE")
+check(D.Wanted().t == 1, "Bluey left: looking for a tank again")
+FAKE.party = { "Bluey Heeler" }
+FireEvent("GROUP_ROSTER_UPDATE")
+check(D.Wanted().t == 0, "back in: filled again")
 
 -- Declining tells the applicant.
 before = #SENT
@@ -108,6 +124,11 @@ Tick(1)
 local key = "Chilli Heeler:77"
 local g = D.groups[key]
 check(g and g.u <= now + 7200 + 1, "a group can't last longer than 2 hours")
+check(g.wt == 0 and g.wh == 1 and g.wd == 2 and g.ps == 2, "an older version's group (no ps): looking for a healer and 2 DPS, 2 in it")
+INJECT("YNM", Msg({ v = 1, t = "GRP", id = 77, d = "sfk", me = "t", nt = 1, nh = 1, nd = 3, ht = 1, hh = 0, hd = 1, ps = 3,
+    note = "", u = now + 3600 }), "GUILD", "Chilli Heeler")
+Tick(1)
+check(D.groups[key].ps == 3, "a newer one says how many are in the party (a friend not from the addon)")
 check(D.AtMyLevel("sfk") and ns.Toast.IsShown(), "pop-up for a group at my level")
 before = #SENT
 D.SignUp(key, "h")

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Dungeons > Post a group: you now say who you're **looking for** (0 = not needed), not how big the whole group is. Before, filling in who was already with you made the post ask for those roles instead of the missing ones. People already in your party count too, so the post never offers more places than the party has.
+- Dungeons > Your group: "Still looking for" with - and + under each role, and the group's five places shown like Blizzard's Group Finder. When someone who signed up joins, their place is filled; if they leave, it opens again.
+- Dungeons > Open groups and Available guildies: new look, closer to Blizzard's Group Finder: the leader with a crown, the dungeon underneath, the role circles on the right.
+
 ## 0.34.1
 
 - Chat: no more "No player named ... is currently playing" lines when a guildie logs off. The addon stops whispering them the moment they go offline, and the few lines already on their way are hidden with Forever's newer chat window too.

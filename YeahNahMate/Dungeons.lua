@@ -3,10 +3,12 @@
 -- player clicks Sign up (no automation: CONTRIBUTING.md, Rules).
 --
 -- Messages
---   GRP  { id, d, me, nt, nh, nd, ht, hh, hd, note, u }  my group: dungeon, my role, how many tanks/
---                                                        healers/DPS wanted (n*) and in it (h*),
---                                                        note, expiry (server time). GUILD, or
---                                                        WHISPER to a guildie who just logged in.
+--   GRP  { id, d, me, nt, nh, nd, ht, hh, hd, ps, note, u }  my group: dungeon, my role, tanks/
+--                                                        healers/DPS in it (h*: me + applicants who
+--                                                        joined) and h* + still looking for (n*),
+--                                                        party size (ps, 0.35+), note, expiry (server
+--                                                        time). GUILD, or WHISPER to a guildie who
+--                                                        just logged in. Open slots = n* - h*.
 --   GRP  { id, x = true }                                my group is closed
 --   SIGN { id, r }  /  { id, x = true }                  sign up as t/h/d, or cancel (WHISPER to leader)
 --   ANS  { id, a = "x" }                                 the leader said not this time (WHISPER)
@@ -175,22 +177,58 @@ local function PartyKeys()
     return keys
 end
 
--- Who's in my group (me plus applicants who joined my party), counted by role.
+D.PARTY_MAX = 5
+D.WANT_MAX = { t = 2, h = 2, d = 4 }
+
+-- How many are in my party (me included), from the game: also people who were in it before I posted.
+local function PartySize()
+    local n = 1
+    for _ in pairs(PartyKeys()) do n = n + 1 end
+    return math.min(D.PARTY_MAX, n)
+end
+
+-- What the leader is still looking for (w*). A group posted before 0.35 kept n* = the whole group
+-- (counting the leader): what's open is n* - in it.
+local function Want(g)
+    if g.wt == nil then
+        local h = { t = 0, h = 0, d = 0 }
+        h[g.me] = 1
+        for _, a in pairs(g.apps or {}) do if a.joined and D.ROLES[a.r] then h[a.r] = h[a.r] + 1 end end
+        g.wt = math.max(0, (g.nt or 0) - h.t)
+        g.wh = math.max(0, (g.nh or 0) - h.h)
+        g.wd = math.max(0, (g.nd or 0) - h.d)
+    end
+    return { t = g.wt, h = g.wh, d = g.wd }
+end
+
+-- Who's in my group (me plus applicants who joined my party), counted by role. An applicant who joins
+-- fills one of the slots I was looking for (once); one who leaves the party opens it again.
 local function Have(g)
+    Want(g)
     local h = { t = 0, h = 0, d = 0 }
     h[g.me] = h[g.me] + 1
     local party = PartyKeys()
     for name, a in pairs(g.apps or {}) do
         a.joined = party[name] or nil
-        if a.joined then h[a.r] = h[a.r] + 1 end
+        if D.ROLES[a.r] then
+            local key = "w" .. a.r
+            if a.joined then
+                h[a.r] = h[a.r] + 1
+                if not a.counted then a.counted = true; g[key] = math.max(0, g[key] - 1) end
+            elseif a.counted then
+                a.counted = nil
+                g[key] = math.min(D.WANT_MAX[a.r], g[key] + 1)
+            end
+        end
     end
     return h
 end
 
 local function GroupMessage(g)
     local h = Have(g)
-    return { t = "GRP", id = g.id, d = g.d, me = g.me, nt = g.nt, nh = g.nh, nd = g.nd,
-             ht = h.t, hh = h.h, hd = h.d, note = g.note, u = g.u }
+    local w = Want(g)
+    return { t = "GRP", id = g.id, d = g.d, me = g.me, nt = h.t + w.t, nh = h.h + w.h, nd = h.d + w.d,
+             ht = h.t, hh = h.h, hd = h.d, ps = math.max(PartySize(), h.t + h.h + h.d), note = g.note, u = g.u }
 end
 
 local function AvailMessage(a)
@@ -203,8 +241,9 @@ local function ShowMine()
     local g = D.MyGroup()
     if g then
         local m = GroupMessage(g)
-        D.groups[ns.me .. ":" .. g.id] = { owner = ns.me, id = g.id, d = g.d, me = g.me, nt = g.nt, nh = g.nh, nd = g.nd,
-            ht = m.ht, hh = m.hh, hd = m.hd, note = g.note, u = g.u, at = g.at, mine = true }
+        D.groups[ns.me .. ":" .. g.id] = { owner = ns.me, id = g.id, d = g.d, me = g.me, nt = m.nt, nh = m.nh, nd = m.nd,
+            ht = m.ht, hh = m.hh, hd = m.hd, wt = g.wt, wh = g.wh, wd = g.wd, ps = m.ps,
+            note = g.note, u = g.u, at = g.at, mine = true }
     end
     local a = D.MyAvail()
     D.avail[ns.me or "?"] = a and { r = a.r, ds = a.ds, u = a.u, note = a.note, mine = true } or nil
@@ -225,28 +264,45 @@ local function SendGroupSoon()
     end)
 end
 
--- Post a group. need = { t, h, d } counts wanted including nobody yet; me = my role.
-function D.Post(key, me, need, note)
+-- The most of one role I can look for: its cap, and no more than the party has room for.
+-- want = the counts so far (nil: my posted group's), party = how many are in the party.
+function D.WantRoom(role, want, party)
+    local g = D.MyGroup()
+    want = want or (g and Want(g)) or { t = 0, h = 0, d = 0 }
+    party = party or PartySize()
+    local others = 0
+    for r in pairs(D.ROLES) do if r ~= role then others = others + (want[r] or 0) end end
+    return math.max(0, math.min(D.WANT_MAX[role], D.PARTY_MAX - party - others))
+end
+function D.PartySize() return PartySize() end
+
+-- Post a group. want = { t, h, d }: who I'm looking for (0 = not needed); me = my role (already in it).
+-- Nothing wanted: not posted.
+function D.Post(key, me, want, note)
     if not D.BY_KEY[key] or not D.ROLES[me] then return false end
+    local w = { t = 0, h = 0, d = 0 }
+    for _, r in ipairs({ "t", "h", "d" }) do w[r] = math.min(Count(want[r], D.WANT_MAX[r]), D.WantRoom(r, w)) end
+    if w.t + w.h + w.d == 0 then return false end
     local now = GetServerTime()
-    Mine().group = { id = now, d = key, me = me, nt = Count(need.t, 2), nh = Count(need.h, 2), nd = Count(need.d, 4),
+    Mine().group = { id = now, d = key, me = me, wt = w.t, wh = w.h, wd = w.d,
                      note = Clean(note, MAX_NOTE), u = now + D.GROUP_TIME, at = now, apps = {} }
-    local g = Mine().group
-    g["n" .. me] = math.max(1, g["n" .. me])          -- the leader is in it
-    ns.Comm.Send(GroupMessage(g), "GUILD")
+    ns.Comm.Send(GroupMessage(Mine().group), "GUILD")
     Changed()
     return true
 end
 
--- Change how many of each role I still want (the leader's +/- buttons).
-function D.SetNeed(role, n)
+-- Change how many of a role I'm still looking for (the leader's -/+ buttons).
+function D.SetWant(role, n)
     local g = D.MyGroup()
     if not g or not D.ROLES[role] then return end
-    local max = (role == "d") and 4 or 2
-    -- The leader is in the group: their own role is at least 1.
-    g["n" .. role] = math.max(role == g.me and 1 or 0, Count(n, max))
+    Want(g)
+    g["w" .. role] = math.min(Count(n, D.WANT_MAX[role]), D.WantRoom(role))
     SendGroupSoon()
     Changed()
+end
+function D.Wanted()
+    local g = D.MyGroup()
+    return g and Want(g) or { t = 0, h = 0, d = 0 }
 end
 
 function D.Close()
@@ -400,10 +456,14 @@ ns.Comm.On("GRP", function(msg, from, channel, isSelf)
     local now = GetServerTime()
     local u = math.min(msg.u, now + D.GROUP_TIME)          -- nobody posts for longer than 2 hours
     local isNew = D.groups[key] == nil
-    D.groups[key] = { owner = from, id = msg.id, d = msg.d, me = msg.me,
-        nt = Count(msg.nt, 2), nh = Count(msg.nh, 2), nd = Count(msg.nd, 4),
-        ht = Count(msg.ht, 2), hh = Count(msg.hh, 2), hd = Count(msg.hd, 5),
+    local g = { owner = from, id = msg.id, d = msg.d, me = msg.me,
+        nt = Count(msg.nt, 5), nh = Count(msg.nh, 5), nd = Count(msg.nd, 5),
+        ht = Count(msg.ht, 5), hh = Count(msg.hh, 5), hd = Count(msg.hd, 5),
         note = Clean(msg.note, MAX_NOTE), u = u, at = D.groups[key] and D.groups[key].at or now }
+    -- Open slots, and who's in it (older versions send no ps: the ones we know of).
+    g.wt, g.wh, g.wd = math.max(0, g.nt - g.ht), math.max(0, g.nh - g.hh), math.max(0, g.nd - g.hd)
+    g.ps = math.max(Count(msg.ps, D.PARTY_MAX), math.min(D.PARTY_MAX, g.ht + g.hh + g.hd))
+    D.groups[key] = g
     ns.Fire("DUNGEONS")
     if isNew then ns.Fire("GROUP_POSTED", D.groups[key]) end
 end)

@@ -174,6 +174,77 @@ UI.ROLE_ICON = {
     d = "|TInterface\\Icons\\INV_Sword_04:14|t",
 }
 
+-- Blizzard's Group Finder art (in Forever's own atlas, checked offline 11 Dec 2026): role circles, the
+-- leader's crown, the empty-slot dot.
+UI.ROLE_ATLAS = { t = "groupfinder-icon-role-large-tank-c60", h = "groupfinder-icon-role-large-heal-c60",
+    d = "groupfinder-icon-role-large-dps-c60" }
+UI.LEADER_ATLAS = "groupfinder-icon-leader-c60"
+UI.EMPTY_ATLAS = "groupfinder-icon-emptyslot"
+
+-- One round slot: Set(role, how). how = "in" (a role in the group), "want" (an open slot the leader is
+-- looking for: the role, faded), "other" (someone in the party, role unknown), or nil (hidden).
+function UI.RoleCircle(parent, size)
+    local c = CreateFrame("Frame", nil, parent)
+    c:SetSize(size, size)
+    c.tex = c:CreateTexture(nil, "ARTWORK")
+    c.tex:SetAllPoints()
+    c:EnableMouse(true)
+    function c.Set(role, how, tip)
+        c.tip = tip
+        if not how then c:Hide() return end
+        if how == "other" or not UI.ROLE_ATLAS[role] then
+            c.tex:SetAtlas(UI.EMPTY_ATLAS)
+            c.tex:SetDesaturated(false)
+            c.tex:SetAlpha(1)
+            c:SetSize(size * 0.45, size * 0.45)
+        else
+            c.tex:SetAtlas(UI.ROLE_ATLAS[role])
+            c.tex:SetDesaturated(how == "want")
+            c.tex:SetAlpha(how == "want" and 0.5 or 1)
+            c:SetSize(size, size)
+        end
+        c:Show()
+    end
+    c:SetScript("OnEnter", function(self)
+        if not self.tip or not GameTooltip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine(self.tip, 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    c:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    return c
+end
+
+-- A group's five places in a row, like Blizzard's: who's in it (roles first, then others in the party),
+-- then the open ones it's looking for. have = { t, h, d } in it by role, others = more in the party
+-- (role unknown), want = { t, h, d } still looking for.
+local SLOT_TIP = { t = "TANK", h = "HEALER", d = "DPS" }
+function UI.RoleSlots(parent, x, y, size)
+    local rs = { slots = {} }
+    for i = 1, 5 do
+        local c = UI.RoleCircle(parent, size)
+        c:SetPoint("CENTER", parent, "TOPLEFT", x + (i - 1) * (size + 4) + size / 2, y - size / 2)
+        rs.slots[i] = c
+    end
+    function rs.Set(have, others, want)
+        local L = ns.L
+        local list = {}
+        for _, r in ipairs({ "t", "h", "d" }) do
+            for _ = 1, (have and have[r] or 0) do list[#list + 1] = { r, "in", L["SLOT_IN_" .. SLOT_TIP[r]] } end
+        end
+        for _ = 1, (others or 0) do list[#list + 1] = { nil, "other", L.SLOT_OTHER } end
+        for _, r in ipairs({ "t", "h", "d" }) do
+            for _ = 1, (want and want[r] or 0) do list[#list + 1] = { r, "want", L["SLOT_WANT_" .. SLOT_TIP[r]] } end
+        end
+        for i, c in ipairs(rs.slots) do
+            local e = list[i]
+            if e then c.Set(e[1], e[2], e[3]) else c.Set(nil, nil) end
+        end
+    end
+    function rs.SetShown(v) for _, c in ipairs(rs.slots) do c:SetShown(v) end end
+    return rs
+end
+
 -- Three clear rows, one per role:  [shield] Tanks   [-]  1  [+]   (the side-by-side ones overlapped
 -- and it wasn't obvious what they did). get(role) gives the number; set(role, n) changes it.
 -- least(r), if given: the lowest a role can go (the leader's own role is at least 1: they're in it).

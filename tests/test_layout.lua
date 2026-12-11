@@ -208,7 +208,11 @@ check(f.dungeonLine.ok and f.dungeonLine.text:GetText():find(ns.Dungeons.Name(ns
     and not f.roleLine.ok and not f.post:IsEnabled(), "dungeon picked: its line goes green, Post still off")
 f.pickMe(2)
 Tick(1)
-check(f.roleLine.ok and f.roleLine.text:GetText():find(L.ROLE_HEALER, 1, true) and f.post:IsEnabled(), "role picked too: both green, Post on")
+check(f.roleLine.ok and f.roleLine.text:GetText():find(L.ROLE_HEALER, 1, true) and not f.wantLine.ok and not f.post:IsEnabled(),
+    "role picked too: green, but Post off until I say who I'm looking for")
+f.roles.rows.d.plus:Click()
+Tick(1)
+check(f.wantLine.ok and f.post:IsEnabled(), "looking for a DPS: all green, Post on")
 f.post:Click()
 Tick(1)
 check(ns.Dungeons.MyGroup() ~= nil and dp.mode == "group" and dp.myGroup:IsShown(), "posting shows Your group")

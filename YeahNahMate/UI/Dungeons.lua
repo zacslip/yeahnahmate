@@ -23,7 +23,7 @@ local ROLE_ICON = {
     d = "|TInterface\\Icons\\INV_Sword_04:14|t",
 }
 local ROLE_NAME = { t = L.ROLE_TANK, h = L.ROLE_HEALER, d = L.ROLE_DPS }
-local ORANGE = "|cffff8040"
+local SLOT_X = 316               -- a group card's five places (and the sign-up buttons under them)
 
 local function Duration(secs)
     local mins = math.max(0, math.floor(secs / 60))
@@ -165,18 +165,24 @@ local function BuildLeft(p)
     p.availPager = UI.Pager(p.availView, RW - 142, -360, function(d)
         p.offset = math.max(0, p.offset + d * AVAIL_CARDS); UI.Dirty()
     end)
+    -- Group cards, after Blizzard's Group Finder: crown + leader, the dungeon under it, then the five
+    -- places on the right (who's in, faded circles for who they're looking for) and sign-up buttons.
     p.cards = {}
     for i = 1, CARDS do
         local c = Box(p.groupsView, 0, -(i - 1) * 90, RW, 86)
-        c.title = Text(c, "", "GameFontNormal", 12, -10, 400)
-        c.ago = Text(c, "", "GameFontDisableSmall", 412, -11, 128, "RIGHT")
-        c.leader = Text(c, "", "GameFontHighlightSmall", 12, -30, 528)
-        c.roles = Text(c, "", "GameFontHighlightSmall", 12, -56, 300)
-        c.status = Text(c, "", "GameFontHighlightSmall", 332, -56, 150, "RIGHT")
-        c.signT = Button(c, L.ROLE_TANK, 46, 398, -50, function() ns.Dungeons.SignUp(c.key, "t") end)
-        c.signH = Button(c, L.ROLE_HEALER_SHORT, 46, 446, -50, function() ns.Dungeons.SignUp(c.key, "h") end)
-        c.signD = Button(c, L.ROLE_DPS, 46, 494, -50, function() ns.Dungeons.SignUp(c.key, "d") end)
-        c.cancel = Button(c, L.CANCEL, 70, 470, -50, function() ns.Dungeons.CancelSign(c.key) end)
+        c.crown = c:CreateTexture(nil, "ARTWORK")
+        c.crown:SetSize(16, 16)
+        c.crown:SetPoint("TOPLEFT", 10, -9)
+        c.crown:SetAtlas(UI.LEADER_ATLAS)
+        c.leader = Text(c, "", "GameFontNormalLarge", 30, -9, 262)
+        c.title = Text(c, "", "GameFontHighlight", 12, -33, 280)
+        c.ago = Text(c, "", "GameFontDisableSmall", 12, -56, 280)
+        c.slots = UI.RoleSlots(c, SLOT_X, -8, 28)
+        c.status = Text(c, "", "GameFontHighlightSmall", SLOT_X, -58, 148)
+        c.signT = Button(c, UI.ROLE_ICON.t .. " " .. L.ROLE_TANK, 64, SLOT_X, -50, function() ns.Dungeons.SignUp(c.key, "t") end)
+        c.signH = Button(c, UI.ROLE_ICON.h .. " " .. L.ROLE_HEALER_SHORT, 64, SLOT_X + 68, -50, function() ns.Dungeons.SignUp(c.key, "h") end)
+        c.signD = Button(c, UI.ROLE_ICON.d .. " " .. L.ROLE_DPS, 64, SLOT_X + 136, -50, function() ns.Dungeons.SignUp(c.key, "d") end)
+        c.cancel = Button(c, L.CANCEL, 70, RW - 82, -50, function() ns.Dungeons.CancelSign(c.key) end)
         c.modX = UI.ModRemove(c, RW - 72, -6, function() return c.key end, function(k) ns.Dungeons.ModClose(k) end)
         p.cards[i] = c
     end
@@ -185,7 +191,15 @@ local function BuildLeft(p)
     p.avail = {}
     for i = 1, AVAIL_CARDS do
         local c = Box(p.availView, 0, -(i - 1) * 88, RW, 84)
-        c.name = Text(c, "", "GameFontHighlight", 12, -10, 380)
+        c.name = Text(c, "", "GameFontNormalLarge", 12, -9, 380)
+        -- "Roles:" and the role circles, top right (like Blizzard's Players list).
+        c.rolesLabel = Text(c, L.ROLES_LABEL, "GameFontHighlight", 394, -32, 50)
+        c.roleCircles = {}
+        for j = 1, 3 do
+            local rc = UI.RoleCircle(c, 22)
+            rc:SetPoint("TOPLEFT", 444 + (j - 1) * 26, -27)
+            c.roleCircles[j] = rc
+        end
         c.left = Text(c, "", "GameFontDisableSmall", 394, -11, 146, "RIGHT")
         -- Up to two lines of dungeons, then "+N more"; hovering the card lists them all.
         c.what = Text(c, "", "GameFontHighlightSmall", 12, -28, 380)
@@ -272,7 +286,7 @@ local function BuildPostForm(p)
     p.postForm = f
     f.picked = {}
     f.me = nil                     -- no role until the leader picks one (starts red)
-    f.need = { t = 1, h = 1, d = 3 }
+    f.need = { t = 0, h = 0, d = 0 }   -- who I'm looking for (0 = not needed); my own role isn't in it
 
     Header(f, L.POST_GROUP, 0, -4, RW)
     Text(f, L.PICK_DUNGEON, "GameFontHighlightSmall", 2, -26)
@@ -280,33 +294,36 @@ local function BuildPostForm(p)
     Text(f, L.MY_ROLE, "GameFontHighlightSmall", CX + 2, -32)
     f.pickMe = UI.Choice(f, { L.ROLE_TANK, L.ROLE_HEALER_SHORT, L.ROLE_DPS }, CX + 64, -26, 56, function(i)
         f.me = ({ "t", "h", "d" })[i]
-        -- Counting me: make sure my own role is at least 1.
-        if f.me and f.need[f.me] < 1 then f.need[f.me] = 1 end
         UI.Dirty()
     end)
+    -- Who I'm looking for, not the whole group (10 Dec report: "counting you" read as who's with me
+    -- already, and the post asked for the roles they had). No more than the party has room for.
     Text(f, L.GROUP_NEEDS, "GameFontHighlightSmall", CX + 2, -60)
-    -- Counting me: my own role can't go below 1 (a healer leading is at least 1 healer).
-    f.roles = UI.RoleCounts(f, CX, -74, function(r) return f.need[r] end, function(r, n) f.need[r] = n; UI.Dirty() end,
-        function(r) return r == f.me and 1 or 0 end)
+    f.roles = UI.RoleCounts(f, CX, -74, function(r) return f.need[r] end, function(r, n)
+        f.need[r] = math.min(n, ns.Dungeons.WantRoom(r, f.need))
+        UI.Dirty()
+    end)
     Text(f, L.NOTE, "GameFontHighlightSmall", CX + 2, -152)
     f.note = EditBox(f, CX + 34, -148, CW - 44)
     -- What you've picked: red until there's a dungeon and your role, then green.
     f.dungeonLine = UI.ReadyLine(f, CX, -176, CW)
     f.roleLine = UI.ReadyLine(f, CX, -204, CW)
-    f.post = Button(f, L.POST, 110, CX, -236, function()
+    f.wantLine = UI.ReadyLine(f, CX, -232, CW)
+    f.post = Button(f, L.POST, 110, CX, -264, function()
         local key = next(f.picked)
         if not key then ns.Print(L.PICK_A_DUNGEON) return end
         if not f.me then ns.Print(L.READY_NO_ROLE) return end
         if ns.Dungeons.Post(key, f.me, f.need, f.note:GetText() or "") then
             wipe(f.picked)
             f.note:SetText("")
+            f.need.t, f.need.h, f.need.d = 0, 0, 0
             f.pickMe(0)
             p.mode = "group"
             UI.Dirty()
         end
     end, 24)
-    f.cancel = Button(f, L.CANCEL, 90, CX + 120, -236, function() p.mode = nil; UI.Dirty() end, 24)
-    local tip = Text(f, L.POST_TIP, "GameFontDisableSmall", CX + 2, -270, CW - 4)
+    f.cancel = Button(f, L.CANCEL, 90, CX + 120, -264, function() p.mode = nil; UI.Dirty() end, 24)
+    local tip = Text(f, L.POST_TIP, "GameFontDisableSmall", CX + 2, -298, CW - 4)
     tip:SetWordWrap(true)
     tip:SetHeight(56)
     tip:SetJustifyV("TOP")
@@ -317,13 +334,24 @@ local function BuildMyGroup(p)
     f:SetPoint("TOPLEFT", RX, 0)
     f:SetSize(RW, 410)
     p.myGroup = f
-    local function Need(r) local g = ns.Dungeons.MyGroup(); return g and g["n" .. r] or 0 end
     f.header = Header(f, "", 0, -4, RW)
     f.left = Text(f, "", "GameFontDisableSmall", 2, -26, RIGHT_W)
-    Text(f, L.GROUP_NEEDS, "GameFontHighlightSmall", 2, -46)
-    f.roles = UI.RoleCounts(f, 0, -60, function(r) return Need(r) end, function(r, n) ns.Dungeons.SetNeed(r, n) end,
-        function(r) local g = ns.Dungeons.MyGroup(); return g and g.me == r and 1 or 0 end)
-    f.inGroup = Text(f, "", "GameFontHighlightSmall", 2, -130, RIGHT_W)
+    -- Still looking for: a role circle each, with - count + under it.
+    Text(f, L.STILL_LOOKING, "GameFontHighlightSmall", 2, -46)
+    f.want = {}
+    for i, r in ipairs({ "t", "h", "d" }) do
+        local x = 8 + (i - 1) * 80
+        local w = {}
+        w.circle = UI.RoleCircle(f, 36)
+        w.circle:SetPoint("TOPLEFT", x + 14, -62)
+        w.circle.Set(r, "in", ROLE_NAME[r])
+        w.minus = Button(f, "-", 20, x, -102, function() ns.Dungeons.SetWant(r, ns.Dungeons.Wanted()[r] - 1) end, 20)
+        w.value = Text(f, "", "GameFontHighlight", x + 22, -105, 20, "CENTER")
+        w.plus = Button(f, "+", 20, x + 44, -102, function() ns.Dungeons.SetWant(r, ns.Dungeons.Wanted()[r] + 1) end, 20)
+        f.want[r] = w
+    end
+    Text(f, L.IN_GROUP_NOW, "GameFontHighlightSmall", 2, -134)
+    f.slots = UI.RoleSlots(f, 4, -150, 28)
     Header(f, L.APPLICANTS, CX, -26, CW)
     f.apps = {}
     for i = 1, 5 do
@@ -341,7 +369,7 @@ local function BuildMyGroup(p)
     f.noApps:SetWordWrap(true)
     f.noApps:SetHeight(40)
     f.noApps:SetJustifyV("TOP")
-    f.close = Button(f, L.CLOSE_GROUP, 120, 0, -160, function() ns.Dungeons.Close() end, 24)
+    f.close = Button(f, L.CLOSE_GROUP, 120, 0, -194, function() ns.Dungeons.Close() end, 24)
 end
 
 local function Build(p)
@@ -355,17 +383,17 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Refresh
 
-local function RoleSlots(g)
-    local function Slot(r, n, h)
-        if n == 0 and h == 0 then return nil end
-        local c = (h >= n) and ns.GREEN or ORANGE
-        return ROLE_ICON[r] .. " " .. c .. h .. "/" .. n .. "|r"
-    end
-    local parts = {}
-    for _, s in ipairs({ Slot("t", g.nt, g.ht), Slot("h", g.nh, g.hh), Slot("d", g.nd, g.hd) }) do
-        if s then parts[#parts + 1] = s end
-    end
-    return table.concat(parts, "   ")
+-- A group's five places: who's in it by role, others in the party, who it's looking for.
+local function SetSlots(slots, g)
+    local have = { t = g.ht or 0, h = g.hh or 0, d = g.hd or 0 }
+    local others = math.max(0, (g.ps or 0) - have.t - have.h - have.d)
+    slots.Set(have, others, { t = g.wt or 0, h = g.wh or 0, d = g.wd or 0 })
+end
+
+local function LeaderLine(name)
+    local m = ns.Guild.Get(name)
+    if not m then return name end
+    return UI.Name(m) .. "  " .. ns.GREY .. string.format(L.LVL, m.level or 0) .. "|r"
 end
 
 local function RefreshGroups(p)
@@ -380,11 +408,11 @@ local function RefreshGroups(p)
         c.key = g and g.key
         if g then
             local d = D.BY_KEY[g.d]
+            c.leader:SetText(LeaderLine(g.owner))
             c.title:SetText((D.AtMyLevel(g.d) and ns.GREEN or "") .. d.name .. "|r  " .. ns.GREY .. "(" .. d.min .. "-" .. d.max .. ")|r")
-            c.ago:SetText(string.format(L.POSTED_AGO, Duration(now - (g.at or now))))
-            local note = (g.note ~= "" and ("   \"" .. g.note .. "\"") or "")
-            c.leader:SetText(L.LEADER .. " " .. MemberLine(g.owner) .. " " .. ROLE_ICON[g.me] .. note)
-            c.roles:SetText(RoleSlots(g))
+            local note = (g.note ~= "" and ("   |cffffffff\"" .. g.note .. "\"|r") or "")
+            c.ago:SetText(string.format(L.POSTED_AGO, Duration(now - (g.at or now))) .. note)
+            SetSlots(c.slots, g)
             local signed = D.signed[g.key]
             local show = { t = false, h = false, d = false }
             if g.mine then
@@ -395,17 +423,15 @@ local function RefreshGroups(p)
                 c.status:SetText(string.format(L.SIGNED_AS, ROLE_NAME[signed]))
             else
                 c.status:SetText("")
-                show.t, show.h, show.d = g.ht < g.nt, g.hh < g.nh, g.hd < g.nd
+                show.t, show.h, show.d = (g.wt or 0) > 0, (g.wh or 0) > 0, (g.wd or 0) > 0
                 if not (show.t or show.h or show.d) then c.status:SetText(ns.GREEN .. L.FULL .. "|r") end
             end
             c.signT:SetShown(show.t)
             c.signH:SetShown(show.h)
             c.signD:SetShown(show.d)
             c.cancel:SetShown(signed ~= nil and signed ~= "x" and not g.mine)
-            if signed and signed ~= "x" then c.status:SetPoint("TOPLEFT", 312, -56) else c.status:SetPoint("TOPLEFT", 392, -56) end
             local mod = not g.mine and D.CanRemove()
             c.modX.Sync(mod)
-            c.ago:SetPoint("TOPLEFT", mod and 340 or 412, -11)
             c:Show()
         else
             c:Hide()
@@ -425,9 +451,12 @@ local function RefreshAvail(p)
         c.who = e and e.name
         if e then
             local a = e.a
-            local icons = ""
-            for _, r in ipairs({ "t", "h", "d" }) do if a.r[r] then icons = icons .. ROLE_ICON[r] .. " " end end
-            c.name:SetText(MemberLine(e.name) .. "   " .. icons .. (a.mine and (ns.GREEN .. "(" .. L.YOU .. ")|r") or ""))
+            local j = 0
+            for _, r in ipairs({ "t", "h", "d" }) do
+                if a.r[r] then j = j + 1; c.roleCircles[j].Set(r, "in", ROLE_NAME[r]) end
+            end
+            for k = j + 1, 3 do c.roleCircles[k].Set(nil, nil) end
+            c.name:SetText(LeaderLine(e.name) .. (a.mine and ("   " .. ns.GREEN .. "(" .. L.YOU .. ")|r") or ""))
             c.left:SetText(string.format(L.FOR_ANOTHER, Duration(a.u - now)))
             local names = {}
             for _, k in ipairs(a.ds) do names[#names + 1] = D.Name(k) end
@@ -487,9 +516,15 @@ local function RefreshMyGroup(f)
     if not g then return end
     f.header:SetText(string.format(L.YOUR_GROUP_FOR, D.Name(g.d)))
     f.left:SetText(string.format(L.ENDS_IN, Duration(g.u - GetServerTime())))
-    f.roles.Refresh()
+    local want = D.Wanted()
+    for r, w in pairs(f.want) do
+        w.value:SetText(tostring(want[r]))
+        w.minus:SetEnabled(want[r] > 0)
+        w.plus:SetEnabled(D.WantRoom(r) > want[r])
+    end
     local shown = D.groups[ns.me .. ":" .. g.id]
-    f.inGroup:SetText(shown and (L.IN_GROUP_NOW .. " " .. RoleSlots(shown)) or "")
+    f.slots.SetShown(shown ~= nil)
+    if shown then SetSlots(f.slots, shown) end
     local apps = D.Applicants()
     f.noApps:SetShown(#apps == 0)
     for i, r in ipairs(f.apps) do
@@ -585,7 +620,12 @@ local function Refresh(p)
         local key = next(f.picked)
         local okD = f.dungeonLine.Set(key and (L.READY_DUNGEON .. " " .. D.Name(key)) or nil, L.READY_NO_DUNGEON)
         local okR = f.roleLine.Set(f.me and (L.READY_MY_ROLE .. " " .. ROLE_ICON[f.me] .. " " .. ROLE_NAME[f.me]) or nil, L.READY_NO_ROLE)
-        f.post:SetEnabled(okD and okR)
+        local wants = {}
+        for _, r in ipairs({ "t", "h", "d" }) do
+            if f.need[r] > 0 then wants[#wants + 1] = f.need[r] .. " " .. ROLE_ICON[r] .. " " .. ROLE_NAME[r] end
+        end
+        local okW = f.wantLine.Set(#wants > 0 and (L.READY_WANT .. " " .. table.concat(wants, ", ")) or nil, L.READY_NO_WANT)
+        f.post:SetEnabled(okD and okR and okW)
     else
         RefreshAvailForm(p.availForm)
     end
