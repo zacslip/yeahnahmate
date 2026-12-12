@@ -102,6 +102,7 @@ end
 function methods.ClearAllPoints(self) self._pt = nil end
 function methods.SetSize(self, w, h) self._w, self._h = w, h end
 function methods.SetWidth(self, w) self._w = w end
+function methods.SetHeight(self, h) self._h = h end
 function methods.GetHeight() return 140 end
 function methods.GetCenter() return 500, 400 end
 function methods.GetEffectiveScale() return 1 end
@@ -122,6 +123,8 @@ function methods.SetFocus(self) FAKE.focus = self end
 function methods.ClearFocus(self) if FAKE.focus == self then FAKE.focus = nil end end
 function GetCurrentKeyBoardFocus() return FAKE.focus end
 function methods.CreateTexture(self) return Obj("Texture", nil, self) end
+function methods.SetTexture(self, t) self._texture = t end
+function methods.GetTexture(self) return self._texture end
 function methods.CreateFontString(self) return Obj("FontString", nil, self) end
 function methods.CreateLine(self) return Obj("Line", nil, self) end
 function methods.CreateAnimationGroup(self) return Obj("AnimationGroup", nil, self) end

@@ -61,8 +61,8 @@ UI.Open("raids"); Tick(1)
 local p = UI.raidsPage
 p.viewBtns[1]:Click(); Tick(1)
 local row = p.list.rows[1]
-check(row:IsShown() and row.cells[3]:GetText():find("Spell_Nature_Sleep", 1, true), "Barrow Deeps row: its icon")
-check(p.list.rows[2].cells[3]:GetText():find(RD.ICON_OTHER, 1, true), "a raid we don't know: the other icon")
+check(row:IsShown() and row.icon:GetTexture():find("Spell_Nature_Sleep", 1, true), "Barrow Deeps row: its icon")
+check(p.list.rows[2].icon:GetTexture() == RD.ICON_OTHER, "a raid we don't know: the other icon")
 check(p.post:IsShown() and not p.post:IsEnabled(), "Post a raid greyed out")
 local tip = {}
 local add = GameTooltip.AddLine

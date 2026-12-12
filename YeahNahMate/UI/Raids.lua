@@ -26,7 +26,12 @@ local Text, Button, Row, Box = UI.Text, UI.Button, UI.Row, UI.Box
 
 local PAGE_W, BAR_H, H = 736, 32, 372
 local ROW_H = 18
-local LIST_ROWS = 17
+-- Raid cards (13 Dec) in a scrolling list with the scroll bar on the right (Zacslip: not a pager
+-- under the cards). The view shows four cards and the top of a fifth, so it's clear there's more.
+local CARD_H, CARD_GAP, CARD_Y = 74, 4, -32
+local CARD_W = PAGE_W - 34          -- room on the right for the scroll bar
+local VIEW_H = H - 36
+local CARD_RX = CARD_W - 196       -- the right side of a card: where I stand, the numbers
 local LEFT_W = 360
 local RIGHT_X = LEFT_W + 8
 local RIGHT_W = PAGE_W - RIGHT_X
@@ -87,10 +92,62 @@ local function WhenText(at) return UI.DayText(at) .. ", " .. UI.TimeText(at) end
 ---------------------------------------------------------------------------------------------------
 -- Build
 
+-- One raid card (made as the list needs them): the raid's icon, name, day and time, leader, the
+-- post's description (or its title); on the right where I stand, then placed and signed up. Hover:
+-- the whole description. Mine keep the gold edge and tint.
+local function MakeCard(p, b, i)
+    local r = CreateFrame("Button", nil, b.child)
+    r:SetPoint("TOPLEFT", 0, -(i - 1) * (CARD_H + CARD_GAP))
+    r:SetSize(CARD_W, CARD_H)
+    local box = Box(r, 0, 0, CARD_W, CARD_H)
+    box:EnableMouse(false)
+    r.box = box
+    r.stripe = r:CreateTexture(nil, "BORDER")
+    r.stripe:SetPoint("TOPLEFT", 3, -3)
+    r.stripe:SetPoint("BOTTOMRIGHT", -3, 3)
+    r.stripe:SetColorTexture(1, 0.82, 0.2, 0)
+    r.hl = r:CreateTexture(nil, "HIGHLIGHT")
+    r.hl:SetPoint("TOPLEFT", 3, -3)
+    r.hl:SetPoint("BOTTOMRIGHT", -3, 3)
+    r.hl:SetColorTexture(1, 0.82, 0, 0.08)
+    r.edge = box:CreateTexture(nil, "OVERLAY")
+    r.edge:SetColorTexture(1, 0.82, 0.2, 0.9)
+    r.edge:SetPoint("TOPLEFT", 3, -3)
+    r.edge:SetSize(3, CARD_H - 6)
+    r.icon = box:CreateTexture(nil, "ARTWORK")
+    r.icon:SetSize(40, 40)
+    r.icon:SetPoint("TOPLEFT", 12, -10)
+    r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    r.name = Text(box, "", "GameFontNormalLarge", 62, -8, CARD_RX - 70)
+    r.when = Text(box, "", "GameFontHighlight", 62, -29, CARD_RX - 70)
+    r.desc = Text(box, "", "GameFontDisableSmall", 62, -47, CARD_RX - 70)
+    r.desc:SetWordWrap(true)
+    r.desc:SetHeight(22)
+    r.desc:SetJustifyV("TOP")
+    if r.desc.SetMaxLines then r.desc:SetMaxLines(2) end       -- cut short with "..."
+    r.me = Text(box, "", "GameFontHighlight", CARD_RX, -9, 186, "RIGHT")
+    r.placed = Text(box, "", "GameFontHighlightSmall", CARD_RX, -32, 186, "RIGHT")
+    r.counts = Text(box, "", "GameFontDisableSmall", CARD_RX, -50, 186, "RIGHT")
+    r:SetScript("OnClick", function(self) if self.key then p.sel = self.key; p.form = nil; UI.Dirty() end end)
+    r:SetScript("OnEnter", function(self)
+        if not self.key then return end
+        local lines = { self.tipTitle or "" }
+        if self.tipDesc and self.tipDesc ~= "" then
+            for line in (self.tipDesc .. "\n"):gmatch("(.-)\n") do lines[#lines + 1] = line ~= "" and line or " " end
+        end
+        lines[#lines + 1] = " "
+        lines[#lines + 1] = self.discord and L.RAIDS_OPEN_DISCORD_TIP or L.RAIDS_OPEN_TIP
+        if self.discord and self.tipDesc and self.tipDesc ~= "" then lines[#lines + 1] = L.RAIDS_CARD_MORE end
+        Tip(self, lines)
+    end)
+    r:SetScript("OnLeave", NoTip)
+    b.rows[i] = r
+    return r
+end
+
 local function BuildList(p)
     local b = Box(p, 0, -BAR_H, PAGE_W, H)
     p.list = b
-    b.offset = 0
     b.title = Text(b, "", "GameFontNormal", 10, -8, 80)
     -- Zacslip, 9 Dec: the list is new; Discord is the one to trust for now.
     b.warn = Text(b, "|T" .. ALERT_ICON .. ":14:14|t |cffffb040" .. L.RAIDS_LIST_WARN .. "|r", "GameFontNormalSmall", 92, -9, 360)
@@ -104,35 +161,24 @@ local function BuildList(p)
     b.titleHit:SetScript("OnLeave", NoTip)
     b.read = Text(b, "", "GameFontNormalSmall", 400, -10, 230, "RIGHT")   -- the warning ends ~390
     b.refresh = UI.DiscordRefreshButton(b, PAGE_W - 102, -5)
-    local cols = { { L.RAIDS_COL_DAY, 8, 92 }, { L.RAIDS_COL_TIME, 102, 60 }, { L.RAIDS_COL_RAID, 164, 128 },
-        { L.RAIDS_COL_LEADER, 294, 136 }, { L.RAIDS_COL_IN, 432, 56 }, { L.RAIDS_COL_SIGNED, 490, 70 },
-        { L.RAIDS_COL_BENCH, 562, 50 }, { L.RAIDS_COL_ME, 614, 112 } }
-    for _, c in ipairs(cols) do Text(b, ns.GOLD .. c[1] .. "|r", "GameFontNormalSmall", c[2], -28, c[3]) end
-    local line = b:CreateTexture(nil, "ARTWORK")
-    line:SetColorTexture(0.9, 0.76, 0.36, 0.5)
-    line:SetPoint("TOPLEFT", 6, -42)
-    line:SetSize(PAGE_W - 12, 1)
-    b.rows = {}
-    for i = 1, LIST_ROWS do
-        local r = Row(b, 4, -46 - (i - 1) * ROW_H, PAGE_W - 8, ROW_H - 1)
-        r.edge = r:CreateTexture(nil, "ARTWORK")
-        r.edge:SetColorTexture(1, 0.82, 0.2, 0.9)
-        r.edge:SetPoint("TOPLEFT", 0, 0)
-        r.edge:SetSize(3, ROW_H - 1)
-        r.cells = {}
-        for j, c in ipairs(cols) do r.cells[j] = Text(r, "", "GameFontHighlightSmall", c[2] - 4, -3, c[3]) end
-        r:SetScript("OnClick", function(self) if self.key then p.sel = self.key; p.form = nil; UI.Dirty() end end)
-        r:SetScript("OnEnter", function(self)
-            self.hl:Show()
-            if self.key then Tip(self, { self.discord and L.RAIDS_OPEN_DISCORD_TIP or L.RAIDS_OPEN_TIP }) end
-        end)
-        r:SetScript("OnLeave", function(self) self.hl:Hide(); NoTip() end)
-        b.rows[i] = r
+    -- Cards (Zacslip, 13 Dec), after the Dungeons group cards, in a scroll frame like the Calendar's
+    -- day list; the scroll bar shows only when they don't all fit.
+    local sf = CreateFrame("ScrollFrame", nil, b, "UIPanelScrollFrameTemplate")
+    sf:SetPoint("TOPLEFT", 4, CARD_Y)
+    sf:SetSize(CARD_W, VIEW_H)
+    sf.scrollBarHideable = true
+    b.bar = type(sf.ScrollBar) == "table" and sf.ScrollBar or nil
+    if b.bar then
+        b.bar:ClearAllPoints()
+        b.bar:SetPoint("TOPLEFT", sf, "TOPRIGHT", 6, -16)
+        b.bar:SetPoint("BOTTOMLEFT", sf, "BOTTOMRIGHT", 6, 16)
     end
-    b.empty = Text(b, "", "GameFontDisable", 12, -52, PAGE_W - 24)
-    b.shown = Text(b, "", "GameFontDisableSmall", PAGE_W - 220, -H + 18, 208, "RIGHT")
-    b:EnableMouseWheel(true)
-    b:SetScript("OnMouseWheel", function(_, d) b.offset = math.max(0, b.offset - d * 3); UI.Dirty() end)
+    b.child = CreateFrame("Frame", nil, sf)
+    b.child:SetSize(CARD_W, CARD_H)
+    sf:SetScrollChild(b.child)
+    b.scroll = sf
+    b.rows = {}
+    b.empty = Text(b, "", "GameFontDisable", 12, CARD_Y - 6, PAGE_W - 24)
     -- The early look's warning (like the Leveling tab's QuestieDB notice), under the example raids.
     local w = Box(b, 30, -150, PAGE_W - 60, 200)
     b.preview = w
@@ -544,8 +590,23 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Refresh
 
--- A Discord raid's row: day, time, raid (tagged Discord), leader (Discord name), placed against the
--- size (or no comp), signed up, bench, and me (found by my character, matched or linked).
+-- A card's text: the description on two lines at most (its line breaks as spaces), else the post's
+-- title when it says more than the raid's name.
+local function CardDesc(desc, title, name)
+    if desc and desc ~= "" then return (desc:gsub("%s*\n+%s*", "  ")) end
+    if title and title ~= "" and title ~= name then return title end
+    return ""
+end
+local function CardLook(r, i, mine)
+    r.mine = mine
+    r.edge:SetShown(mine)
+    r.stripe:SetColorTexture(1, 0.82, 0.2, mine and 0.13 or 0)
+    r:Show()
+end
+
+-- A Discord raid's card: the raid (by its title or channel, RaidPlan.RaidOf), tagged Discord, day
+-- and time, leader, description; placed against the size (or no comp), signed up, bench, and me
+-- (found by my character, matched or linked).
 local function DiscordRow(r, plan, i)
     local sum = ns.RaidPlan.Summary(plan)
     local t = ns.RaidPlan.Teams(plan)
@@ -554,24 +615,45 @@ local function DiscordRow(r, plan, i)
         if q.status == "bench" then bench = bench + 1 else signed = signed + 1 end
     end
     for _, q in ipairs(plan.people) do if q.key and q.key == ns.me then me = q end end
-    local info = ns.RaidPlan.RaidFromTitle(plan.title)
-    local name = ns.RaidData.IconText(info) .. " " .. (info and info.name or plan.title) .. ns.GREY .. " " .. L.RAIDS_DISCORD_TAG .. "|r"
-    local inText
-    if sum.noComp then inText = ns.GREY .. L.RAIDS_DISCORD_NO_COMP .. "|r"
-    else inText = ns.RaidPlan.PlacedText(plan) end
+    local info = ns.RaidData.BY_CODE[plan.rd or ""]
+    local name = info and info.name or plan.title
+    r.icon:SetTexture(ns.RaidData.Icon(info))
+    r.name:SetText(ns.GOLD .. name .. "|r" .. ns.GREY .. "  " .. L.RAIDS_DISCORD_TAG .. "|r")
+    r.when:SetText(WhenText(plan.start) .. ns.GREY .. "   " .. string.format(L.RAIDS_LEADER_LINE, "|r" .. (plan.leader or "")))
+    r.desc:SetText(CardDesc(plan.desc, plan.title, name))
+    r.tipTitle, r.tipDesc = plan.title, plan.desc
+    r.placed:SetText(sum.noComp and (ns.GREY .. L.RAIDS_DISCORD_NO_COMP .. "|r")
+        or string.format(L.RAIDS_CARD_PLACED, ns.RaidPlan.PlacedText(plan) or "0"))
+    r.counts:SetText(string.format(L.RAIDS_CARD_COUNTS, signed, bench))
     local meText = ""
     if me then
         meText = StatusText(me.status == "in" and "in" or (me.status == "bench" and "bench" or (me.status == "signed" and "signed" or nil)))
         if me.group > 0 then meText = meText .. ns.GREY .. " " .. string.format(L.RAIDS_DISCORD_GROUP, me.group) .. "|r" end
     end
-    local vals = { UI.DayText(plan.start), UI.TimeText(plan.start), ns.GOLD .. name .. "|r", plan.leader,
-        inText, tostring(signed), tostring(bench), meText }
-    for j, cell in ipairs(r.cells) do cell:SetText(vals[j]) end
-    r.mine = me ~= nil and me.status ~= "away"
-    r.edge:SetShown(r.mine)
-    if r.mine then r.stripe:SetColorTexture(1, 0.82, 0.2, 0.13)
-    else r.stripe:SetColorTexture(1, 1, 1, (i % 2 == 0) and 0.04 or 0) end
-    r:Show()
+    r.me:SetText(meText)
+    CardLook(r, i, me ~= nil and me.status ~= "away")
+end
+
+-- A raid posted in the addon: the same card, its note as the description.
+local function GameRow(r, it, i)
+    local e = it.e
+    local c = ns.Raids.Counts(e, it.at)
+    local size = ns.Raids.Size(e)
+    local inText = c.total .. "/" .. size
+    if c.total > size then inText = "|cffff6060" .. inText .. "|r" end
+    local info = ns.Raids.Info(e)
+    r.icon:SetTexture(ns.RaidData.Icon(info))
+    r.name:SetText(ns.GOLD .. ns.Raids.Name(e) .. "|r")
+    r.when:SetText(WhenText(it.at) .. ns.GREY .. "   " .. string.format(L.RAIDS_LEADER_LINE, "|r" .. Who(ns.Raids.LeaderOf(e))))
+    local note = type(e.note) == "string" and e.note or ""
+    r.desc:SetText(note)
+    r.tipTitle, r.tipDesc = ns.Raids.Name(e), note
+    r.placed:SetText(string.format(L.RAIDS_CARD_PLACED, inText))
+    r.counts:SetText(string.format(L.RAIDS_CARD_COUNTS, c.signed, c.bench))
+    local me = StatusText(ns.Raids.StatusOf(e, ns.me, it.at))
+    if e.owner == ns.me or e.ld == ns.me then me = me .. " " .. LEADER_ICON end
+    r.me:SetText(me)
+    CardLook(r, i, ns.Raids.IsMine(it))
 end
 
 local function RefreshList(p)
@@ -596,8 +678,6 @@ local function RefreshList(p)
         b.preview.discord:SetShown(dc ~= nil)
         if dc then b.preview.discord.SetValue(dc) end
     end
-    local off = math.min(b.offset, math.max(0, #list - LIST_ROWS))
-    b.offset = off
     b.empty:SetText(L.RAIDS_ALL_EMPTY)
     local discord = not preview and ns.RaidTeams.On()
     -- No list yet: Refresh only (nothing says Discord until a Discord raid is known, 9 Dec rule).
@@ -607,34 +687,23 @@ local function RefreshList(p)
         UI.DiscordRefreshUpdate(b.refresh)
     end
     b.empty:SetShown(#list == 0)
+    for i = #b.rows + 1, #list do MakeCard(p, b, i) end
     for i, r in ipairs(b.rows) do
-        local it = list[off + i]
+        local it = list[i]
         r.key = it and it.key
         r.discord = it and it.plan ~= nil
         if it and it.plan then
             DiscordRow(r, it.plan, i)
         elseif it then
-            local e = it.e
-            local c = ns.Raids.Counts(e, it.at)
-            local size = ns.Raids.Size(e)
-            local inText = c.total .. "/" .. size
-            if c.total > size then inText = "|cffff6060" .. inText .. "|r" end
-            local vals = { UI.DayText(it.at), UI.TimeText(it.at), ns.RaidData.IconText(ns.Raids.Info(e)) .. " " .. ns.GOLD .. ns.Raids.Name(e) .. "|r",
-                Who(ns.Raids.LeaderOf(e)), inText, tostring(c.signed), tostring(c.bench),
-                StatusText(ns.Raids.StatusOf(e, ns.me, it.at)) }
-            if e.owner == ns.me or e.ld == ns.me then vals[8] = vals[8] .. " " .. LEADER_ICON end
-            for j, cell in ipairs(r.cells) do cell:SetText(vals[j]) end
-            local mine = ns.Raids.IsMine(it)
-            r.mine = mine
-            r.edge:SetShown(mine)
-            if mine then r.stripe:SetColorTexture(1, 0.82, 0.2, 0.13)
-            else r.stripe:SetColorTexture(1, 1, 1, (i % 2 == 0) and 0.04 or 0) end
-            r:Show()
+            GameRow(r, it, i)
         else
             r:Hide()
         end
     end
-    b.shown:SetText(#list > LIST_ROWS and string.format(L.SHOWN, off + 1, math.min(#list, off + LIST_ROWS), #list) or "")
+    local tall = #list * (CARD_H + CARD_GAP) - CARD_GAP
+    b.child:SetHeight(math.max(CARD_H, tall))
+    if b.bar then b.bar:SetShown(tall > VIEW_H) end
+    b.scroll:SetShown(#list > 0)
 end
 
 -- Ready for the raid (Raids.StatusFor): a short mark for the lineup row, and tooltip lines.

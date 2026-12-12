@@ -148,6 +148,22 @@ function UI.RaidTeamsBuild(p)
         b.sel:Hide()
         v.teamBtns[i] = b
     end
+    -- Description (Zacslip, 13 Dec: the card cuts it short, so the raid's page shows it whole): a
+    -- button after the team buttons; picked, the description takes the list's place.
+    v.aboutBtn = Button(v, L.RTEAMS_ABOUT, 104, 8, -52, function() v.team, v.offset = "about", 0; v.linkBox:Hide(); v.menu:Hide(); UI.Dirty() end, 22)
+    v.aboutBtn.sel = v.aboutBtn:CreateTexture(nil, "OVERLAY")
+    v.aboutBtn.sel:SetColorTexture(1, 0.82, 0, 1)
+    v.aboutBtn.sel:SetPoint("BOTTOMLEFT", 6, 2)
+    v.aboutBtn.sel:SetPoint("BOTTOMRIGHT", -6, 2)
+    v.aboutBtn.sel:SetHeight(2)
+    v.aboutBtn.sel:Hide()
+    v.aboutBtn:Hide()
+    v.about = Box(v, 6, -80, PAGE_W - 12, H - 104)
+    v.about.text = Text(v.about, "", "GameFontHighlight", 14, -12, PAGE_W - 40)
+    v.about.text:SetWordWrap(true)
+    v.about.text:SetHeight(H - 128)
+    v.about.text:SetJustifyV("TOP")
+    v.about:Hide()
     v.invite = Button(v, L.RTEAMS_INVITE_NEXT, 104, PAGE_W - 220, -52, function()
         local team = v.shownTeam
         if team then T().InviteNext(team) end
@@ -177,12 +193,14 @@ function UI.RaidTeamsBuild(p)
     end, 22)
 
     local heads = { L.RTEAMS_COL_GRP, L.RTEAMS_COL_DISCORD, L.RTEAMS_COL_CHAR, L.RTEAMS_COL_SPEC, "" }
+    v.heads = {}
     for c = 0, 1 do
         for j, col in ipairs(COLS) do
-            Text(v, ns.GOLD .. heads[j] .. "|r", "GameFontNormalSmall", 8 + c * (COL_W + 8) + col[2], -80, col[3])
+            v.heads[#v.heads + 1] = Text(v, ns.GOLD .. heads[j] .. "|r", "GameFontNormalSmall", 8 + c * (COL_W + 8) + col[2], -80, col[3])
         end
     end
     local line = v:CreateTexture(nil, "ARTWORK")
+    v.heads[#v.heads + 1] = line
     line:SetColorTexture(0.9, 0.76, 0.36, 0.5)
     line:SetPoint("TOPLEFT", 6, -94)
     line:SetSize(PAGE_W - 12, 1)
@@ -339,6 +357,7 @@ local function ShowEmpty(v, text)
     v.empty:Show()
     for _, b in ipairs(v.teamBtns) do b:Hide() end
     for _, r in ipairs(v.rows) do r:Hide() end
+    v.aboutBtn:Hide(); v.about:Hide()
     v.prev:Hide(); v.next:Hide(); v.invite:Hide(); v.makeRaid:Hide(); v.hint:Hide()
     v.back:SetShown(v.raidId ~= nil)
     v.title:SetText(L.RTEAMS_TITLE)
@@ -371,7 +390,7 @@ function UI.RaidTeamsRefresh(p)
     v.back:SetShown(v.raidId ~= nil)
     v.prev:SetShown(#list > 1 and not v.raidId); v.next:SetShown(#list > 1 and not v.raidId)
     v.prev:SetEnabled(v.raid > 1); v.next:SetEnabled(v.raid < #list)
-    v.title:SetText(ns.RaidData.IconText(ns.RaidPlan.RaidFromTitle(r.title), 20) .. " " .. r.title)
+    v.title:SetText(ns.RaidData.IconText(ns.RaidPlan.RaidOf(r), 20) .. " " .. r.title)
     local when = r.start > 0 and (UI.DayText(r.start) .. ", " .. UI.TimeText(r.start)) or ""
     local parts = { when }
     if r.leader ~= "" then parts[#parts + 1] = string.format(L.RTEAMS_LEADER, r.leader) end
@@ -383,7 +402,9 @@ function UI.RaidTeamsRefresh(p)
     UI.DiscordRefreshUpdate(v.refresh)
 
     local teams = T().Teams(r)
-    v.team = math.max(1, math.min(v.team or 1, math.max(1, #teams)))
+    local desc = r.desc or ""
+    local about = v.team == "about" and desc ~= ""
+    if not about then v.team = math.max(1, math.min(tonumber(v.team) or 1, math.max(1, #teams))) end
     for i, b in ipairs(v.teamBtns) do
         local t = teams[i]
         b:SetShown(t ~= nil)
@@ -393,7 +414,16 @@ function UI.RaidTeamsRefresh(p)
             if i == v.team then b:LockHighlight(); b.sel:Show() else b:UnlockHighlight(); b.sel:Hide() end
         end
     end
-    local team = teams[v.team]
+    local shownTeams = math.min(#teams, MAX_TEAMS)
+    v.aboutBtn:SetShown(desc ~= "")
+    v.aboutBtn:ClearAllPoints()
+    v.aboutBtn:SetPoint("TOPLEFT", 8 + shownTeams * 108, -52)
+    if about then v.aboutBtn:LockHighlight(); v.aboutBtn.sel:Show() else v.aboutBtn:UnlockHighlight(); v.aboutBtn.sel:Hide() end
+    v.about:SetShown(about)
+    v.about.text:SetText(about and desc or "")
+    for _, h in ipairs(v.heads) do h:SetShown(not about) end
+    v.hint:SetShown(not about)
+    local team = not about and teams[v.team] or nil
     v.shownTeam = team
     v.shownRaid = r
     local nextKey = team and T().Next(team)
@@ -401,11 +431,11 @@ function UI.RaidTeamsRefresh(p)
     v.invite:SetEnabled(nextKey ~= nil)
     v.makeRaid:SetShown(ns.Gather.CanMakeRaid())
 
-    local people = team and team.people or {}
+    local people = (team and team.people) or {}
     local maxOff = math.max(0, #people - ROWS * 2)
     v.offset = math.min(v.offset, maxOff)
     local inGroup = ns.Gather.GroupKeys()
-    local info = ns.RaidPlan.RaidFromTitle(r.title)
+    local info = ns.RaidPlan.RaidOf(r)
     for i, row in ipairs(v.rows) do
         local pp = people[i + v.offset]
         row.person = pp

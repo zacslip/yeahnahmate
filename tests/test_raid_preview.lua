@@ -41,7 +41,7 @@ UI.Open("raids"); Tick(1)
 local p = UI.raidsPage
 check(ns.settings.raidPreviewSeen == true, "opening the Raids tab marks the pop-up as seen")
 -- Raids: the example raids and the warning box.
-check(p.list:IsShown() and p.list.rows[1]:IsShown() and p.list.rows[4]:IsShown() and not p.list.rows[5]:IsShown(),
+check(p.list:IsShown() and p.list.rows[1]:IsShown() and p.list.rows[4]:IsShown() and #p.list.rows == 4,
     "four example raids listed")
 check(p.list.preview:IsShown() and p.list.preview.heading:GetText() == L.RAIDS_PREVIEW_HEAD, "the warning box shows")
 check(p.list.preview.ask:GetText() == L.RAIDS_PREVIEW_ASK_NO_LINK and not p.list.preview.discord:IsShown(),

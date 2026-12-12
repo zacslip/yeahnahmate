@@ -41,6 +41,15 @@ local function Str(v)
     return v
 end
 local function Num(v) return type(v) == "number" and v >= 0 and v < 2 ^ 40 and math.floor(v) or 0 end
+-- The post's description (13 Dec): plain text from the app (tools/raidlink plain_text), lines kept,
+-- no other control characters, | (WoW's escape) made /, at most DESC_BYTES.
+T.DESC_BYTES = 600
+local function Desc(v)
+    if type(v) ~= "string" then return "" end
+    v = v:gsub("[%z\1-\9\11-\31\127]", ""):gsub("|", "/")
+    if #v > T.DESC_BYTES then v = ns.CutBytes(v, T.DESC_BYTES) .. "..." end
+    return v
+end
 
 local function Person(s, slot)
     if type(s) ~= "table" then return nil end
@@ -62,7 +71,7 @@ end
 local function Clean(r)
     if type(r) ~= "table" or not Str(r.id) then return nil end
     local out = { id = r.id, title = Str(r.title) or r.id, start = Num(r.start), leader = Str(r.leader) or "",
-        channel = Str(r.channel) or "", server = Snowflake(r.server), chan = Snowflake(r.chan), updated = Num(r.updated), read = Num(r.read),
+        channel = Str(r.channel) or "", desc = Desc(r.desc), server = Snowflake(r.server), chan = Snowflake(r.chan), updated = Num(r.updated), read = Num(r.read),
         hasComp = r.hasComp == true, signups = {}, slots = {} }
     for i, s in ipairs(type(r.signups) == "table" and r.signups or {}) do
         if i > MAX_PEOPLE then break end
@@ -187,7 +196,7 @@ function T.Teams(r)
             slots[#slots + 1] = p
         end
     end
-    local info = ns.RaidPlan.RaidFromTitle(r.title)
+    local info = ns.RaidPlan.RaidOf(r)
     local teams = ns.RaidPlan.SplitsAt(slots, info and info.size or nil, #slots > 0)
     if not teams then
         teams = {}
@@ -549,7 +558,9 @@ local function PackRaid(r, cut, keep)
         local i = x.uid ~= "" and at[x.uid] or Add(x, true)
         g[#g + 1], g[#g + 2], g[#g + 3] = i, x.group, x.slot
     end
-    return { id = r.id, title = r.title, start = r.start, leader = r.leader, channel = r.channel,
+    local desc = r.desc ~= "" and r.desc or nil
+    if desc and cut and #desc > 200 then desc = ns.CutBytes(desc, 200) .. "..." end
+    return { id = r.id, title = r.title, start = r.start, leader = r.leader, channel = r.channel, desc = desc,
         server = r.server, chan = r.chan, updated = r.updated, read = r.read, comp = r.hasComp or nil, p = p, g = g }
 end
 
@@ -600,7 +611,7 @@ Unpack = function(list)
                 end
             end
             out[#out + 1] = { id = r.id, title = r.title, start = r.start, leader = r.leader, channel = r.channel,
-                server = r.server, chan = r.chan, updated = r.updated, read = r.read, hasComp = r.comp == true,
+                desc = r.desc, server = r.server, chan = r.chan, updated = r.updated, read = r.read, hasComp = r.comp == true,
                 signups = signups, slots = slots }
         end
     end

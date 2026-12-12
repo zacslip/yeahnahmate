@@ -64,7 +64,7 @@ end
 
 -- A Discord raid's name with its icon (size = the icon's size).
 local function DiscordName(plan, size)
-    local info = ns.RaidPlan.RaidFromTitle(plan.title)
+    local info = ns.RaidData.BY_CODE[plan.rd or ""]
     return ns.RaidData.IconText(info, size) .. " " .. (info and info.name or plan.title)
 end
 

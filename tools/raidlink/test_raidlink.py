@@ -64,6 +64,17 @@ def main():
     check(raidlink.raid_id(f" {RID} ") == RID, "a bare number")
     check(raidlink.raid_id("https://discord.com/channels/1/2") is None, "a Discord link isn't a raid")
 
+    # The description as plain text WoW can show (13 Dec).
+    desc = ("### ⚔️ 2. HEROIC TIER\nFor those who’d enjoy it.\n\n\n- Weekly raiding.\n* Have a *crack*\n"
+            "**Bold** <@123> <:pog:99> <t:1797000000:F> [site](https://x.y) a|b \U0001f37a\r\n")
+    check(raidlink.plain_text(desc) == "2. HEROIC TIER\nFor those who'd enjoy it.\n\n- Weekly raiding.\n"
+          "- Have a crack\nBold site a/b", "description: markdown, tokens, emoji and | taken out")
+    long = raidlink.plain_text("word " * 200)
+    check(len(long) <= raidlink.MAX_DESC + 3 and long.endswith("word..."), "a long description is cut at a word")
+    check(raidlink.plain_text(None) == "" and raidlink.plain_text(5) == "", "no description: empty")
+    check(raidlink.raid_from(dict(EVENT, description="**Hi** there"), None)["desc"] == "Hi there",
+          "the raid carries its description")
+
     tmp = tempfile.mkdtemp()
     try:
         store = raidlink.Store(os.path.join(tmp, raidlink.FOLDER))

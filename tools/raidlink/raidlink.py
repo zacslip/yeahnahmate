@@ -170,6 +170,45 @@ def _int(v):
     return n if 0 <= n < 2 ** 40 else 0
 
 
+MAX_DESC = 400              # the description: first this many letters
+
+# Discord's own tokens (mentions, channels, custom emoji, timestamps) and markdown, for plain text.
+_TOKENS = re.compile(r"<(?:@[!&]?\d+|#\d+|a?:\w+:\d+|t:\d+(?::\w)?)>")
+_LINK = re.compile(r"\[([^\]]*)\]\((?:[^)]*)\)")
+_MARKS = re.compile(r"\*\*|__|~~|`|\|\|")
+_HEAD = re.compile(r"^\s*(?:#{1,3}|-#|>{1,3})\s+")
+_SAME = {"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2013": "-", "\u2014": "-",
+         "\u2026": "...", "\u2022": "-", "\u00a0": " "}
+
+
+def plain_text(v, limit=MAX_DESC):
+    """A Discord post's description as plain text WoW can show: Discord's tokens and markdown taken out,
+    emoji and other letters the game's font lacks dropped (only Latin-1 is kept), | (WoW's escape)
+    made /, one blank line at most, cut at a word with ... past `limit`."""
+    if not isinstance(v, str):
+        return ""
+    v = _LINK.sub(r"\1", _TOKENS.sub("", v))
+    lines, blank = [], False
+    for line in v.replace("\r", "").split("\n"):
+        line = _MARKS.sub("", _HEAD.sub("", line))
+        line = "".join(_SAME.get(ch, ch) for ch in line)
+        line = "".join(ch for ch in line if 32 <= ord(ch) < 127 or 160 < ord(ch) <= 255).replace("|", "/")
+        line = re.sub(r"^\s*\*\s+", "- ", line).replace("*", "")      # a * bullet, then *italics*
+        line = re.sub(r"\s+", " ", line).strip()
+        if not line:
+            blank = bool(lines)
+            continue
+        if blank:
+            lines.append("")
+        lines.append(line)
+        blank = False
+    text = "\n".join(lines)
+    if len(text) > limit:
+        cut = text[:limit].rsplit(" ", 1)[0].rstrip(" ,.;:-\n")
+        text = cut + "..."
+    return text
+
+
 def raid_from(event, comp, now=None):
     """One raid as the addon reads it. Discord ids stay text: they're too big for Lua numbers."""
     signups = []
@@ -199,6 +238,7 @@ def raid_from(event, comp, now=None):
         "start": _int(event.get("startTime")),
         "leader": _text(event.get("leaderName")),
         "channel": _text(event.get("channelName")),
+        "desc": plain_text(event.get("description")),
         "chan": _text(event.get("channelId")),       # with server and id: a link to the Discord post
         "updated": _int(event.get("lastUpdated")),
         "read": int(now if now is not None else time.time()),

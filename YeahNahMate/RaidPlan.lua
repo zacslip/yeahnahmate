@@ -94,9 +94,16 @@ function RP.FromGame(it)
 end
 
 -- A raid from Raid-Helper: r = a cleaned raid from RaidTeams.Raids().
+-- The raid a Discord post is for: its title, else the channel it's posted in (13 Dec: "HEROIC TIER
+-- THURSDAY" and "40 MAN ONY!!!" name no raid, but they sit in "OCE 20-Man Hyjal Summit" and
+-- "40-Man Onyxia's Lair").
+function RP.RaidOf(r)
+    return RP.RaidFromTitle(r.title) or RP.RaidFromTitle(r.channel)
+end
+
 function RP.FromDiscord(r)
-    local info = RP.RaidFromTitle(r.title)
-    local plan = { source = "discord", id = "d:" .. r.id, raid = r, title = r.title, start = r.start,
+    local info = RP.RaidOf(r)
+    local plan = { source = "discord", id = "d:" .. r.id, raid = r, title = r.title, desc = r.desc, start = r.start,
         leader = r.leader, size = info and info.size or nil, rd = info and info.code or nil,
         hasGroups = #r.slots > 0, hasComp = r.hasComp, read = r.read, people = {} }
     local slotOf = {}

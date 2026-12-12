@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Raids: the list is now **cards**: each raid's icon, name, day and time, leader, and the start of its Discord post's description, with where you stand and how many are in and signed up on the right. Hover a card to read the whole description, or open the raid and click **Description**. With more raids than fit, scroll the list (scroll bar on the right).
+- Raids: a Discord raid whose title doesn't name the raid (like "HEROIC TIER THURSDAY" or "40 MAN ONY!!!") is now worked out from the Discord channel it's posted in, so it shows the right raid and its kills count for the guild.
+
 ## 0.36.1
 
 - Raids: a raid organised on Discord **without groups** (only sign-ups) now counts as a guild raid. Saturday's Onyxia was recorded but never shared with the guild because its Discord post had no groups. Anyone signed up (not Tentative, Bench or Absence) now links the raid.

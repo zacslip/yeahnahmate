@@ -110,10 +110,10 @@ local p = UI.raidsPage
 check(#p.viewBtns == 5, "no Teams button")
 p.viewBtns[1]:Click(); Tick(1)
 local rows = p.list.rows
-check(rows[1]:IsShown() and rows[2]:IsShown() and not rows[3]:IsShown()
-    and rows[1].cells[3]:GetText():find(L.RAIDS_DISCORD_TAG, 1, true), "both Discord raids in the Raids list, tagged Discord")
-check(rows[1].cells[5]:GetText():find("4 + 2", 1, true), "the first: placed, per team (a raid of no known size)")
-check(rows[2].cells[5]:GetText():find(L.RAIDS_DISCORD_NO_COMP, 1, true), "the second: no comp yet")
+check(rows[1]:IsShown() and rows[2]:IsShown() and #rows == 2
+    and rows[1].name:GetText():find(L.RAIDS_DISCORD_TAG, 1, true), "both Discord raids in the Raids list, tagged Discord")
+check(rows[1].placed:GetText():find("4 + 2", 1, true), "the first: placed, per team (a raid of no known size)")
+check(rows[2].placed:GetText():find(L.RAIDS_DISCORD_NO_COMP, 1, true), "the second: no comp yet")
 rows[1]:Click(); Tick(1)
 local v = p.teams
 check(v:IsShown() and not p.list:IsShown() and not p.detail:IsShown(), "a click opens its teams page")
