@@ -964,11 +964,11 @@ local function RefreshReport(s, n)
         -- Everyone by name: the whole raid, or the picked fight.
         local key = PlayerSort()
         r.meter.SetSort(key)
-        local list = R.SortPlayers(R.Players(n, pick), key)
+        local players = R.SortPlayers(R.Players(n, pick), key)
         local most = 0
-        for _, p in ipairs(list) do most = math.max(most, p[key] or 0) end
+        for _, p in ipairs(players) do most = math.max(most, p[key] or 0) end
         local rows = {}
-        for _, p in ipairs(list) do
+        for _, p in ipairs(players) do
             local cr, cg, cb = ClassRGB(p.class)
             local function Cell(k, v)
                 return { text = R.Big(v), bar = (k == key and most > 0) and (v or 0) / most or nil, rgb = { cr, cg, cb } }
@@ -1126,7 +1126,7 @@ local function BuildBoss(s)
     b.players.onSort = function(key) ns.settings.raidBossSort = key; UI.Dirty() end
 end
 
-local function RefreshBoss(s, period)
+local function RefreshBossPage(s, period)
     local b = s.bp
     local R = RS()
     Lit(b.range, PeriodIndex(period))
@@ -1187,7 +1187,7 @@ function UI.RaidStatsRefresh(p)
     s.ov:SetShown(n == nil and not boss)
     s.rp:SetShown(n ~= nil)
     s.bp:SetShown(boss and true or false)
-    if n then RefreshReport(s, n) elseif boss then RefreshBoss(s, Period()) else RefreshOverview(s, Period()) end
+    if n then RefreshReport(s, n) elseif boss then RefreshBossPage(s, Period()) else RefreshOverview(s, Period()) end
 end
 
 ---------------------------------------------------------------------------------------------------
