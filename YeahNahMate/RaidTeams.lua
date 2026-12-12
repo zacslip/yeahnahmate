@@ -82,10 +82,35 @@ end
 local Unpack                              -- a shared copy back into the app's shape (Sharing, below)
 local function BoardStore() return ns.Board and ns.Board.Store() end
 
+-- Raids seen lately, kept on this PC (g.rtSeen, the raw shape by id) for SEEN_DAYS after their start
+-- (13 Dec: the app and the guild's copy drop a raid hours or days after it starts, but a raid record
+-- links to its Discord raid by it: a record that didn't link on the day can still link when it's
+-- matched again, RaidNight.Relink). Only the record links read them (T.Known), never the lists.
+T.SEEN_DAYS = 7
+local rawList, remembered, extra          -- the raids as read (raw), seen ones saved?, seen ones not in raids
+local function Seen()
+    local g = ns.GuildData and ns.GuildData()
+    if not g then return nil end
+    if type(g.rtSeen) ~= "table" then g.rtSeen = {} end
+    return g.rtSeen
+end
+local function Remember()
+    local s = Seen()
+    if not s then return end
+    remembered = true
+    local keep = GetServerTime() - T.SEEN_DAYS * 86400
+    for _, r in ipairs(rawList or {}) do
+        if Num(r.start) >= keep then s[r.id] = r end
+    end
+    for id, r in pairs(s) do
+        if type(r) ~= "table" or Num(r.start) < keep then s[id] = nil end
+    end
+end
+
 -- Read (again): the app's data on this PC, or the guild's shared copy if that's newer (or there's no
 -- app here). The tests call this after changing the global.
 function T.Load()
-    raids, readAt = {}, nil
+    raids, readAt, rawList, remembered, extra = {}, nil, nil, false, nil
     local d = _G.YeahNahMateLinkData
     if type(d) ~= "table" or type(d.raids) ~= "table" then d = nil end
     local b = BoardStore()
@@ -98,15 +123,40 @@ function T.Load()
     end
     if not d then return raids end
     readAt = Num(d.at)
+    rawList = {}
     for i, r in ipairs(d.raids) do
         if i > MAX_RAIDS then break end
-        raids[#raids + 1] = Clean(r)
+        local c = Clean(r)
+        if c then
+            raids[#raids + 1] = c
+            rawList[#rawList + 1] = r
+        end
     end
     table.sort(raids, function(x, y) return x.start < y.start end)
+    Remember()
     return raids
 end
 
 function T.Raids() return raids or T.Load() end
+-- The raids as read, then the ones seen in the last SEEN_DAYS that aren't in them any more.
+function T.Known()
+    local list = T.Raids()
+    if not remembered then Remember() end
+    if not extra then
+        local s, have = remembered and Seen() or {}, {}
+        for _, r in ipairs(list) do have[r.id] = true end
+        extra = {}
+        for id, r in pairs(s) do
+            if not have[id] then extra[#extra + 1] = Clean(r) end
+        end
+        table.sort(extra, function(x, y) return x.start < y.start end)
+    end
+    if #extra == 0 then return list end
+    local out = {}
+    for _, r in ipairs(list) do out[#out + 1] = r end
+    for _, r in ipairs(extra) do out[#out + 1] = r end
+    return out
+end
 function T.ReadAt() T.Raids(); return readAt end
 function T.HasApp() return type(_G.YeahNahMateLinkData) == "table" end
 

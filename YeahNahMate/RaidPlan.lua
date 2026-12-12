@@ -109,7 +109,8 @@ function RP.FromDiscord(r)
         local st = RH_STATUS[(p.status or ""):lower()] or RH_STATUS[(p.class or ""):lower()]
         if s then st = "in" end
         local person = { key = nil, name = p.name, uid = p.uid, class = class, role = role,
-            group = s and s.group or 0, slot = s and s.slot or 0, status = st or "signed", spec = as.spec }
+            group = s and s.group or 0, slot = s and s.slot or 0, status = st or "signed", spec = as.spec,
+            tentative = (p.status or ""):lower() == "tentative" or nil }
         person.key = ns.RaidTeams.Match(person)
         plan.people[#plan.people + 1] = person
     end
@@ -248,17 +249,28 @@ end
 -- so the stats link to Discord's raids): a Discord raid of the same raid (code) starting within 3 hours
 -- of now, and of its teams the one with the most of my group in it (keys = set of guildie keys, me
 -- included). A tie goes to the team already picked (keep = the record's link, "d:<id>/<n>"), then to
--- the first team, and between raids to the one starting nearer now. Returns
+-- the first team, and between raids to the one starting nearer now. A raid with no comp (13 Dec:
+-- Saturday's Onyxia 40 had 58 sign-ups and no groups, so its kill never linked and was never shared)
+-- is one team of everyone signed up (not Tentative, Bench or Absence). Raids the lists have dropped
+-- still count for SEEN_DAYS (RaidTeams.Known), so a record can link later. Returns
 --   { plan, team (or nil when nobody in my group is placed), index, teams (how many), bench } or nil.
+local function NoCompTeam(plan)
+    local people, bench = {}, {}
+    for _, p in ipairs(plan.people) do
+        if p.status == "signed" and not p.tentative then people[#people + 1] = p
+        elseif p.status ~= "away" then bench[#bench + 1] = p end
+    end
+    return { teams = #people > 0 and { { groups = {}, people = people } } or {}, bench = bench }
+end
 function RP.FindTeam(code, now, keys, keep)
     if not (code and ns.RaidTeams.On()) then return nil end
     local best, bestN, bestD
-    for _, r in ipairs(ns.RaidTeams.Raids()) do
+    for _, r in ipairs(ns.RaidTeams.Known()) do
         local d = math.abs(r.start - now)
         if d <= PAST then
             local plan = RP.FromDiscord(r)
             if plan.rd == code then
-                local t = RP.Teams(plan)
+                local t = plan.hasGroups and RP.Teams(plan) or NoCompTeam(plan)
                 local pick, pickI, pickN = nil, nil, 0
                 for i, team in ipairs(t.teams) do
                     local n = 0
@@ -279,7 +291,7 @@ end
 
 -- A Discord person's role (t, h, d or "") in a raid by its id, for the record's member roles.
 function RP.DiscordRole(id, key)
-    for _, r in ipairs(ns.RaidTeams.Raids()) do
+    for _, r in ipairs(ns.RaidTeams.Known()) do
         if r.id == id then
             for _, p in ipairs(RP.FromDiscord(r).people) do
                 if p.key == key then return p.role or "" end

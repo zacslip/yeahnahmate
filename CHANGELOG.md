@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Raids: a raid organised on Discord **without groups** (only sign-ups) now counts as a guild raid. Saturday's Onyxia was recorded but never shared with the guild because its Discord post had no groups. Anyone signed up (not Tentative, Bench or Absence) now links the raid.
+- Raids: a raid counts for the guild only when **at least half the group are guildies**. A guildie who joins a pug at the same time as a guild raid they signed up for no longer makes the pug count as the guild's raid.
+- Raids recorded in the last week that didn't count as guild raids are checked again when you log in, and shared if they count now. Saturday's Onyxia kill reaches everyone once someone who was in it logs in with this version.
+
 ## 0.36.0
 
 - Raids > Stats: **damage and healing by player name** now, for everyone in the raid (guildies and others), not class averages. Each player's DPS, HPS, damage done, healing done and damage taken; click a heading to sort by it.

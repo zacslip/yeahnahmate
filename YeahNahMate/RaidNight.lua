@@ -336,15 +336,40 @@ end
 -- (attendance), ps = pi + the team's share of the bench (sign-up depth), roles from Discord. People
 -- drift in after zoning, so the team is picked again until the first kill. A raid posted in the
 -- addon (FindPost) wins: it's never replaced.
+-- Only a group that's at least half guildies is a guild raid (Zacslip's rule, 10 Dec, back on 13 Dec:
+-- a guildie signed up for the guild's raid who joins a pug at the same time mustn't link the pug to it).
+-- Live: the group now. Later (keys given, Relink): the guildies the record holds against the biggest
+-- the group was.
+function RN.HalfGuild(n, live)
+    local g, size = 0, 0
+    if live then
+        for _, p in ipairs(RN.Group()) do
+            size = size + 1
+            if p.guild then g = g + 1 end
+        end
+    else
+        size = (n.gs or 0) > 0 and n.gs or (#n.m + #n.x)
+        g = math.min(#n.m, size)
+    end
+    return size == 0 or g * 2 >= size
+end
+
 local function LinkDiscord(n, keys, at)
     if n.p and not DiscordId(n) then return end
     if n.p and Killed(n) then return end
-    if not keys then
+    local live = not keys
+    if live then
         keys = { [ns.me] = true }
         for _, p in ipairs(RN.Group()) do if p.key then keys[p.key] = true end end
     end
     local f = ns.RaidPlan and ns.RaidPlan.FindTeam(n.r, at or Now(), keys, n.p)
     if not f then return end
+    if not RN.HalfGuild(n, live) then
+        -- Before the first kill the link follows the group: a group now under half guildies loses it.
+        if n.p then ns.Log("raid record: under half the group are guildies, not a guild raid") end
+        n.p, n.pa, n.pi, n.ps = nil, nil, nil, nil
+        return
+    end
     n.p = "d:" .. f.plan.raid.id .. (f.index and ("/" .. f.index) or "")
     n.pa = f.plan.start
     if f.team then
@@ -1630,8 +1655,10 @@ end
 ns.OnEvent("PLAYER_REGEN_ENABLED", function() if RN.Current() then ReadSoon() end end)
 ns.OnEvent("PLAYER_REGEN_DISABLED", function() RN.fightAt = Now() end)
 -- A newer Discord list: my own records of the last RELINK hours that aren't guild raids yet are
--- matched again (by who was in them and when), and sent if they link now.
-RN.RELINK = 12 * 3600
+-- matched again (by who was in them and when), and sent if they link now. Also at log-in, and for a
+-- week (13 Dec: Saturday's Onyxia kill never linked because its Discord raid had no comp; after the
+-- fix, the raiders' own records link and go out when they log in on the new version).
+RN.RELINK = 7 * 86400
 function RN.Relink()
     local n = 0
     for _, night in pairs(RN.Nights()) do
@@ -1643,7 +1670,12 @@ function RN.Relink()
                 n = n + 1
                 night.nv = math.max(Now(), night.nv + 1)
                 ns.Log("raid record: linked to its Discord raid after all")
-                if night.k ~= RN.cur then RN.Send(night) else Share(night) end
+                -- Another raider's copy already here: the stats keep one per raid and team, no need to send mine.
+                local held = false
+                for _, o in pairs(RN.Nights()) do
+                    if o ~= night and not o.mine and o.p == night.p and RN.HasNews(o) then held = true end
+                end
+                if night.k == RN.cur then Share(night) elseif not held then RN.Send(night) end
             end
         end
     end
@@ -1655,7 +1687,9 @@ ns.Listen("RAID_TEAMS", function()
     if relinkTimer then return end
     relinkTimer = C_Timer.NewTimer(5, function() relinkTimer = nil; ns.Safe(RN.Relink) end)
 end)
-ns.Listen("LOGIN", function() C_Timer.After(20, function() ns.Safe(RN.Fresh); ns.Safe(RN.Prune) end) end)
+ns.Listen("LOGIN", function()
+    C_Timer.After(20, function() ns.Safe(RN.Fresh); ns.Safe(RN.Prune); ns.Safe(RN.Relink) end)
+end)
 
 -- Dev only: the CurseForge build leaves this out (BigWigs packager's do-not-package markers).
 --@do-not-package@

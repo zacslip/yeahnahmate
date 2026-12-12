@@ -210,8 +210,12 @@ def main():
         except ValueError:
             check(len(store2.load()) == 2, "an odd answer: a plain message, raids kept")
         raids, _ = raidlink.find_raids(store2, KEY, server_getter(lambda x: {"postedEvents": []}),
-                                       now=NOW + 2 * 86400)
-        check([r["id"] for r in raids] == [RID2], "a raid that's over drops off")
+                                       now=NOW + 86400 + 5 * 3600)
+        check([r["id"] for r in raids] == [RID, RID2],
+              "a raid that began 5 hours ago is kept (raid records link to it for 2 days)")
+        raids, _ = raidlink.find_raids(store2, KEY, server_getter(lambda x: {"postedEvents": []}),
+                                       now=NOW + 3 * 86400 + 12 * 3600)
+        check([r["id"] for r in raids] == [RID2], "a raid over 2 days ago drops off")
         for name in os.listdir(store2.folder):
             check(KEY not in open(os.path.join(store2.folder, name), encoding="utf-8").read(),
                   f"after finding: the key isn't in {name}")

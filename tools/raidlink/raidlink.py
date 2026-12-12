@@ -383,7 +383,10 @@ def refresh(store, getter=get_json, now=None):
     return raids, problems
 
 
-PAST = 3 * 3600                 # a raid stays this long after its start time
+PAST = 3 * 3600                 # a raid is still found this long after its start time
+# A raid found is kept this long after its start (13 Dec): the guild's addons link raid records to it
+# (a record can link days later), the same as the addon keeps a shared copy (RaidTeams KEEP).
+KEEP_PAST = 2 * 86400
 
 
 def _listed(data):
@@ -413,7 +416,7 @@ def find_raids(store, key, getter=get_json, now=None):
     listed = _listed(data) if status == 200 else None
     if listed is None:
         raise ValueError(f"Raid-Helper's raid list didn't come back right ({status}). Try again later.")
-    keep = {r["id"]: r for r in saved if r.get("start", 0) + PAST >= now}
+    keep = {r["id"]: r for r in saved if r.get("start", 0) + KEEP_PAST >= now}
     problems = []
     for e in listed:
         rid = str(e["id"])
