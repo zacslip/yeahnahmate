@@ -30,6 +30,20 @@ local function Now() return GetServerTime() end
 -- nights / mine: tables to fill (keyed like the saved ones). fakes: { { name, class } }. dev: mark
 -- them as dev records (the dev console's; the early look's aren't saved, so they don't need it).
 -- Returns how many raids it made.
+-- Every player's meter row on one fake pull (the stats pages' names, 12 Dec): healers heal, the rest hit.
+local function FakeRows(n, secs)
+    local rows = {}
+    for i, name in ipairs(n.m) do
+        local heals = n.ro[i] == "h"
+        rows[#rows + 1] = { name = name, class = n.c[i],
+            dd = secs * (heals and math.random(20, 80) or math.random(250, 520)),
+            hd = secs * (heals and math.random(250, 450) or math.random(0, 12)),
+            td = secs * (n.ro[i] == "t" and math.random(600, 900) or math.random(40, 160)),
+            dn = (math.random() < 0.08) and 1 or 0 }
+    end
+    return ns.RaidNight.EncodeRows(n, rows)
+end
+
 function P.MakeHistory(nights, mine, fakes, dev)
     local now, made = Now(), 0
     local tag = dev and "dev" or "ex"
@@ -61,6 +75,7 @@ function P.MakeHistory(nights, mine, fakes, dev)
                     local ws = math.random(40, 150)
                     n.e[#n.e + 1] = { i = 90000 + b, n = bossName, s = t, f = t + ws, o = 0, md = ws,
                         dd = ws * #n.m * 300, hd = ws * #n.m * 90, td = ws * #n.m * 150, dn = math.random(2, #n.m) }
+                    n.e[#n.e].pm = FakeRows(n, ws)
                     me.p[#me.p + 1] = { i = 90000 + b, n = bossName, o = 0, s = t, f = t + ws, dd = ws * math.random(200, 400),
                         hd = ws * math.random(20, 60), td = ws * math.random(100, 300), dead = math.random(0, 1) }
                     t = t + 400
@@ -79,6 +94,7 @@ function P.MakeHistory(nights, mine, fakes, dev)
                 n.e[#n.e + 1] = { i = 90000 + b, n = bossName, s = t, f = t + secs, o = 1, k = k, md = secs,
                     dd = secs * #n.m * math.random(250, 450), hd = secs * #n.m * math.random(60, 120),
                     td = secs * #n.m * math.random(80, 160), dn = math.random(0, 3), cm = cm }
+                n.e[#n.e].pm = FakeRows(n, secs)
                 -- My numbers get better week by week (with some noise), so the boss graphs show a trend.
                 local better = 1 + (7 - w) * 0.06
                 me.p[#me.p + 1] = { i = 90000 + b, n = bossName, o = 1, s = t, f = t + secs,

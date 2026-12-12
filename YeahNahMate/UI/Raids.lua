@@ -342,7 +342,9 @@ local function Build(p)
         -- Back to the top of that view: out of an open raid or the post form (even if it's already picked).
         p.form, p.sel, p.sureCancel = nil, nil, nil
         if p.mode == "gather" then p.mode = nil end
-        if p.stats then p.stats.night = nil end         -- Stats again: back to the overview
+        if p.stats then                                -- Stats again: back to the overview
+            p.stats.night, p.stats.pull, p.stats.boss, p.stats.fromBoss = nil, nil, nil, nil
+        end
         UI.Dirty()
     end)
     p.post = WithTip(Button(p, L.RAIDS_POST_BTN, 120, PAGE_W - 120, 0, function() p.OpenForm(nil) end, 22),

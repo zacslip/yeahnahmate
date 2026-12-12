@@ -247,10 +247,11 @@ RN.Fold(back, T2)
 check(T2.damage["on:1084"] == 50000 and T2.deaths["on:1084"] == 1 and T2.meterN["on:1084"] == 1,
     "all-time totals add up the meter's numbers")
 
--- By class (the stats pages' class averages) and my own row (the You page: kept here, never sent).
+-- Every player's row by name (the stats pages, 12 Dec) and my own row (the You page: kept here, never sent).
 READ[0] = { totalAmount = 50000, combatSources = {
     { name = "A", classFilename = "MAGE", totalAmount = 30000, isLocalPlayer = true },
-    { name = "B", classFilename = "MAGE", totalAmount = 15000 }, { name = "C", classFilename = "PRIEST", totalAmount = 5000 } } }
+    { name = "B", classFilename = "MAGE", totalAmount = 15000 }, { name = "C", classFilename = "PRIEST", totalAmount = 5000 },
+    { name = "Wolf", totalAmount = 999 } } }                  -- a pet: no player class
 READ[2] = { totalAmount = 9000, combatSources = { { name = "C", classFilename = "PRIEST", totalAmount = 8000 },
     { name = "A", classFilename = "MAGE", totalAmount = 1000, isLocalPlayer = true } } }
 READ[7] = { totalAmount = 12000, combatSources = { { name = "A", classFilename = "MAGE", totalAmount = 4000, isLocalPlayer = true } } }
@@ -264,10 +265,13 @@ Tick(88)
 FireEvent("ENCOUNTER_END", 1084, "Onyxia", 1, 40, 1)
 Tick(10)
 local pc = cur.e[#cur.e]
-local cmBy = {}
-for _, c in ipairs(pc.cm or {}) do cmBy[c[1]] = c end
-check(cmBy.MAGE and cmBy.MAGE[2] == 2 and cmBy.MAGE[3] == 45000 and cmBy.MAGE[4] == 1000 and cmBy.PRIEST
-    and cmBy.PRIEST[2] == 1 and cmBy.PRIEST[4] == 8000, "by class: players, damage, healing")
+local rowBy = {}
+for _, r in ipairs(RN.DecodeRows(cur, pc)) do rowBy[r.name] = r end
+check(rowBy.A and rowBy.A.class == "MAGE" and rowBy.A.dd == 30000 and rowBy.A.hd == 1000 and rowBy.A.td == 4000 and rowBy.A.dn == 1
+    and rowBy.B and rowBy.B.dd == 15000 and rowBy.B.dn == 0 and rowBy.C and rowBy.C.class == "PRIEST" and rowBy.C.dd == 5000
+    and rowBy.C.hd == 8000, "every player's row by name: damage, healing, taken, deaths")
+check(rowBy.Wolf == nil and not (cur.w and table.concat(cur.w, ";"):find("Wolf", 1, true)), "a pet isn't a player: left out")
+check(pc.cm == nil, "no class sums any more")
 local mineRec = RN.Mine()[cur.k]
 local mp = mineRec and mineRec.p[#mineRec.p]
 check(mp and mp.dd == 30000 and mp.hd == 1000 and mp.td == 4000 and mp.dead == 1 and mp.n == "Onyxia" and mp.o == 1,
@@ -275,11 +279,48 @@ check(mp and mp.dd == 30000 and mp.hd == 1000 and mp.td == 4000 and mp.dead == 1
 check(mp and mp.ab == 2500 and mp.ic == 0 and mp.dp == nil and mp.av == nil, "absorbs 2500, interrupts 0, dispels and avoidable not given")
 check(mp and mp.gd == 50000 and mp.gh == 9000 and mp.dt == 62, "the group's totals (for my share) and when I died (62 s in)")
 READ[4], READ[5] = nil, nil
-local back2 = RN.Clean({ t = "RN", n = cur.k, r = cur.r, at = cur.at, nv = cur.nv, m = cur.m, c = cur.c, ro = cur.ro, x = {}, e = cur.e, l = {} })
-check(back2 and #back2.e[#back2.e].cm == 2, "class sums survive the trip")
+local back2 = RN.Clean({ t = "RN", n = cur.k, r = cur.r, at = cur.at, nv = cur.nv, m = cur.m, c = cur.c, ro = cur.ro, x = {}, e = cur.e, l = {},
+    w = cur.w, wc = cur.wc })
+local rb = back2 and RN.DecodeRows(back2, back2.e[#back2.e]) or {}
+check(#rb == 3 and rb[1].name == "A" and rb[1].dd == 30000 and back2.wc[rb[1].i] == "MAGE", "the players' rows survive the trip")
+check(RN.D36(RN.B36(2 ^ 40)) == 2 ^ 40 and RN.D36(RN.B36(4294967296 + 5)) == 4294967301 and RN.D36("zzzzzzzzz") == nil
+    and RN.D36("a!") == nil, "base 36 there and back, past 4294967295 too; too long or junk: nothing")
+check(RN.Clean({ t = "RN", n = cur.k, r = cur.r, at = cur.at, nv = cur.nv, m = cur.m, c = cur.c, ro = cur.ro, x = {}, e = cur.e, l = {} })
+    .e[#cur.e].pm == nil, "rows without the names are dropped")
 local bad = RN.Clean({ t = "RN", n = cur.k, r = cur.r, at = cur.at, nv = cur.nv, m = cur.m, c = cur.c, ro = cur.ro, x = {},
-    e = { { i = 1, s = 1, f = 2, o = 1, cm = { { "NOTACLASS", 1, 5, 5 }, { "MAGE", "x", 5, 5 }, "junk" } } }, l = {} })
-check(bad and bad.e[1].cm == nil, "junk class sums are dropped")
+    w = { "A|cffff0000", { "junk" }, "B-SERVER1Realm1PvE" }, wc = { "MAGE", "NOTACLASS", "PRIEST" },
+    e = { { i = 1, s = 1, f = 2, o = 1, pm = "9:1:1:1:1,1:x!:1:1:1,1:5:5:5:0,1:6:6:6:0,2:zzzzzzzzzzz:1:1:1,2:7:7:7:0,3:a:b:c:0" } }, l = {} })
+local br = bad and RN.DecodeRows(bad, bad.e[1]) or {}
+check(bad and bad.w[1] == "Acffff0000" and bad.w[2] == "?" and bad.w[3] == "B" and bad.wc[2] == "?",
+    "names: no colour codes, a junk one kept as ? (places line up), realm cut")
+check(#br == 2 and br[1].name == "Acffff0000" and br[1].dd == 5 and br[2].name == "B" and br[2].dd == 10 and br[2].td == 12,
+    "junk rows dropped: unknown place, bad number, a second row for one name, too big a number, a broken name")
+-- An older recorder's copy (no rows) keeps the rows my copy has for the same pulls.
+local older = RN.Clean({ t = "RN", n = cur.k, r = cur.r, at = cur.at, nv = cur.nv + 5, m = cur.m, c = cur.c, ro = cur.ro, x = {},
+    e = cur.e, l = {} })
+for _, e in ipairs(older.e) do e.pm = nil end
+older.w, older.wc = nil, nil
+RN.Take(older, "Bluey Heeler")
+local kept = RN.Nights()[cur.k]
+check(kept == older and kept.e[#kept.e].pm and #RN.DecodeRows(kept, kept.e[#kept.e]) == 3, "a copy without rows keeps mine")
+cur = kept
+-- Too big for 16 parts: players' rows of the oldest wipes are left out of the message, not the record.
+do
+    local big = { k = "big@1", r = "bd", at = cur.at, nv = cur.nv, m = cur.m, c = cur.c, ro = cur.ro, x = {}, e = {}, l = {}, p = cur.p, pa = cur.pa }
+    local rows = {}
+    for j = 1, 40 do rows[j] = { name = "Player " .. j, class = "MAGE", dd = 1e9 + j * 7919, hd = 5e8 + j, td = 3e8 + j, dn = 1 } end
+    for j = 1, 60 do big.e[j] = { i = 100 + j, n = "Boss", s = cur.at + j * 100, f = cur.at + j * 100 + 60, o = (j % 5 == 0) and 1 or 0,
+        pm = RN.EncodeRows(big, rows) } end
+    local was = RN.IsGuild
+    RN.IsGuild = function() return true end
+    local before = #OUT
+    local ok = RN.Send(big)
+    RN.IsGuild = was
+    local parts, gone = 0, 0
+    for j = before + 1, #OUT do if OUT[j].t == "RNP" then parts = parts + 1 end end
+    for _, e in ipairs(big.e) do if not e.pm then gone = gone + 1 end end
+    check(ok and parts > 0 and parts <= RN.MAX_PARTS and gone == 0, "a huge record still goes (" .. parts .. " parts), the record keeps every row")
+end
 -- My numbers are never in a message: send the night and look through everything ever sent.
 RN.Send(cur)
 Tick(30)

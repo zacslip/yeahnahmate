@@ -174,7 +174,7 @@ INJECT("YNM", Msg({ t = "RLX", id = "9-1" }), "GUILD", "Bluey Heeler"); Tick(1)
 check(#Raids.Loot() == 1, "a removal from someone who didn't run it does nothing")
 INJECT("YNM", Msg({ t = "RLX", id = "9-1" }), "GUILD", "Bingo Heeler"); Tick(1)
 check(#Raids.Loot() == 0, "from whoever ran it, it goes")
--- Stats (the guild's raid stats, no player names) and You (my own numbers): click through both.
+-- Stats (the guild's raid stats, players by name since 12 Dec) and You (my own numbers): click through both.
 do
     local RN = ns.RaidNight
     local now = GetServerTime()
@@ -202,6 +202,13 @@ do
         e = { { i = 1, n = "Boss one", s = at + 60, f = at + 120, o = 0, dn = 3 },
               { i = 1, n = "Boss one", s = at + 600, f = at + 700, o = 1, md = 100, dd = 90000, hd = 20000, dn = 1,
                 cm = { { "WARRIOR", 3, 60000, 0 }, { "PRIEST", 1, 1000, 20000 } } } } }
+    -- Every player's meter row on both pulls (12 Dec).
+    local A1 = nights["a@1"]
+    A1.e[1].pm = RN.EncodeRows(A1, { { name = "Bluey Heeler", class = "WARRIOR", dd = 6000, hd = 0, td = 30000, dn = 1 },
+        { name = "Bingo Heeler", class = "PRIEST", dd = 600, hd = 12000, td = 3000, dn = 1 } })
+    A1.e[2].pm = RN.EncodeRows(A1, { { name = "Bluey Heeler", class = "WARRIOR", dd = 40000, hd = 0, td = 50000, dn = 0 },
+        { name = "Bingo Heeler", class = "PRIEST", dd = 1000, hd = 20000, td = 5000, dn = 1 },
+        { name = "Chilli Outsider", class = "MAGE", dd = 49000, hd = 0, td = 2000, dn = 0 } })
     nights["b@1"] = { k = "b@1", r = "bd", p = "y", at = at - 7 * 86400, nv = 1, m = { "Bingo Heeler" }, c = { "PRIEST" }, ro = { "h" },
         x = {}, l = {}, g = 0, e = { { i = 1, n = "Boss one", s = at - 7 * 86400, f = at - 7 * 86400 + 150, o = 1 } } }
     RN.Mine()["a@1"] = { r = "bd", at = at, p = { { i = 1, n = "Boss one", o = 1, s = at + 600, f = at + 700, dd = 30000, hd = 100, td = 500, dead = 1 } },
@@ -229,8 +236,29 @@ do
     end
     o.tabBtns[1]:Click(); Tick(1)
     check(o.recent.rows[1]:IsShown() and o.recent.rows[1].cells[2]:GetText():find("Barrow Deeps", 1, true), "Recent raids lists Barrow")
-    local text = Texts(st)
-    check(not text:find("Heeler", 1, true) and not text:find(ns.me, 1, true), "no player names on the overview")
+    -- Boss bests: the top DPS and HPS by name; a click opens the boss's page.
+    o.tabBtns[6]:Click(); Tick(1)
+    local brow = o.bests.rows[1]
+    check(o.bests.frame:IsShown() and brow:IsShown() and brow.cells[1]:GetText() == "Boss one"
+        and brow.cells[5]:GetText():find("Chilli Outsider", 1, true) and brow.cells[6]:GetText():find("Bingo Heeler", 1, true),
+        "Boss bests: Boss one, top DPS Chilli Outsider (not in the guild), top HPS Bingo")
+    brow:Click(); Tick(1)
+    local bp = st.bp
+    check(bp:IsShown() and not o:IsShown() and bp.title:GetText():find("Boss one", 1, true), "a boss opens its page")
+    check(bp.kills.rows[1]:IsShown() and not bp.kills.rows[2]:IsShown() and bp.players.rows[1]:IsShown()
+        and bp.players.rows[1].cells[1]:GetText():find("Chilli Outsider", 1, true) and bp.players.rows[3]:IsShown(),
+        "its kill this reset, and the three players, best DPS first")
+    bp.players.heads[5].button:Click(); Tick(1)
+    check(ns.settings.raidBossSort == "bestHps" and bp.players.rows[1].cells[1]:GetText():find("Bingo Heeler", 1, true),
+        "a click on Best HPS sorts by it")
+    bp.kills.rows[1]:Click(); Tick(1)
+    check(st.rp:IsShown() and st.night == "a@1" and st.pull == 2 and st.rp.whole:IsShown(), "a kill opens its raid with that fight picked")
+    st.rp.back:Click(); Tick(1)
+    check(bp:IsShown() and st.night == nil, "< Boss goes back to the boss page")
+    bp.back:Click(); Tick(1)
+    check(o:IsShown() and not bp:IsShown() and st.boss == nil, "< Overview from the boss page")
+    o.tabBtns[1]:Click(); Tick(1)
+    local text
     -- Open the raid.
     o.recent.rows[1]:Click(); Tick(1)
     local r = st.rp
@@ -243,9 +271,47 @@ do
         check(#ERRORS == 0, "report tab " .. r.TABS[i] .. " shows (" .. tostring(ERRORS[1]) .. ")")
     end
     r.tabBtns[3]:Click(); Tick(1)
-    check(r.meter.rows[1]:IsShown() and r.meter.rows[1].cells[1]:GetText():find("WARRIOR", 1, true)
-        and r.meter.rows[2]:IsShown() and r.meter.rows[2].cells[1]:GetText():find("PRIEST", 1, true),
-        "damage & healing: every class shown, the lone priest too")
+    -- Whole raid: both pulls added up. Bluey 46000 over 160 s, Bingo 1600, Chilli 49000 over 100 s.
+    local function Who(i) return r.meter.rows[i]:IsShown() and r.meter.rows[i].cells[1]:GetText() or "" end
+    check(Who(1):find("Chilli Outsider", 1, true) and Who(2):find("Bluey Heeler", 1, true) and Who(3):find("Bingo Heeler", 1, true)
+        and not r.meter.rows[4]:IsShown(), "damage & healing: everyone by name, best DPS first (490, then 287)")
+    check(r.meter.rows[2].cells[4]:GetText() == "46k" and r.meter.rows[2].cells[6]:GetText() == "80k", "Bluey: 46k damage, 80k taken")
+    r.meter.heads[3].button:Click(); Tick(1)
+    check(ns.settings.raidPlayerSort == "hps" and Who(1):find("Bingo Heeler", 1, true), "a click on HPS sorts by it")
+    r.meter.heads[2].button:Click(); Tick(1)
+    -- Pick the wipe on the timeline: the tiles and the players are that fight's.
+    r.tl.segs[1]:Click(); Tick(1)
+    check(st.pull == 1 and r.whole:IsShown() and r.showing:GetText():find("pull 1 of 2", 1, true)
+        and r.tiles[2].value:GetText():find(L.RSTATS_WIPE, 1, true) and r.tiles[3].value:GetText() == "3",
+        "a click on the wipe picks it: Wipe, 3 deaths")
+    check(Who(1):find("Bluey Heeler", 1, true) and Who(2):find("Bingo Heeler", 1, true) and not r.meter.rows[3]:IsShown(),
+        "the players in that fight only")
+    r.tl.segs[1]:Click(); Tick(1)
+    check(st.pull == nil and not r.whole:IsShown(), "a second click: the whole raid again")
+    r.tl.segs[2]:Click(); Tick(1)
+    check(st.pull == 2 and r.tiles[2].value:GetText():find(L.RSTATS_KILL, 1, true), "the kill picked")
+    r.tabBtns[4]:Click(); Tick(1)
+    check(r.loot.rows[1]:IsShown() and not r.loot.rows[2]:IsShown() and r.lootCounts:GetText():find("1 items from this fight", 1, true),
+        "loot follows the picked fight: the kill's one item")
+    local wasPeriod = ns.settings.raidStatsPeriod
+    ns.settings.raidStatsPeriod = "4"                         -- two Barrow raids in range
+    r.scope:SetChecked(true); r.scope:Click(); Tick(1)
+    check(not r.lootCounts:GetText():find("from this fight", 1, true), "All raids ticked: every raid's loot, the pick doesn't apply")
+    r.scope:SetChecked(false); r.scope:Click(); Tick(1)
+    ns.settings.raidStatsPeriod = wasPeriod
+    r.whole:Click(); Tick(1)
+    check(st.pull == nil, "Whole raid goes back")
+    -- A record whose only kill has no length (a backup kill): no timeline, but a picked fight still
+    -- shows Whole raid, so there's a way back.
+    nights["c@1"] = { k = "c@1", r = "bd", p = "z", at = at - 1000, nv = 1, m = { ns.me }, c = { "SHAMAN" }, ro = { "h" }, x = {}, l = {}, g = 0,
+        e = { { i = 2, n = "Boss two", s = at - 900, f = at - 900, o = 1, b = 1 } } }
+    st.OpenNight("c@1", 1); Tick(1)
+    check(r.whole:IsShown() and r.showing:GetText():find("Boss two", 1, true) and not r.tl.pick:IsShown(),
+        "no timeline: Showing and Whole raid still there")
+    r.whole:Click(); Tick(1)
+    check(st.pull == nil and not r.whole:IsShown(), "and Whole raid goes back")
+    nights["c@1"] = nil
+    st.OpenNight("a@1"); Tick(1)
     r.tabBtns[4]:Click(); Tick(1)
     check(r.loot.rows[1]:IsShown() and r.loot.rows[2]:IsShown() and r.lootCounts:GetText():find("2 items", 1, true), "loot: both items")
     r.filterBtns[3]:Click(); Tick(1)
@@ -257,8 +323,6 @@ do
     check(ns.settings.raidLootAll and r.lootCounts:GetText():find("3 items", 1, true), "All raids ticked: the raid before's loot too")
     r.scope:SetChecked(false); r.scope:Click(); Tick(1)
     check(r.lootCounts:GetText():find("2 items", 1, true), "unticked: this raid only")
-    text = Texts(st)
-    check(not text:find("Heeler", 1, true) and not text:find(ns.me, 1, true), "no player names in the raid report")
     r.prev:Click(); Tick(1)
     check(st.night == "b@1" and r.next:IsEnabled(), "< steps to the raid before")
     r.back:Click(); Tick(1)

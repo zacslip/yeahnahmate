@@ -1,7 +1,7 @@
 -- Raid stats (RaidStats.lua): periods, one raid's numbers, attendance against the raid post, on-time
 -- starts, the overview tiles with the period before, raid cards (bosses learned, Farm / Progressing,
 -- best clear), clear-time trend, guild health, biggest walls, loot by class, a raid's bosses and group,
--- class averages (every class shown), loot filters, the You page's numbers, and folding old
+-- players by name (whole raid, one pull, boss bests, a boss's page), loot filters, the You page's numbers, and folding old
 -- records (mine too) into all-time totals.
 math.randomseed(5)
 YeahNahMateDB = nil
@@ -127,16 +127,64 @@ local g = RS.NightGroup(A)
 check(g.total == 5 and g.outside == 1 and g.roles.t == 1 and g.roles.h == 2 and g.roles.d == 1 and g.credited == 4
     and g.postSigned == 2 and g.classes[1].class == "MAGE" and g.classes[1].n == 2, "group: roles, post numbers, classes (2 mages first)")
 
--- Class averages: every class shown, even a lone player's (Zacslip: no "Other").
-local list = RS.ClassMeter({ A })
-local byC = {}
-for _, c in ipairs(list) do byC[c.class] = c end
-check(#list == 4 and byC.MAGE.players == 2 and near(byC.MAGE.dps, 300) and byC.WARRIOR.players == 1 and near(byC.WARRIOR.dps, 250)
-    and near(byC.PRIEST.hps, 300) and list[1].class == "MAGE", "all four classes, a lone warrior too; best damage first")
-local D = { r = "bd", e = { { i = 1, s = 0, f = 100, md = 100, o = 1, cm = { { "MAGE", 3, 90000, 0 }, { "PRIEST", 1, 1000, 5000 } } } } }
-list = RS.ClassMeter({ D })
-check(#list == 2 and list[1].class == "MAGE" and near(list[1].dps, 300) and list[2].class == "PRIEST" and near(list[2].hps, 50),
-    "3 mages (300 each a second) and the lone priest, both shown")
+-- Players by name (12 Dec): the whole raid adds up every pull they were in; one pull is that pull alone.
+A.e[1].pm = RN.EncodeRows(A, { { name = "Bluey Heeler", class = "WARRIOR", dd = 6000, hd = 0, td = 9000, dn = 1 },
+    { name = "Bingo Heeler", class = "PRIEST", dd = 0, hd = 3000, td = 600, dn = 1 } })
+A.e[2].pm = RN.EncodeRows(A, { { name = "Bluey Heeler", class = "WARRIOR", dd = 25000, hd = 0, td = 40000, dn = 0 },
+    { name = "Bingo Heeler", class = "PRIEST", dd = 5000, hd = 30000, td = 2000, dn = 1 },
+    { name = "Outside Mage", class = "MAGE", dd = 60000, hd = 0, td = 1000, dn = 0 } })
+check(RS.HasRows(A) and not RS.HasRows(B), "A has players' rows, B (an older record) doesn't")
+local pl = RS.Players(A)
+local byP = {}
+for _, p in ipairs(pl) do byP[p.name] = p end
+check(#pl == 3 and pl[1].name == "Outside Mage" and byP["Bluey Heeler"].dd == 31000 and byP["Bluey Heeler"].secs == 160
+    and near(byP["Bluey Heeler"].dps, 31000 / 160) and byP["Bluey Heeler"].fights == 2 and near(byP["Outside Mage"].dps, 600)
+    and byP["Bingo Heeler"].dn == 2 and near(byP["Bingo Heeler"].hps, 33000 / 160),
+    "whole raid: everyone by name (a non-guildie too), DPS over the fights they were in, most damage first")
+local one = RS.Players(A, 1)
+check(#one == 2 and one[1].name == "Bluey Heeler" and near(one[1].dps, 100) and one[1].secs == 60, "one pull: the wipe alone (60 s)")
+check(RS.SortPlayers(RS.Players(A), "hps")[1].name == "Bingo Heeler" and RS.SortPlayers(RS.Players(A), "td")[1].name == "Bluey Heeler",
+    "sorted by HPS: Bingo; by damage taken: Bluey")
+check(#RS.Players(A, 3) == 0 and #RS.Players(B) == 0, "a pull without rows, an older record: nobody")
+local pk = RS.Pull(A, 2)
+check(pk.kill and pk.secs == 100 and near(pk.dps, 1000) and pk.deaths == 2 and pk.prev and pk.prev.e == A.e[1] and pk.prev.deaths == 4,
+    "a pull's tiles: the kill, 100 s, 1000 dps, 2 deaths, against the wipe before it")
+local pb = RS.Pull(A, 1)
+check(pb and not pb.kill and pb.prev and pb.prev.e == B.e[1], "the first pull of a boss compares with the raid before's")
+-- Boss bests and a boss's page.
+local bests = RS.BossBests("4")
+local b1
+for _, b in ipairs(bests) do if b.key == "bd:1" then b1 = b end end
+check(b1 and b1.kills == 2 and b1.best == 100 and b1.dps and b1.dps.name == "Outside Mage" and near(b1.dps.v, 600)
+    and b1.hps.name == "Bingo Heeler" and near(b1.hps.v, 300), "Boss bests: 2 kills, best 100 s, top DPS and HPS by name")
+local page = RS.BossPage("bd:1", "4")
+check(page.name == "Boss one" and #page.kills == 2 and page.kills[1].n == A and page.kills[1].i == 2 and #page.players == 3
+    and page.players[1].name == "Outside Mage" and near(page.players[1].bestDps, 600) and page.players[2].kills == 1,
+    "a boss's page: its 2 kills newest first, the players on them, best DPS first")
+-- Folded away: the best stays for All time.
+local Tb = {}
+RN.Fold(A, Tb)
+check(Tb.pbestD["bd:1"][2] == "Outside Mage" and near(Tb.pbestD["bd:1"][1], 600) and Tb.pbestH["bd:1"][2] == "Bingo Heeler",
+    "all-time totals keep each boss's best DPS and HPS with the name")
+-- All time: a boss whose records were all folded away still has its row, with its kept bests.
+do
+    local T = RN.Totals()
+    local saved = {}
+    for _, k in ipairs({ "kills", "boss", "pbestD", "pbestH", "fightBest", "firstKill" }) do saved[k] = T[k]; T[k] = {} end
+    T.kills["on:1084"], T.boss["on:1084"], T.fightBest["on:1084"], T.firstKill["on:1084"] = 3, "Onyxia", 240, now - 400 * DAY
+    T.pbestD["on:1084"], T.pbestH["on:1084"] = { 900, "Old Timer", "ROGUE", now - 400 * DAY }, { 700, "Old Healer", "PRIEST", now - 400 * DAY }
+    local ony
+    for _, b in ipairs(RS.BossBests("all")) do if b.key == "on:1084" then ony = b end end
+    check(ony and ony.name == "Onyxia" and ony.raid == "Onyxia's Lair" and ony.kills == 3 and ony.best == 240
+        and ony.dps.name == "Old Timer" and ony.hps.name == "Old Healer", "All time: a folded boss keeps its row and bests")
+    local onyNow
+    for _, b in ipairs(RS.BossBests("4")) do if b.key == "on:1084" then onyNow = b end end
+    check(onyNow == nil, "not in 4 weeks")
+    for k, v in pairs(saved) do T[k] = v end
+end
+-- A picked fight's loot.
+local lp = RS.Loot({ A }, "all", 2)
+check(#lp == 1 and lp[1].i == 100, "a picked fight: its loot only")
 
 -- Loot.
 local rows, counts = RS.Loot({ A }, "boss")

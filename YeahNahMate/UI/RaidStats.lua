@@ -7,12 +7,15 @@
 --          open it), Progress (a bar a reset: how far the run got), Guild health, Biggest walls, Boss drops (what dropped,
 --          not who got it: the master looter trades it on). Only the guild's raids (RN.IsGuild).
 --   Stats, one raid: < Overview, the raid, < date > through that raid's records; 6 tiles against the
---          raid before; the timeline of pulls (green kill, red wipe; hover one); Bosses, Group,
---          Damage & healing (class averages, every class), Loot.
+--          raid before; the timeline of pulls (green kill, red wipe; click one to see that fight alone:
+--          the tiles, Damage & healing and Loot follow it); Bosses, Group, Damage & healing (every
+--          player by name, sortable: DPS, HPS, damage, healing, taken), Loot.
+--   Stats, one boss (from Boss bests): its kills in the period and everyone's numbers on it.
 --   You:   only you see it (never sent): your raids, kills, weeks raided and streak, deaths, items;
 --          Bosses (your damage and healing per boss), Raids, Loot, Other raids (raids that aren't the
 --          guild's; click one for the one-raid view, < You back).
--- No player names on the Stats pages: classes and roles only.
+-- Player names on the Stats pages since 12 Dec (Zacslip: "i was wrong to assume people wouldnt want the
+-- specific data"): damage and healing by name, everyone in the group.
 local ADDON, ns = ...
 local L = ns.L
 local UI = ns.UI
@@ -101,6 +104,17 @@ local function ClassText(c)
     if c == "?" or not c then return ns.GREY .. L.RSTATS_CLASS_UNKNOWN .. "|r" end
     return "|c" .. ns.ClassHex(c) .. ns.ClassName(c) .. "|r"
 end
+-- A player's name in their class colour (Damage & healing, boss bests).
+local function NameText(name, c)
+    if not c or c == "?" or not RAID_CLASS_COLORS or not RAID_CLASS_COLORS[c] then return name end
+    return "|c" .. ns.ClassHex(c) .. name .. "|r"
+end
+-- The players' table's sort (DPS first) and the boss page's (Best DPS first).
+local PLAYER_SORTS = { dps = true, hps = true, dd = true, hd = true, td = true }
+local BOSS_SORTS = { bestDps = true, avgDps = true, bestHps = true, avgHps = true, kills = true }
+local function PlayerSort() return PLAYER_SORTS[ns.settings.raidPlayerSort or ""] and ns.settings.raidPlayerSort or "dps" end
+local function BossSort() return BOSS_SORTS[ns.settings.raidBossSort or ""] and ns.settings.raidBossSort or "bestDps" end
+
 -- Who a drop went to: their name in their class colour (Zacslip, 9 Dec), else the class (older
 -- records kept only that).
 local function LooterText(w, c)
@@ -201,8 +215,10 @@ end
 -- cols = { { heading, x, w, justify, bar = true } }; a bar column draws a bar with its text after it.
 -- t.Set(list): list = { { cells = { text or { text, bar = 0..1, rgb = {r,g,b}, tick = 0..1 } },
 --   tip = function() return lines end, item = id, click = function() end, mine = bool } }.
--- cols: { head, x, width [, justify] }, plus bar = true (a bar with the text) or icon = true (an item
--- icon before the text; the cell is { text, icon }). rowH: row height (default ROW_H).
+-- cols: { head, x, width [, justify] }, plus bar = true (a bar with the text; no bar when the cell has
+-- no bar number) or icon = true (an item icon before the text; the cell is { text, icon }), and
+-- sort = key (the heading can be clicked: t.onSort(key); t.sortKey's heading shows white).
+-- rowH: row height (default ROW_H).
 local function Table(parent, x, y, w, nrows, cols, rowH)
     local RH = rowH or ROW_H
     local f = CreateFrame("Frame", nil, parent)
@@ -210,7 +226,18 @@ local function Table(parent, x, y, w, nrows, cols, rowH)
     f:SetSize(w, 18 + nrows * RH + 16)
     local t = { frame = f, rows = {}, offset = 0, cols = cols, nrows = nrows }
     t.heads = {}
-    for i, c in ipairs(cols) do t.heads[i] = Text(f, "", "GameFontNormalSmall", c[2] + 4, 0, c[3] - 4, c[4]) end
+    for i, c in ipairs(cols) do
+        t.heads[i] = Text(f, "", "GameFontNormalSmall", c[2] + 4, 0, c[3] - 4, c[4])
+        if c.sort then
+            local hb = CreateFrame("Button", nil, f)
+            hb:SetPoint("TOPLEFT", c[2], 2)
+            hb:SetSize(c[3], 15)
+            hb:SetScript("OnClick", function() if t.onSort then t.onSort(c.sort) end end)
+            hb:SetScript("OnEnter", function(self) Tip(self, { c[1], L.RSTATS_SORT_TIP }) end)
+            hb:SetScript("OnLeave", NoTip)
+            t.heads[i].button = hb
+        end
+    end
     local line = f:CreateTexture(nil, "ARTWORK")
     line:SetColorTexture(0.9, 0.76, 0.36, 0.5)
     line:SetPoint("TOPLEFT", 0, -13)
@@ -264,7 +291,14 @@ local function Table(parent, x, y, w, nrows, cols, rowH)
     f:EnableMouseWheel(true)
     f:SetScript("OnMouseWheel", function(_, d) t.offset = math.max(0, t.offset - d * 3); UI.Dirty() end)
     function t.Heads(list)
-        for i, h in ipairs(t.heads) do h:SetText(ns.GOLD .. (list and list[i] or cols[i][1]) .. "|r") end
+        for i, h in ipairs(t.heads) do
+            local on = cols[i].sort and cols[i].sort == t.sortKey
+            h:SetText((on and "|cffffffff" or ns.GOLD) .. (list and list[i] or cols[i][1]) .. "|r")
+        end
+    end
+    function t.SetSort(key)
+        t.sortKey = key
+        t.Heads()
     end
     t.Heads()
     function t.Set(list, emptyText)
@@ -282,6 +316,7 @@ local function Table(parent, x, y, w, nrows, cols, rowH)
                     if c.bar then
                         local bw = c[3] - 58
                         local frac = type(v) == "table" and v.bar or 0
+                        r.bars[j]:SetShown(type(v) == "table" and v.bar ~= nil)
                         r.bars[j]:SetWidth(math.max(1, bw * math.max(0, math.min(1, frac or 0))))
                         local rgb = type(v) == "table" and v.rgb or { 0.9, 0.76, 0.36 }
                         r.bars[j]:SetColorTexture(rgb[1], rgb[2], rgb[3], 0.85)
@@ -380,9 +415,9 @@ local function BuildOverview(s)
         o.cards[i] = c
     end
     -- The lower panel.
-    local tabs = { L.RSTATS_TAB_RECENT, L.RSTATS_TAB_TREND, L.RSTATS_TAB_HEALTH, L.RSTATS_TAB_WALLS, L.RSTATS_TAB_DROPS }
-    o.TABS = { "recent", "trend", "health", "walls", "drops" }
-    local _, tb = UI.Choice(o, tabs, 10, -160, { 96, 80, 96, 96, 104 }, function(i)
+    local tabs = { L.RSTATS_TAB_RECENT, L.RSTATS_TAB_TREND, L.RSTATS_TAB_HEALTH, L.RSTATS_TAB_WALLS, L.RSTATS_TAB_DROPS, L.RSTATS_TAB_BESTS }
+    o.TABS = { "recent", "trend", "health", "walls", "drops", "bests" }
+    local _, tb = UI.Choice(o, tabs, 10, -160, { 96, 80, 96, 96, 104, 96 }, function(i)
         ns.settings.raidStatsTab = o.TABS[i]
         UI.Dirty()
     end)
@@ -404,6 +439,12 @@ local function BuildOverview(s)
     o.drops = Table(o, 10, PY, PAGE_W - 20, 6, {
         { L.RSTATS_COL_ITEM, 0, 290, icon = true }, { L.RSTATS_COL_BOSS, 292, 180 }, { L.RSTATS_COL_RAID, 474, 120 },
         { L.RSTATS_COL_TIMES, 596, 56 }, { L.RSTATS_COL_LAST, 654, 62 } }, ICON_ROW_H)
+    -- Boss bests (Zacslip 12 Dec): each boss's kills, best time and the top DPS / HPS by name; click one
+    -- for its page.
+    o.bests = Table(o, 10, PY, PAGE_W - 20, 8, {
+        { L.RSTATS_COL_BOSS, 0, 170 }, { L.RSTATS_COL_RAID, 172, 100 }, { L.RSTATS_COL_KILLS, 274, 50 },
+        { L.RSTATS_COL_BEST_TIME, 326, 70 }, { L.RSTATS_COL_TOP_DPS, 398, 160 }, { L.RSTATS_COL_TOP_HPS, 560, 156 } })
+    o.bestsHint = Text(o.bests.frame, ns.GOLD .. L.RSTATS_BESTS_HINT .. "|r", "GameFontNormalSmall", 4, -16 - 8 * ROW_H - 1, 400)
     -- Progress: a bar a reset week (how far that week's run got).
     local tr = CreateFrame("Frame", nil, o)
     tr:SetPoint("TOPLEFT", 10, PY)
@@ -520,7 +561,7 @@ local function RefreshOverview(s, period)
     local o = s.ov
     Lit(o.range, PeriodIndex(period))
     local R = RS()
-    o.sub:SetText(string.format(L.RSTATS_LOGGED, R.Logged(period)) .. "   " .. ns.GREY .. L.RSTATS_NO_NAMES .. "|r")
+    o.sub:SetText(string.format(L.RSTATS_LOGGED, R.Logged(period)))
     local ov = R.Overview(period)
     local c, p = ov.cur, ov.prev or {}
     local pct = function(v) return math.floor(v * 100 + 0.5) .. " pts" end
@@ -637,6 +678,28 @@ local function RefreshOverview(s, period)
             end }
         end
         o.walls.Set(rows, L.RSTATS_WALLS_EMPTY)
+    elseif tab == "bests" then
+        local rows = {}
+        local function Who(b)
+            if not b then return "-" end
+            return string.format(L.RSTATS_BEST_WHO, NameText(b.name, b.class), R.Big(b.v))
+        end
+        for _, b in ipairs(R.BossBests(period)) do
+            local key, name = b.key, b.name
+            rows[#rows + 1] = { cells = { b.name, ns.GREY .. b.raid .. "|r", tostring(b.kills), b.best and R.Dur(b.best) or "-",
+                Who(b.dps), Who(b.hps) },
+                tip = function()
+                    local t = { b.name .. ns.GREY .. " - " .. b.raid .. "|r" }
+                    if b.dps then t[#t + 1] = string.format(L.RSTATS_BEST_ON, L.RSTATS_COL_TOP_DPS, Who(b.dps), date("%d %b", b.dps.at)) end
+                    if b.hps then t[#t + 1] = string.format(L.RSTATS_BEST_ON, L.RSTATS_COL_TOP_HPS, Who(b.hps), date("%d %b", b.hps.at)) end
+                    t[#t + 1] = L.RSTATS_BESTS_TIP
+                    t[#t + 1] = ns.GREY .. L.RSTATS_BESTS_HINT .. "|r"
+                    return t
+                end,
+                click = function() s.OpenBoss(key, name) end }
+        end
+        o.bests.Set(rows, L.RSTATS_BESTS_EMPTY)
+        o.bestsHint:SetShown(#rows > 0)
     elseif tab == "drops" then
         local rows = {}
         for _, d in ipairs(R.BossDrops(period)) do
@@ -658,16 +721,21 @@ local function BuildReport(s)
     r:SetSize(PAGE_W, H)
     s.rp = r
     r.back = WithTip(Button(r, L.RSTATS_BACK, 92, 8, -6, function()
-        s.night = nil
-        -- Opened from You > Other raids: back there.
+        s.night, s.pull = nil, nil
+        -- Opened from You > Other raids: back there. From a boss page: back to it (s.boss is kept).
         if s.fromYou then s.fromYou = nil; ns.settings.raidView = "you" end
+        if not s.fromBoss then s.boss = nil end
+        s.fromBoss = nil
         UI.Dirty()
-    end, 22), function() return s.fromYou and { L.RYOU_BACK_YOU, L.RYOU_BACK_YOU_TIP } or { L.RSTATS_BACK, L.RSTATS_BACK_TIP } end)
+    end, 22), function()
+        if s.fromYou then return { L.RYOU_BACK_YOU, L.RYOU_BACK_YOU_TIP } end
+        if s.fromBoss then return { L.RSTATS_BACK_BOSS, L.RSTATS_BACK_BOSS_TIP } end
+        return { L.RSTATS_BACK, L.RSTATS_BACK_TIP }
+    end)
     r.title = Text(r, "", "GameFontNormalLarge", 108, -9, 230)
     r.prev = WithTip(Button(r, "<", 24, 470, -6, function() s.Step(1) end, 22), { L.RSTATS_PREV })
     r.date = Text(r, "", "GameFontHighlight", 496, -10, 150, "CENTER")
     r.next = WithTip(Button(r, ">", 24, 648, -6, function() s.Step(-1) end, 22), { L.RSTATS_NEXT })
-    r.badge = Text(r, ns.GREY .. L.RSTATS_NO_NAMES .. "|r", "GameFontDisableSmall", 108, -30)
     r.meta = Text(r, "", "GameFontHighlightSmall", 10, -30, PAGE_W - 20, "RIGHT")
     r.tiles = Tiles(r, -46, 6)
     -- The timeline.
@@ -683,18 +751,32 @@ local function BuildReport(s)
     tl.mid = Text(r, "", "GameFontDisableSmall", PAGE_W / 2 - 60, -118, 120, "CENTER")
     tl.to = Text(r, "", "GameFontDisableSmall", PAGE_W - 130, -118, 120, "RIGHT")
     tl.none = Text(r, "", "GameFontDisableSmall", 14, -103, 400)
+    -- The picked fight: a white frame around its block.
+    tl.pick = tl:CreateTexture(nil, "BORDER")
+    tl.pick:SetColorTexture(1, 1, 1, 1)
+    tl.pick:Hide()
+    -- Each block is a button (Zacslip 12 Dec: "each section on the timeline should be selectable"):
+    -- a click shows that fight alone, a second click (or Whole raid) the whole raid again.
     function tl.Seg(i)
         local g = tl.segs[i]
         if g then return g end
-        g = CreateFrame("Frame", nil, tl)
+        g = CreateFrame("Button", nil, tl)
         g.tex = g:CreateTexture(nil, "ARTWORK")
         g.tex:SetAllPoints()
-        g:EnableMouse(true)
         g:SetScript("OnEnter", function(self) if self.tip then Tip(self, self.tip) end end)
         g:SetScript("OnLeave", NoTip)
+        g:SetScript("OnClick", function(self)
+            s.pull = (s.pull ~= self.idx) and self.idx or nil
+            UI.Dirty()
+        end)
         tl.segs[i] = g
         return g
     end
+    r.showing = Text(r, "", "GameFontHighlightSmall", 10, -119, PAGE_W - 130)
+    r.whole = WithTip(Button(r, L.RSTATS_WHOLE, 100, PAGE_W - 110, -117, function()
+        s.pull = nil
+        UI.Dirty()
+    end, 16), { L.RSTATS_WHOLE, L.RSTATS_WHOLE_TIP })
     -- Sub-tabs.
     r.TABS = { "bosses", "group", "meter", "loot" }
     local _, tb = UI.Choice(r, { L.RSTATS_TAB_BOSSES, L.RSTATS_TAB_GROUP, L.RSTATS_TAB_METER, L.RSTATS_TAB_LOOT }, 10, -132,
@@ -713,9 +795,13 @@ local function BuildReport(s)
     r.bosses = Table(r, 10, PY, PAGE_W - 20, 10, {
         { L.RSTATS_COL_BOSS, 0, 220 }, { L.RSTATS_COL_KILLTIME, 222, 90 }, { L.RSTATS_COL_WIPES, 314, 60 },
         { L.RSTATS_COL_DEATHS, 376, 60 }, { L.RSTATS_COL_VSLAST, 438, 140 }, { L.RSTATS_COL_BEST, 580, 136 } })
+    -- Every player by name (Zacslip 12 Dec), sortable by any number; the sorted column gets the bars.
     r.meter = Table(r, 10, PY, PAGE_W - 20, 9, {
-        { L.RSTATS_COL_CLASS, 0, 140 }, { L.RSTATS_COL_PLAYERS, 142, 70 }, { L.RSTATS_COL_DPS, 214, 250, bar = true },
-        { L.RSTATS_COL_HPS, 466, 250, bar = true } })
+        { L.RSTATS_COL_NAME, 0, 176 }, { L.RSTATS_COL_DPS, 178, 106, bar = true, sort = "dps" },
+        { L.RSTATS_COL_HPS, 286, 106, bar = true, sort = "hps" }, { L.RSTATS_COL_DAMAGE, 394, 106, bar = true, sort = "dd" },
+        { L.RSTATS_COL_HEALING, 502, 106, bar = true, sort = "hd" }, { L.RSTATS_COL_TAKEN, 610, 106, bar = true, sort = "td" } })
+    r.meter.onSort = function(key) ns.settings.raidPlayerSort = key; UI.Dirty() end
+    r.meterNote = Text(r, ns.GREY .. L.RSTATS_PLAYERS_WHOLE .. "|r", "GameFontDisableSmall", 10, -352, PAGE_W - 220)
     r.loot = Table(r, 10, PY, PAGE_W - 20, 7, {
         { L.RSTATS_COL_ITEM, 0, 280, icon = true }, { L.RSTATS_COL_SLOT, 282, 130 }, { L.RSTATS_COL_SOURCE, 414, 160 },
         { L.RSTATS_COL_WENT, 576, 140 } }, ICON_ROW_H)
@@ -746,7 +832,7 @@ local function BuildReport(s)
         if not n then return end
         local list = RS().RN().List(nil, n.r)
         for i, x in ipairs(list) do
-            if x.k == n.k and list[i + d] then s.night = list[i + d].k; break end
+            if x.k == n.k and list[i + d] then s.night, s.pull = list[i + d].k, nil; break end
         end
         UI.Dirty()
     end
@@ -761,7 +847,10 @@ local function RefreshReport(s, n)
     local _, of = R.Learned(n.r)
     r.title:SetText(ns.GOLD .. RN.RaidName(n) .. "|r")
     r.date:SetText(date("%a %d %b", n.at))
-    r.back:SetText(s.fromYou and L.RYOU_BACK_YOU or L.RSTATS_BACK)
+    r.back:SetText(s.fromYou and L.RYOU_BACK_YOU or (s.fromBoss and L.RSTATS_BACK_BOSS) or L.RSTATS_BACK)
+    if s.pull and not n.e[s.pull] then s.pull = nil end
+    local pick = s.pull
+    local pp = pick and R.Pull(n, pick)
     local guild = RN.IsGuild(n)
     local list = guild and RN.List(nil, n.r) or { n }        -- another raid (You): no stepping
     local idx = 1
@@ -774,7 +863,23 @@ local function RefreshReport(s, n)
         n.r == RN.OTHER and tostring(st.kills) or (st.kills .. "/" .. math.max(of, st.kills)))
         .. ((run and run.nights > 1) and string.format(L.RSTATS_META_RUN, run.down, math.max(of, run.down), R.RaidsText(run.nights)) or ""))
     local T = r.tiles
+    if pp then
+        -- One fight picked: its own numbers, against the pull of the same boss before it.
+        local pv = pp.prev or {}
+        local vsP = pp.prev and string.format(L.RSTATS_VS_PULL, date("%d %b %H:%M", pp.prev.e.s)) or L.RSTATS_NO_PULL_BEFORE
+        local bothKills = pp.kill and pv.kill
+        T[1].Set(L.RSTATS_T_FIGHT, pp.secs and R.Dur(pp.secs) or "-", bothKills and Delta(pp.secs, pv.secs, true, R.Dur) or "",
+            { L.RSTATS_T_FIGHT, L.RSTATS_T_FIGHT_TIP, vsP })
+        T[2].Set(L.RSTATS_T_RESULT, pp.kill and (GOOD .. L.RSTATS_KILL .. "|r") or (BAD .. L.RSTATS_WIPE .. "|r"),
+            ns.GREY .. string.format(L.RSTATS_PULL_N, pick) .. "|r", { L.RSTATS_T_RESULT, L.RSTATS_T_RESULT_TIP })
+        T[3].Set(L.RSTATS_T_DEATHS, pp.deaths and tostring(pp.deaths) or "-", Delta(pp.deaths, pv.deaths, true),
+            { L.RSTATS_T_DEATHS, L.RSTATS_T_PULL_DEATHS_TIP, vsP })
+        T[4].Set(L.RSTATS_T_PULL_DPS, R.Big(pp.dps), Delta(pp.dps, pv.dps, false, R.Big), { L.RSTATS_T_PULL_DPS, L.RSTATS_T_PULL_DPS_TIP, vsP })
+        T[5].Set(L.RSTATS_T_PULL_HPS, R.Big(pp.hps), Delta(pp.hps, pv.hps, false, R.Big), { L.RSTATS_T_PULL_HPS, L.RSTATS_T_PULL_HPS_TIP, vsP })
+        T[6].Set(L.RSTATS_T_TAKEN, R.Big(pp.taken), Delta(pp.taken, pv.taken, true, R.Big), { L.RSTATS_T_TAKEN, L.RSTATS_T_TAKEN_TIP, vsP })
+    end
     local vs = before and string.format(L.RSTATS_VS_DATE, date("%d %b", before.at)) or L.RSTATS_NO_BEFORE
+    if not pp then
     T[1].Set(L.RSTATS_T_CLEAR, R.Dur(st.length), Delta(st.length, sb.length, true, R.Dur), { L.RSTATS_T_CLEAR, L.RSTATS_T_CLEAR_TIP, vs })
     T[2].Set(L.RSTATS_T_BOSSPCT, R.Pct(st.bossPct), Delta(st.bossPct, sb.bossPct, false, function(v) return math.floor(v * 100 + 0.5) .. " pts" end),
         { L.RSTATS_T_BOSSPCT, L.RSTATS_T_BOSSPCT_TIP, vs })
@@ -783,6 +888,7 @@ local function RefreshReport(s, n)
         st.hasMeter and sb.hasMeter and Delta(st.deaths, sb.deaths, true) or "", { L.RSTATS_T_DEATHS, L.RSTATS_T_DEATHS_TIP, vs })
     T[5].Set(L.RSTATS_T_DPS, R.Big(st.dps), Delta(st.dps, sb.dps, false, R.Big), { L.RSTATS_T_DPS, L.RSTATS_T_DPS_TIP, vs })
     T[6].Set(L.RSTATS_T_EPICS, tostring(st.epics), Delta(st.epics, sb.epics), { L.RSTATS_T_EPICS, L.RSTATS_T_EPICS_ONE_TIP, vs })
+    end
     -- The timeline.
     local tl = r.tl
     local span = (st.from and st.to and st.to > st.from) and (st.to - st.from) or nil
@@ -795,9 +901,17 @@ local function RefreshReport(s, n)
             g:ClearAllPoints()
             g:SetPoint("TOPLEFT", math.min(x, W - 3), 0)
             g:SetSize(w, 14)
-            if e.o == 1 then g.tex:SetColorTexture(0.44, 0.75, 0.54, 0.95) else g.tex:SetColorTexture(0.88, 0.48, 0.4, 0.95) end
+            -- A fight picked: the others fade, the picked one gets a white frame.
+            local a = (pick and pick ~= i) and 0.4 or 0.95
+            if e.o == 1 then g.tex:SetColorTexture(0.44, 0.75, 0.54, a) else g.tex:SetColorTexture(0.88, 0.48, 0.4, a) end
+            g.idx = i
             g.tip = { e.n, (e.o == 1 and (GOOD .. L.RSTATS_KILL .. "|r") or (BAD .. L.RSTATS_WIPE .. "|r"))
-                .. "  " .. UI.TimeText(e.s) .. (e.f > e.s and ("  (" .. R.Dur(e.f - e.s) .. ")") or "") }
+                .. "  " .. UI.TimeText(e.s) .. (e.f > e.s and ("  (" .. R.Dur(e.f - e.s) .. ")") or ""), ns.GREY .. L.RSTATS_TL_TIP_CLICK .. "|r" }
+            if pick == i then
+                tl.pick:ClearAllPoints()
+                tl.pick:SetPoint("TOPLEFT", g, "TOPLEFT", -2, 2)
+                tl.pick:SetPoint("BOTTOMRIGHT", g, "BOTTOMRIGHT", 2, -2)
+            end
             g:Show()
         else
             g:Hide()
@@ -805,9 +919,17 @@ local function RefreshReport(s, n)
     end
     for i = #n.e + 1, #tl.segs do tl.segs[i]:Hide() end
     tl.none:SetText(span and "" or L.RSTATS_TL_NONE)
-    tl.from:SetText(span and UI.TimeText(st.from) or "")
-    tl.mid:SetText(span and UI.TimeText(st.from + span / 2) or "")
-    tl.to:SetText(span and UI.TimeText(st.to) or "")
+    -- A pull picked: the Showing line and Whole raid always show (also with no timeline to click,
+    -- a record whose only kill has no length), so there's always a way back.
+    local picked = pp and true or false
+    tl.pick:SetShown(picked and span and true or false)
+    tl.from:SetText((span and not picked) and UI.TimeText(st.from) or "")
+    tl.mid:SetText((span and not picked) and UI.TimeText(st.from + span / 2) or "")
+    tl.to:SetText((span and not picked) and UI.TimeText(st.to) or "")
+    r.showing:SetText(picked and string.format(L.RSTATS_TL_SHOWING, pp.e.n, pick, #n.e,
+        (pp.kill and (GOOD .. L.RSTATS_KILL .. "|r") or (BAD .. L.RSTATS_WIPE .. "|r"))
+        .. (pp.secs and (" " .. R.Dur(pp.secs)) or "")) or "")
+    r.whole:SetShown(picked and true or false)
     -- Sub-tabs.
     local tab = ns.settings.raidReportTab or "bosses"
     local ti = 1
@@ -816,6 +938,7 @@ local function RefreshReport(s, n)
     Lit(r.tabBtns, ti)
     r.bosses.frame:SetShown(tab == "bosses")
     r.meter.frame:SetShown(tab == "meter")
+    r.meterNote:SetShown(tab == "meter" and not pp)
     r.loot.frame:SetShown(tab == "loot")
     r.lootCounts:SetShown(tab == "loot")
     r.group:SetShown(tab == "group")
@@ -833,21 +956,34 @@ local function RefreshReport(s, n)
                 b.kill and (b.kill > 0 and (GOOD .. R.Dur(b.kill) .. "|r") or (GOOD .. L.RSTATS_KILLED .. "|r")) or (BAD .. L.RSTATS_NOT_KILLED .. "|r"),
                 b.wipes > 0 and (BAD .. b.wipes .. "|r") or "0", b.hasDeaths and tostring(b.deaths) or "-", vsl,
                 b.best and R.Dur(b.best) or "-" },
+                mine = pp and R.BossKey(n, pp.e) == b.key or nil,
                 tip = function() return { b.name, L.RSTATS_BOSS_TIP } end }
         end
         r.bosses.Set(rows, L.RSTATS_NO_PULLS)
     elseif tab == "meter" then
-        local cls = R.ClassMeter({ n })
-        local mostD, mostH = 1, 1
-        for _, c in ipairs(cls) do mostD, mostH = math.max(mostD, c.dps), math.max(mostH, c.hps) end
+        -- Everyone by name: the whole raid, or the picked fight.
+        local key = PlayerSort()
+        r.meter.SetSort(key)
+        local list = R.SortPlayers(R.Players(n, pick), key)
+        local most = 0
+        for _, p in ipairs(list) do most = math.max(most, p[key] or 0) end
         local rows = {}
-        for _, c in ipairs(cls) do
-            local cr, cg, cb = ClassRGB(c.class)
-            rows[#rows + 1] = { cells = { ClassText(c.class), tostring(c.players),
-                { text = R.Big(c.dps), bar = c.dps / mostD, rgb = { cr, cg, cb } }, { text = R.Big(c.hps), bar = c.hps / mostH, rgb = { cr, cg, cb } } },
-                tip = function() return { ClassText(c.class), L.RSTATS_METER_TIP } end }
+        for _, p in ipairs(list) do
+            local cr, cg, cb = ClassRGB(p.class)
+            local function Cell(k, v)
+                return { text = R.Big(v), bar = (k == key and most > 0) and (v or 0) / most or nil, rgb = { cr, cg, cb } }
+            end
+            rows[#rows + 1] = { cells = { NameText(p.name, p.class), Cell("dps", p.dps), Cell("hps", p.hps), Cell("dd", p.dd),
+                Cell("hd", p.hd), Cell("td", p.td) },
+                mine = p.name == ns.me or nil,
+                tip = function()
+                    return { NameText(p.name, p.class), string.format(L.RSTATS_PLAYER_TIP_DPS, R.Big(p.dps), R.Big(p.hps)),
+                        string.format(L.RSTATS_PLAYER_TIP_AMOUNTS, R.Comma(p.dd), R.Comma(p.hd), R.Comma(p.td)),
+                        pick and string.format(L.RSTATS_PLAYER_TIP_FIGHT, p.dn)
+                            or string.format(L.RSTATS_PLAYER_TIP_FIGHTS, p.fights, R.Dur(p.secs), p.dn) }
+                end }
         end
-        r.meter.Set(rows, L.RSTATS_METER_EMPTY)
+        r.meter.Set(rows, pick and L.RSTATS_PLAYERS_EMPTY_PULL or L.RSTATS_PLAYERS_EMPTY)
     elseif tab == "loot" then
         local filter = ns.settings.raidLootFilter or "all"
         local fi = 1
@@ -856,7 +992,10 @@ local function RefreshReport(s, n)
         local all = ns.settings.raidLootAll and true or false
         r.scope:SetChecked(all)
         local nights = (all and RN.IsGuild(n)) and R.Nights((R.Range(Period())), nil, n.r) or { n }
-        local rows_, counts = R.Loot(nights, LOOT_FILTERS[fi])
+        -- A picked fight: its loot only, and only when the list is this raid alone (with All raids
+        -- ticked the list is every raid of the period, so the pick doesn't apply).
+        local onePull = (pick and #nights == 1 and nights[1] == n) and pick or nil
+        local rows_, counts = R.Loot(nights, LOOT_FILTERS[fi], onePull)
         for _, l in ipairs(rows_) do l.raid = all and (ns.RaidNight.RaidName(l.n) .. ", " .. date("%d %b", l.at)) or nil end
         local rows = {}
         -- One row per item, with how many (Zacslip, 11 Dec).
@@ -866,7 +1005,11 @@ local function RefreshReport(s, n)
                 FoldedWho(d) }, item = d.i, extra = function() return FoldedTip(d, true) end }
         end
         r.loot.Set(rows, L.RSTATS_LOOT_EMPTY)
-        r.lootCounts:SetText(string.format(L.RSTATS_LOOT_COUNTS, counts.total, counts.epic, counts.set, counts.boe, counts.mat, R.Gold(counts.gold)))
+        if onePull then
+            r.lootCounts:SetText(string.format(L.RSTATS_LOOT_COUNTS_PULL, counts.total, counts.epic, counts.set, counts.boe, counts.mat))
+        else
+            r.lootCounts:SetText(string.format(L.RSTATS_LOOT_COUNTS, counts.total, counts.epic, counts.set, counts.boe, counts.mat, R.Gold(counts.gold)))
+        end
     elseif tab == "group" then
         local g = r.group
         local d = R.NightGroup(n)
@@ -957,13 +1100,80 @@ function UI.RaidLootRefresh(p)
     b.table.Set(rows, empty)
 end
 
+---------------------------------------------------------------------------------------------------
+-- Stats: one boss (from Boss bests, Zacslip 12 Dec): its kills in the period (click one: that raid
+-- with that kill picked) and everyone's numbers on it, sortable.
+
+local function BuildBoss(s)
+    local b = CreateFrame("Frame", nil, s)
+    b:SetPoint("TOPLEFT", 0, 0)
+    b:SetSize(PAGE_W, H)
+    s.bp = b
+    b.back = WithTip(Button(b, L.RSTATS_BACK, 92, 8, -6, function()
+        s.boss, s.bossName = nil, nil
+        UI.Dirty()
+    end, 22), { L.RSTATS_BACK, L.RSTATS_BACK_TIP })
+    b.title = Text(b, "", "GameFontNormalLarge", 108, -9, 230)
+    b.sub = Text(b, "", "GameFontDisableSmall", 108, -30, 300)
+    b.range = RangeSwitch(b)
+    b.kills = Table(b, 10, -44, PAGE_W - 20, 5, {
+        { L.RSTATS_COL_DATE, 0, 130 }, { L.RSTATS_COL_GROUP, 132, 200 }, { L.RSTATS_COL_KILLTIME, 334, 100 },
+        { L.RSTATS_COL_RAID_DPS, 436, 140 }, { L.RSTATS_COL_DEATHS, 578, 138 } })
+    b.players = Table(b, 10, -166, PAGE_W - 20, 10, {
+        { L.RSTATS_COL_NAME, 0, 176 }, { L.RSTATS_COL_KILLS, 178, 70, sort = "kills" },
+        { L.RSTATS_COL_BEST_DPS, 250, 116, bar = true, sort = "bestDps" }, { L.RSTATS_COL_AVG_DPS, 368, 116, bar = true, sort = "avgDps" },
+        { L.RSTATS_COL_BEST_HPS, 486, 116, bar = true, sort = "bestHps" }, { L.RSTATS_COL_AVG_HPS, 604, 112, bar = true, sort = "avgHps" } })
+    b.players.onSort = function(key) ns.settings.raidBossSort = key; UI.Dirty() end
+end
+
+local function RefreshBoss(s, period)
+    local b = s.bp
+    local R = RS()
+    Lit(b.range, PeriodIndex(period))
+    local d = R.BossPage(s.boss, period)
+    b.title:SetText(ns.GOLD .. (d.name or s.bossName or "?") .. "|r")
+    b.sub:SetText((d.raid and (d.raid .. "  ") or "") .. (#d.kills == 1 and L.RSTATS_BOSS_SUB_1 or string.format(L.RSTATS_BOSS_SUB, #d.kills)))
+    local rows = {}
+    for _, k in ipairs(d.kills) do
+        local key, idx = k.n.k, k.i
+        rows[#rows + 1] = { cells = { UI.DayText(k.at), k.lead and R.GroupName(k.lead) or "-", k.secs and R.Dur(k.secs) or "-",
+            R.Big(k.dps), k.deaths and tostring(k.deaths) or "-" },
+            tip = function() return { (d.name or "?") .. ", " .. UI.DayText(k.at), L.RSTATS_BOSS_KILL_TIP } end,
+            click = function() s.OpenNight(key, idx, true) end }
+    end
+    b.kills.Set(rows, L.RSTATS_BOSS_KILLS_EMPTY)
+    local key = BossSort()
+    b.players.SetSort(key)
+    local list = R.SortPlayers(d.players, key)
+    local most = 0
+    for _, p in ipairs(list) do most = math.max(most, p[key] or 0) end
+    local prow = {}
+    for _, p in ipairs(list) do
+        local cr, cg, cb = ClassRGB(p.class)
+        local function Cell(k, v)
+            return { text = R.Big(v), bar = (k == key and most > 0) and (v or 0) / most or nil, rgb = { cr, cg, cb } }
+        end
+        prow[#prow + 1] = { cells = { NameText(p.name, p.class), tostring(p.kills), Cell("bestDps", p.bestDps), Cell("avgDps", p.avgDps),
+            Cell("bestHps", p.bestHps), Cell("avgHps", p.avgHps) },
+            mine = p.name == ns.me or nil,
+            tip = function() return { NameText(p.name, p.class), string.format(L.RSTATS_BOSS_PLAYER_TIP, p.kills) } end }
+    end
+    b.players.Set(prow, L.RSTATS_BOSS_PLAYERS_EMPTY)
+end
+
 function UI.RaidStatsBuild(p)
     local s = Box(p, 0, -BAR_H, PAGE_W, H)
     p.stats = s
     BuildOverview(s)
     BuildReport(s)
-    function s.OpenNight(key)
-        s.night = key
+    BuildBoss(s)
+    -- pull: a fight to pick on opening (its place in the record); fromBoss: < Back goes to the boss page.
+    function s.OpenNight(key, pull, fromBoss)
+        s.night, s.pull, s.fromBoss = key, pull, fromBoss or nil
+        UI.Dirty()
+    end
+    function s.OpenBoss(key, name)
+        s.boss, s.bossName = key, name
         UI.Dirty()
     end
     p.you = UI.RaidYouBuild(p)
@@ -972,10 +1182,12 @@ end
 function UI.RaidStatsRefresh(p)
     local s = p.stats
     local n = s.night and RS().RN().Nights()[s.night]
-    if not n then s.night = nil end
-    s.ov:SetShown(n == nil)
+    if not n then s.night, s.pull, s.fromBoss = nil, nil, nil end
+    local boss = not n and s.boss
+    s.ov:SetShown(n == nil and not boss)
     s.rp:SetShown(n ~= nil)
-    if n then RefreshReport(s, n) else RefreshOverview(s, Period()) end
+    s.bp:SetShown(boss and true or false)
+    if n then RefreshReport(s, n) elseif boss then RefreshBoss(s, Period()) else RefreshOverview(s, Period()) end
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -1333,7 +1545,7 @@ function UI.RaidYouRefresh(p)
             rows[#rows + 1] = { cells = { UI.DayText(o.at), ns.GOLD .. o.raid .. "|r", tostring(o.pulls), tostring(o.kills),
                 tostring(o.items), o.gold > 0 and R.Gold(o.gold) or "-", ns.GOLD .. L.RSTATS_DETAILS_LINK .. "|r" },
                 click = function()
-                    p.stats.night, p.stats.fromYou = o.n.k, true
+                    p.stats.night, p.stats.fromYou, p.stats.pull, p.stats.fromBoss = o.n.k, true, nil, nil
                     ns.settings.raidView = "stats"
                     UI.Dirty()
                 end,

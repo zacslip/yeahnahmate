@@ -1,8 +1,8 @@
 -- Raid stats: every number on the Raids tab's Stats pages and the You page, one small function each.
 -- Read only: everything comes from the raid records (RaidNight.lua) and the all-time totals folded
--- from records too old to keep. The guild pages count by class or role, except loot: each drop shows
--- who got it by name, in their class colour (Zacslip, 9 Dec). Damage and healing are class averages,
--- every class shown. The You page is the player's own numbers, kept on their PC only (RN.Mine).
+-- from records too old to keep. The guild pages count by class or role, except loot (each drop shows
+-- who got it by name, in their class colour, Zacslip 9 Dec) and damage and healing: every player by
+-- name, per raid, per pull and per boss (Zacslip 12 Dec). The You page is the player's own numbers, kept on their PC only (RN.Mine).
 local ADDON, ns = ...
 
 local RS = {}
@@ -610,27 +610,166 @@ function RS.NightGroup(n)
         postIn = n.pi, postSigned = n.ps and n.pi and math.max(0, n.ps - n.pi) or nil, credited = credited }
 end
 
--- Damage and healing by class, averaged per player per second over the kills that have meter numbers.
--- Every class is shown, however few players it had (Zacslip, 4 Dec: no "Other", show the classes).
--- Returns rows { class, players, dps, hps }, best damage first.
-function RS.ClassMeter(nights)
+-- Damage and healing by player (Zacslip 12 Dec: names, DPS, HPS, damage, healing, taken).
+
+-- How long a pull was for the meter: its own length, else start to end; at least 1 s.
+function RS.PullSecs(e) return math.max(1, e.md or (e.f - e.s)) end
+
+-- Does this record have players' rows on any pull? (Records from before 0.36.0 don't.)
+function RS.HasRows(n)
+    for _, e in ipairs(n.e) do if e.pm then return true end end
+    return false
+end
+
+-- Players on a record: the whole raid (every boss pull added up), or one pull (pull = its place in
+-- n.e). Rows { name, class, dd, hd, td, dn, secs, fights, dps, hps }, most damage first. A player's
+-- DPS and HPS are over the fights they were in.
+function RS.Players(n, pull)
     local by, out = {}, {}
-    for _, n in ipairs(nights) do
+    for i, e in ipairs(n.e) do
+        if not pull or pull == i then
+            local secs = RS.PullSecs(e)
+            for _, r in ipairs(ns.RaidNight.DecodeRows(n, e)) do
+                local p = by[r.name]
+                if not p then
+                    p = { name = r.name, class = r.class, dd = 0, hd = 0, td = 0, dn = 0, secs = 0, fights = 0 }
+                    by[r.name] = p
+                    out[#out + 1] = p
+                end
+                p.dd, p.hd, p.td, p.dn = p.dd + r.dd, p.hd + r.hd, p.td + r.td, p.dn + r.dn
+                p.secs, p.fights = p.secs + secs, p.fights + 1
+            end
+        end
+    end
+    for _, p in ipairs(out) do p.dps, p.hps = p.dd / math.max(1, p.secs), p.hd / math.max(1, p.secs) end
+    table.sort(out, function(a, b) if a.dd ~= b.dd then return a.dd > b.dd end return a.name < b.name end)
+    return out
+end
+
+-- Sort players by one of dps, hps, dd, hd, td (or any other number they hold), biggest first.
+function RS.SortPlayers(list, by)
+    table.sort(list, function(a, b)
+        local x, y = a[by] or 0, b[by] or 0
+        if x ~= y then return x > y end
+        return a.name < b.name
+    end)
+    return list
+end
+
+-- One pull for the tiles: { e, secs, kill, deaths, dps, hps, taken, prev = the pull of the same boss
+-- before it (this record, else the record of the same raid before) or nil }.
+function RS.Pull(n, i)
+    local e = n.e[i]
+    if not e then return nil end
+    local secs = RS.PullSecs(e)
+    local out = { e = e, secs = e.f > e.s and (e.f - e.s) or e.md, kill = e.o == 1, deaths = e.dn,
+        dps = e.dd and e.dd / secs or nil, hps = e.hd and e.hd / secs or nil, taken = e.td }
+    for j = i - 1, 1, -1 do
+        if n.e[j].i == e.i then out.prev = RS.Pull(n, j); out.prev.prev = nil; break end
+    end
+    if not out.prev then
+        local b = RS.Before(n)
+        if b then
+            for j = #b.e, 1, -1 do
+                if b.e[j].i == e.i then out.prev = RS.Pull(b, j); out.prev.prev = nil; break end
+            end
+        end
+    end
+    return out
+end
+
+-- Boss bests in the period (Zacslip 12 Dec): every boss with a kill, its kills, best kill time, and
+-- the best DPS and HPS one player did on a kill (name, class, how much, when). All time adds the
+-- bests kept from records too old to keep. Sorted by raid, then the order the bosses were first killed.
+function RS.BossBests(period)
+    local since = RS.Range(period)
+    local by, out = {}, {}
+    local function Better(cur, v, name, class, at)
+        if v > 0 and (not cur or v > cur.v) then return { v = v, name = name, class = class, at = at } end
+        return cur
+    end
+    for _, n in ipairs(RS.Nights(since)) do
         for _, e in ipairs(n.e) do
-            if e.o == 1 and e.cm then
-                local secs = math.max(1, e.md or (e.f - e.s))
-                for _, c in ipairs(e.cm) do
-                    local b = by[c[1]]
-                    if not b then b = { class = c[1], players = 0, dd = 0, hd = 0, ps = 0 }; by[c[1]] = b; out[#out + 1] = b end
-                    b.players = math.max(b.players, c[2])
-                    b.dd, b.hd, b.ps = b.dd + c[3], b.hd + c[4], b.ps + c[2] * secs    -- ps = player-seconds
+            if e.o == 1 then
+                local k = RS.BossKey(n, e)
+                local b = by[k]
+                if not b then
+                    b = { key = k, name = e.n, raid = RN().RaidName(n), code = n.r, kills = 0, first = e.f }
+                    by[k] = b
+                    out[#out + 1] = b
+                end
+                b.kills, b.first = b.kills + 1, math.min(b.first, e.f)
+                if e.f > e.s and (not b.best or e.f - e.s < b.best) then b.best = e.f - e.s end
+                local secs = RS.PullSecs(e)
+                for _, r in ipairs(ns.RaidNight.DecodeRows(n, e)) do
+                    b.dps = Better(b.dps, r.dd / secs, r.name, r.class, e.f)
+                    b.hps = Better(b.hps, r.hd / secs, r.name, r.class, e.f)
                 end
             end
         end
     end
-    for _, b in ipairs(out) do b.dps, b.hps = b.dd / math.max(1, b.ps), b.hd / math.max(1, b.ps) end
-    table.sort(out, function(a, b) if a.dps ~= b.dps then return a.dps > b.dps end return a.class < b.class end)
+    if not since then
+        local T = RN().Totals()
+        -- Bosses whose every record is too old to keep: from the folded totals alone.
+        for k in pairs(T.kills or {}) do
+            if not by[k] then
+                local code = k:match("^([^:]+)")
+                local r = ns.RaidData.BY_CODE[code or ""]
+                local b = { key = k, name = (T.boss or {})[k] or "?", raid = r and r.name or k:match("^xx/(.-):%d+$") or "?",
+                    code = code, kills = 0,
+                    first = (T.firstKill or {})[k] or 0 }
+                by[k] = b
+                out[#out + 1] = b
+            end
+        end
+        for _, b in ipairs(out) do
+            local d, h = (T.pbestD or {})[b.key], (T.pbestH or {})[b.key]
+            if type(d) == "table" then b.dps = Better(b.dps, d[1], d[2], d[3], d[4]) end
+            if type(h) == "table" then b.hps = Better(b.hps, h[1], h[2], h[3], h[4]) end
+            local fb = (T.fightBest or {})[b.key]
+            if fb and (not b.best or fb < b.best) then b.best = fb end
+            b.kills = b.kills + ((T.kills or {})[b.key] or 0)
+        end
+    end
+    table.sort(out, function(a, b)
+        if a.raid ~= b.raid then return a.raid < b.raid end
+        if a.first ~= b.first then return a.first < b.first end
+        return a.name < b.name
+    end)
     return out
+end
+
+-- One boss's page (Zacslip 12 Dec): its kills in the period, newest first { n, i (place in n.e), at,
+-- secs, dps (the group's), deaths, lead }, and every player on those kills { name, class, kills,
+-- bestDps, avgDps, bestHps, avgHps } (average = over their kills: damage / seconds).
+function RS.BossPage(key, period)
+    local since = RS.Range(period)
+    local kills, by, players = {}, {}, {}
+    local name, raid
+    for _, n in ipairs(RS.Nights(since)) do
+        for i, e in ipairs(n.e) do
+            if e.o == 1 and RS.BossKey(n, e) == key then
+                name, raid = name or e.n, raid or RN().RaidName(n)
+                local secs = RS.PullSecs(e)
+                kills[#kills + 1] = { n = n, i = i, at = e.f, secs = e.f > e.s and (e.f - e.s) or nil,
+                    dps = e.dd and e.dd / secs or nil, deaths = e.dn, lead = n.gl }
+                for _, r in ipairs(ns.RaidNight.DecodeRows(n, e)) do
+                    local p = by[r.name]
+                    if not p then
+                        p = { name = r.name, class = r.class, kills = 0, dd = 0, hd = 0, secs = 0, bestDps = 0, bestHps = 0 }
+                        by[r.name] = p
+                        players[#players + 1] = p
+                    end
+                    p.kills, p.dd, p.hd, p.secs = p.kills + 1, p.dd + r.dd, p.hd + r.hd, p.secs + secs
+                    p.bestDps, p.bestHps = math.max(p.bestDps, r.dd / secs), math.max(p.bestHps, r.hd / secs)
+                end
+            end
+        end
+    end
+    for _, p in ipairs(players) do p.avgDps, p.avgHps = p.dd / math.max(1, p.secs), p.hd / math.max(1, p.secs) end
+    table.sort(kills, function(a, b) return a.at > b.at end)
+    RS.SortPlayers(players, "bestDps")
+    return { key = key, name = name, raid = raid, kills = kills, players = players }
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -669,21 +808,24 @@ end
 -- Loot rows from some nights: { i, q, src (boss name or nil = trash), c (class), w (name, or nil in older
 -- records), at, n (night) },
 -- filtered by "all" / "boss" / "trash" / "epic" / "mat"; plus counts of everything (unfiltered).
-function RS.Loot(nights, filter)
+-- pull: only the loot of that pull (its place in n.e), for one picked fight (12 Dec).
+function RS.Loot(nights, filter, pull)
     local rows, counts = {}, { total = 0, epic = 0, set = 0, boe = 0, mat = 0, gold = 0 }
     for _, n in ipairs(nights) do
         counts.gold = counts.gold + (n.g or 0)
         for _, l in ipairs(n.l) do
-            local src = l.e > 0 and n.e[l.e] and n.e[l.e].n or nil
-            local k = RS.ItemKind(l.i)
-            counts.total = counts.total + 1
-            if l.q >= 4 then counts.epic = counts.epic + 1 end
-            if k.set then counts.set = counts.set + 1 end
-            if k.boe then counts.boe = counts.boe + 1 end
-            if k.mat then counts.mat = counts.mat + 1 end
-            local keep = filter == nil or filter == "all" or (filter == "boss" and src ~= nil) or (filter == "trash" and src == nil)
-                or (filter == "epic" and l.q >= 4) or (filter == "mat" and k.mat)
-            if keep then rows[#rows + 1] = { i = l.i, q = l.q, src = src, c = l.c, w = l.w, at = n.at, n = n } end
+            if not pull or l.e == pull then
+                local src = l.e > 0 and n.e[l.e] and n.e[l.e].n or nil
+                local k = RS.ItemKind(l.i)
+                counts.total = counts.total + 1
+                if l.q >= 4 then counts.epic = counts.epic + 1 end
+                if k.set then counts.set = counts.set + 1 end
+                if k.boe then counts.boe = counts.boe + 1 end
+                if k.mat then counts.mat = counts.mat + 1 end
+                local keep = filter == nil or filter == "all" or (filter == "boss" and src ~= nil) or (filter == "trash" and src == nil)
+                    or (filter == "epic" and l.q >= 4) or (filter == "mat" and k.mat)
+                if keep then rows[#rows + 1] = { i = l.i, q = l.q, src = src, c = l.c, w = l.w, at = n.at, n = n } end
+            end
         end
     end
     return rows, counts

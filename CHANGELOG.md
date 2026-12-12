@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Raids > Stats: **damage and healing by player name** now, for everyone in the raid (guildies and others), not class averages. Each player's DPS, HPS, damage done, healing done and damage taken; click a heading to sort by it.
+- Raids > Stats, one raid: every block on the **timeline can be clicked** to see that boss fight alone: the tiles (fight length, kill or wipe, deaths, raid DPS, raid HPS, damage taken), the players' numbers and that fight's loot. Click it again, or **Whole raid**, to go back.
+- Raids > Stats: new **Boss bests** tab: each boss's kills, best time and the top DPS and HPS by name. Click a boss to see its kills and everyone's numbers on it (best and average DPS and HPS).
+- Raids recorded before this version have no players' numbers, so these show from the next raid on.
+
 ## 0.35.0
 
 - Dungeons > Start a group: you now say who you're **looking for** (0 = not needed), not how big the whole group is. Before, filling in who was already with you made the post ask for those roles instead of the missing ones. People already in your party count too, so the post never offers more places than the party has.

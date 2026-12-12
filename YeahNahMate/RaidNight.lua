@@ -10,20 +10,23 @@
 --   members (guildies, credit) with class and role; classes of raiders not in the guild (no names);
 --   every boss pull: id, name, start, end, kill or wipe, who was there at a kill (indexes into members,
 --   none = everyone), the group's meter totals (dd damage, hd healing, td taken, dn deaths,
---   md the meter's fight length); loot from the loot lines (item, quality, which boss or trash, the looter's
+--   md the meter's fight length) and every player's own row (pm, see RN.EncodeRows: names in w/wc); loot from the loot lines (item, quality, which boss or trash, the looter's
 --   class and name);
 --   gold (about: my share times the group); the raid post it belongs to (its time, In and sign-up counts):
 --   a raid posted in the addon, else the Discord raid and team the group is in (LinkDiscord).
 -- Nothing comes from the combat log (Blizzard's only on Forever). Fight numbers come from the game's own
--- damage meter (C_DamageMeter, readable: meter probes 4 Dec), read once the fight is over, and kept as
--- group totals only: damage, healing, damage taken, deaths. No player's own numbers are kept or sent.
+-- damage meter (C_DamageMeter, readable: meter probes 4 Dec), read once the fight is over: the group's
+-- totals, and each player's damage, healing, damage taken and deaths by name (Zacslip 12 Dec: names on
+-- the stats, everyone in the group, guildies or not). My own extras (absorbs, interrupts, when I died)
+-- stay on this PC (raidMe).
 --
 -- Only guild raids are shared (10 Dec): a record linked to a guild Discord raid (RN.IsGuild). Other
 -- records are kept on this PC for the You page and never sent; records heard without the link, from
 -- older versions (no rf) or from before FRESH_AT are ignored.
 -- li = the raid lockout ID (0.34.0+), gl = the group's leader in game, the first one seen (0.35.0+).
+-- w/wc = the names (and classes) on the meter, pm on a pull = their rows (0.36.0+; older versions skip them).
 -- Messages:
---   RN  { n, r, at, p, pa, pi, ps, m, c, ro, x, e, l, g, nv, dg, gs, li, gl, rf }   the whole night (newer nv wins). GUILD
+--   RN  { n, r, at, p, pa, pi, ps, m, c, ro, x, e, l, g, nv, dg, gs, li, gl, w, wc, rf }   the whole night (newer nv wins). GUILD
 --       after each pull ends (and LOOT_SEND after new loot), from the night's recorder only: the group leader if they have the addon,
 --       else the loot master, else the first addon user in the group. Everyone else in the group sends
 --       their own copy only if nothing came within FALLBACK seconds. Held during a boss fight (Comm).
@@ -60,6 +63,10 @@ RN.pretend = nil                 -- dev: a raid code to pretend I'm inside
 local DAY = 86400
 local function Now() return GetServerTime() end
 local function Public(v, kind) return ns.Public(v, kind) end
+local CLASSES = { WARRIOR = 1, PALADIN = 1, HUNTER = 1, ROGUE = 1, PRIEST = 1, SHAMAN = 1, MAGE = 1, WARLOCK = 1,
+    DRUID = 1, DEATHKNIGHT = 1, MONK = 1, DEMONHUNTER = 1, EVOKER = 1, ["?"] = 1 }
+local function Num(v, lo, hi) v = tonumber(v); if not v or v ~= v or v < lo or v > hi then return nil end return math.floor(v) end
+local function Class(v) return (type(v) == "string" and CLASSES[v]) and v or "?" end
 
 ---------------------------------------------------------------------------------------------------
 -- Storage
@@ -478,7 +485,8 @@ local heard = {}                 -- night key -> pulls in the newest copy heard 
 local function Packed(n)
     -- Only these fields go: my own numbers (raidMe) are never part of a night.
     return { t = "RN", n = n.k, r = n.r, zn = n.zn, at = n.at, p = n.p, pa = n.pa, pi = n.pi, ps = n.ps, m = n.m, c = n.c,
-        ro = n.ro, x = n.x, e = n.e, l = n.l, g = n.g, nv = n.nv, dg = n.dg, gs = n.gs, li = n.li, gl = n.gl, rf = RN.RF }
+        ro = n.ro, x = n.x, e = n.e, l = n.l, g = n.g, nv = n.nv, dg = n.dg, gs = n.gs, li = n.li, gl = n.gl, w = n.w, wc = n.wc,
+        rf = RN.RF }
 end
 
 local Ser = LibStub("AceSerializer-3.0")
@@ -502,6 +510,29 @@ function RN.Send(n, channel, target)
     if #text <= RN.ONE_MAX then return ns.Comm.Send(msg, channel, target, prio) end
     local of = math.ceil(#text / RN.PART_SIZE)
     if of > RN.MAX_PARTS then
+        -- Too big: leave players' rows out of the message, oldest wipes first, then oldest kills.
+        -- The record on this PC keeps them all.
+        local e, cut = {}, 0
+        for i, x in ipairs(n.e) do e[i] = x end
+        msg.e = e
+        for _, kills in ipairs({ 0, 1 }) do
+            for i, x in ipairs(e) do
+                if of <= RN.MAX_PARTS then break end
+                if x.pm and x.o == kills then
+                    local copy = {}
+                    for k, v in pairs(x) do copy[k] = v end
+                    copy.pm = nil
+                    e[i] = copy
+                    cut = cut + 1
+                    text = Ser:Serialize(msg)
+                    of = math.ceil(#text / RN.PART_SIZE)
+                end
+            end
+        end
+        if cut > 0 then ns.Log("raid record: players' rows of " .. cut .. " pulls left out of the message (too big)") end
+        if #text <= RN.ONE_MAX then return ns.Comm.Send(msg, channel, target, prio) end
+    end
+    if of > RN.MAX_PARTS then
         ns.Log("raid record: too big to send (" .. #text .. " bytes)")
         return false
     end
@@ -522,6 +553,135 @@ local function Share(n)
         ns.Log("raid record: nothing from the recorder, sending my copy")
         RN.Send(n)
     end)
+end
+
+---------------------------------------------------------------------------------------------------
+-- Every player's meter row on a pull (Zacslip 12 Dec: names, DPS, HPS, damage, healing, taken).
+-- The night holds the names once (w, with their classes in wc); a pull's pm is one short string,
+-- "i:dd:hd:td:dn" per player joined by commas, numbers in base 36 (i = the name's place in w,
+-- dn = deaths). Kept this small so a 40-player raid of many pulls still fits one shared record.
+
+RN.MAX_W = 80                    -- names on one night's meter
+RN.MAX_PM = 4000                 -- letters in one pull's rows
+
+local DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz"
+local function B36(v)
+    v = math.floor(tonumber(v) or 0)
+    if v <= 0 then return "0" end
+    local t = {}
+    while v > 0 do
+        local r = v % 36
+        t[#t + 1] = DIGITS:sub(r + 1, r + 1)
+        v = (v - r) / 36
+    end
+    return string.reverse(table.concat(t))
+end
+RN.B36 = B36
+-- Base 36 back to a number, or nil (at most 8 digits: up to about 2.8 million million). Not
+-- tonumber(s, 36): Lua 5.1 on Windows stops at 4294967295 there without saying so (seen in the tests).
+local function D36(s)
+    if type(s) ~= "string" or #s == 0 or #s > 8 then return nil end
+    local v = 0
+    for j = 1, #s do
+        local d = DIGITS:find(s:sub(j, j), 1, true)
+        if not d then return nil end
+        v = v * 36 + d - 1
+    end
+    return v
+end
+RN.D36 = D36
+
+-- A meter name, made safe and short: no colour codes or control letters, no realm. nil if none.
+function RN.CleanName(v)
+    if type(v) ~= "string" then return nil end
+    local k = ns.Key((v:gsub("[|%c]", "")))
+    if not k or k == "" or k == "?" then return nil end
+    return ns.CutLetters(k, 40)
+end
+
+-- The place of a name in the night's list (added if new, while there's room), or nil.
+function RN.NameIndex(n, name, class)
+    n.w, n.wc = n.w or {}, n.wc or {}
+    for i, x in ipairs(n.w) do
+        if x == name then
+            if (n.wc[i] or "?") == "?" and class and class ~= "?" then n.wc[i] = class end
+            return i
+        end
+    end
+    if #n.w >= RN.MAX_W then return nil end
+    n.w[#n.w + 1] = name
+    n.wc[#n.w] = class or "?"
+    return #n.w
+end
+
+-- Rows { name, class, dd, hd, td, dn } into one pull's string (nil when there are none).
+function RN.EncodeRows(n, rows)
+    local out, seen = {}, {}
+    for _, r in ipairs(rows or {}) do
+        local i = r.name and RN.NameIndex(n, r.name, r.class)
+        if i and not seen[i] then
+            seen[i] = true
+            local one = B36(i) .. ":" .. B36(r.dd) .. ":" .. B36(r.hd) .. ":" .. B36(r.td) .. ":" .. B36(r.dn)
+            if #table.concat(out, ",") + #one + 1 > RN.MAX_PM then break end
+            out[#out + 1] = one
+        end
+    end
+    return #out > 0 and table.concat(out, ",") or nil
+end
+
+-- A pull's rows: { { i, name, class, dd, hd, td, dn } } (empty when the pull has none). Read again
+-- only when the string or the name list changes.
+local decoded = setmetatable({}, { __mode = "k" })
+function RN.DecodeRows(n, e)
+    if type(e) ~= "table" or type(e.pm) ~= "string" then return {} end
+    local w, wc = n.w or {}, n.wc or {}
+    local c = decoded[e]
+    if c and c.pm == e.pm and c.nw == #w then return c.rows end
+    local rows = {}
+    for item in e.pm:gmatch("[^,]+") do
+        local a, b, cc, d, f = item:match("^(%w+):(%w+):(%w+):(%w+):(%w+)$")
+        local i = D36(a)
+        if i and w[i] and w[i] ~= "?" then              -- "?" = a name that came in broken
+            rows[#rows + 1] = { i = i, name = w[i], class = wc[i] or "?", dd = D36(b) or 0,
+                hd = D36(cc) or 0, td = D36(d) or 0, dn = D36(f) or 0 }
+        end
+    end
+    decoded[e] = { pm = e.pm, nw = #w, rows = rows }
+    return rows
+end
+
+-- A pull's rows from a message, checked: every number a whole number in range, every name known,
+-- one row per name. Returns the clean string, or nil.
+local function CleanRows(pm, nw)
+    if type(pm) ~= "string" or #pm > RN.MAX_PM then return nil end
+    local out, seen = {}, {}
+    for item in pm:gmatch("[^,]+") do
+        local a, b, c, d, f = item:match("^(%w+):(%w+):(%w+):(%w+):(%w+)$")
+        local i = Num(D36(a), 1, nw)
+        local dd, hd, td, dn = Num(D36(b), 0, 2 ^ 40), Num(D36(c), 0, 2 ^ 40), Num(D36(d), 0, 2 ^ 40), Num(D36(f), 0, 200)
+        if i and dd and hd and td and dn and not seen[i] then
+            seen[i] = true
+            out[#out + 1] = B36(i) .. ":" .. B36(dd) .. ":" .. B36(hd) .. ":" .. B36(td) .. ":" .. B36(dn)
+        end
+    end
+    return #out > 0 and table.concat(out, ",") or nil
+end
+RN.CleanRows = CleanRows
+
+-- A copy without rows (its recorder runs an older version) keeps the rows my own copy has for the
+-- same pull (same boss, started within 10 s).
+local function KeepRows(n, prev)
+    if not prev or prev == n or type(prev.e) ~= "table" then return end
+    for _, e in ipairs(n.e) do
+        if not e.pm then
+            for _, pe in ipairs(prev.e) do
+                if pe.pm and pe.i == e.i and math.abs((pe.s or 0) - (e.s or 0)) <= 10 then
+                    e.pm = RN.EncodeRows(n, RN.DecodeRows(prev, pe))
+                    break
+                end
+            end
+        end
+    end
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -554,8 +714,8 @@ local function Rows(r, byClass, key)
     return mine
 end
 
--- The newest fight on the meter: { dd, hd, td, dn, md, cm, me } (md = its length in seconds), or nil.
--- cm = per class { class, players, damage, healing } (shown only as class averages, never per player);
+-- The newest fight on the meter: { dd, hd, td, dn, md, pr, me } (md = its length in seconds), or nil.
+-- pr = every player's row { name, class, dd, hd, td, dn } (shared on the pull, RN.EncodeRows);
 -- me = my own row { dd, hd, td, dead, ab, ic, dp, av, gd, gh, dt }: kept on this PC only (raidMe), never
 -- sent. ab/ic/dp/av = absorbs, interrupts, dispels, avoidable damage taken (only when the game gives
 -- that list: left out otherwise, so the You page shows nothing rather than a false 0); gd/gh = the
@@ -590,14 +750,43 @@ function RN.ReadMeter()
     end
     if out.md then out.md = math.floor(out.md + 0.5) end
     if not out.dd and not out.hd and not out.dn then return nil end
-    local byClass = {}
-    local myD = Rows(rd, byClass, "dd")
-    local myH = Rows(rh, byClass, "hd")
+    local myD = Rows(rd, {}, "dd")
+    local myH = Rows(rh, {}, "hd")
     local myT = Rows(rt, {}, "dd")
-    local cm = {}
-    for cls, c in pairs(byClass) do cm[#cm + 1] = { cls, c.n, c.dd, c.hd } end
-    table.sort(cm, function(a, b) return a[1] < b[1] end)
-    if #cm > 0 then out.cm = cm end
+    -- Every player's row, by name (pr), most damage first.
+    local by, pr = {}, {}
+    local function P(row)
+        -- Players only: a row without a player class (a pet, a guardian, a helper) is left out.
+        local name = type(row) == "table" and RN.CleanName(Public(row.name, "string"))
+        local class = name and Class(Public(row.classFilename, "string"))
+        if not name or class == "?" then return nil end
+        local p = by[name]
+        if not p then
+            p = { name = name, class = class, dd = 0, hd = 0, td = 0, dn = 0 }
+            by[name] = p
+            pr[#pr + 1] = p
+        end
+        return p
+    end
+    for _, x in ipairs({ { rd, "dd" }, { rh, "hd" }, { rt, "td" } }) do
+        if x[1] and type(x[1].combatSources) == "table" then
+            for _, row in ipairs(x[1].combatSources) do
+                local amt = type(row) == "table" and Public(row.totalAmount, "number")
+                local p = amt and amt >= 0 and P(row)
+                if p then p[x[2]] = p[x[2]] + math.floor(amt) end
+            end
+        end
+    end
+    -- Deaths: for players already seen above (a death row may come without a class).
+    if d and type(d.combatSources) == "table" then
+        for _, row in ipairs(d.combatSources) do
+            local name = type(row) == "table" and RN.CleanName(Public(row.name, "string"))
+            local p = name and by[name]
+            if p then p.dn = p.dn + 1 end
+        end
+    end
+    table.sort(pr, function(a, b) if a.dd ~= b.dd then return a.dd > b.dd end return a.name < b.name end)
+    if #pr > 0 then out.pr = pr end
     if myD or myH or myT or dead > 0 then
         local me = { dd = myD or 0, hd = myH or 0, td = myT or 0, dead = dead, gd = out.dd, gh = out.hd }
         -- When I first died (Zacslip 6 Dec: death timing, time alive).
@@ -618,7 +807,8 @@ function RN.ReadMeter()
 end
 
 -- Put the meter's numbers on a pull, if the meter's newest fight is that pull (about as long).
-function RN.MeterOnPull(e, m)
+-- n: the night (for the players' names).
+function RN.MeterOnPull(e, m, n)
     if not e or not m then return false end
     local secs = e.f - e.s
     if m.md and math.abs(m.md - secs) > math.max(30, secs * 0.3) then
@@ -626,7 +816,7 @@ function RN.MeterOnPull(e, m)
         return false
     end
     e.dd, e.hd, e.td, e.dn, e.md = m.dd, m.hd, m.td, m.dn, m.md
-    if e.o == 1 then e.cm = m.cm end             -- class averages: kills only
+    if n and m.pr then e.pm = RN.EncodeRows(n, m.pr) end
     return true
 end
 
@@ -769,7 +959,7 @@ function RN.OnPullEnd(id, name, success)
     AfterFight(function()
         RN.ReadGroup(n)                      -- names again, out of combat
         local m = RN.ReadMeter()
-        if RN.MeterOnPull(e, m) then
+        if RN.MeterOnPull(e, m, n) then
             MeMeter(mine, m)
             n.nv = math.max(Now(), n.nv + 1)
             ns.Fire("RAID_NIGHT")
@@ -1001,10 +1191,6 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Receiving a night.
 
-local CLASSES = { WARRIOR = 1, PALADIN = 1, HUNTER = 1, ROGUE = 1, PRIEST = 1, SHAMAN = 1, MAGE = 1, WARLOCK = 1,
-    DRUID = 1, DEATHKNIGHT = 1, MONK = 1, DEMONHUNTER = 1, EVOKER = 1, ["?"] = 1 }
-local function Num(v, lo, hi) v = tonumber(v); if not v or v ~= v or v < lo or v > hi then return nil end return math.floor(v) end
-local function Class(v) return (type(v) == "string" and CLASSES[v]) and v or "?" end
 
 -- A message into a clean night, or nil.
 function RN.Clean(msg)
@@ -1035,6 +1221,14 @@ function RN.Clean(msg)
     if type(msg.x) == "table" then
         for i = 1, math.min(#msg.x, RN.MAX_M) do n.x[i] = Class(msg.x[i]) end
     end
+    -- The meter's names (12 Dec): a bad one stays as "?" so the places in the list still line up.
+    if type(msg.w) == "table" and #msg.w > 0 then
+        n.w, n.wc = {}, {}
+        for i = 1, math.min(#msg.w, RN.MAX_W) do
+            n.w[i] = RN.CleanName(msg.w[i]) or "?"
+            n.wc[i] = Class(type(msg.wc) == "table" and msg.wc[i])
+        end
+    end
     if type(msg.e) == "table" then
         for i = 1, math.min(#msg.e, RN.MAX_E) do
             local e = msg.e[i]
@@ -1051,7 +1245,8 @@ function RN.Clean(msg)
             end
             n.e[i] = { i = id, n = type(e.n) == "string" and ns.CutLetters(e.n, 40) or "?", s = s, f = f,
                 o = e.o == 1 and 1 or 0, k = k, dd = Num(e.dd, 0, 2 ^ 40), hd = Num(e.hd, 0, 2 ^ 40),
-                td = Num(e.td, 0, 2 ^ 40), dn = Num(e.dn, 0, 200), md = Num(e.md, 0, 86400), b = e.b == 1 and 1 or nil }
+                td = Num(e.td, 0, 2 ^ 40), dn = Num(e.dn, 0, 200), md = Num(e.md, 0, 86400), b = e.b == 1 and 1 or nil,
+                pm = n.w and CleanRows(e.pm, #n.w) or nil }
             if type(e.cm) == "table" and e.o == 1 then
                 local cm = {}
                 for j = 1, math.min(#e.cm, 16) do
@@ -1109,6 +1304,8 @@ function RN.Take(n, from)
     local cur = RN.Current()
     if cur and cur.k ~= n.k and cur.r == n.r and InMembers(n, ns.me) and math.abs(cur.at - n.at) <= RN.GAP then
         KeepLink(n, cur)
+        KeepRows(n, cur)
+        KeepRows(n, list[n.k])
         n.li = n.li or cur.li or (list[n.k] and list[n.k].li)                         -- a recorder on 0.33.0 sends no lockout ID
         n.gl = n.gl or cur.gl or (list[n.k] and list[n.k].gl)                         -- nor before 0.35.0 the group's leader
         list[cur.k] = nil
@@ -1136,6 +1333,7 @@ function RN.Take(n, from)
     local old = list[n.k]
     if old and old.nv >= n.nv then return false end
     KeepLink(n, old)
+    KeepRows(n, old)
     if old then n.li, n.gl = n.li or old.li, n.gl or old.gl end   -- older recorders send no lockout ID / leader
     n.mine = old and old.mine or nil
     list[n.k] = n
@@ -1269,6 +1467,15 @@ function RN.Fold(n, T)
             end
             local fk = Sub(T, "firstKill")
             if not fk[b] or e.f < fk[b] then fk[b] = e.f end
+            -- The boss's best DPS and HPS by one player, with the name (12 Dec: boss bests, All time).
+            local fs = math.max(1, e.md or secs)
+            for _, r in ipairs(RN.DecodeRows(n, e)) do
+                for _, x in ipairs({ { "pbestD", r.dd }, { "pbestH", r.hd } }) do
+                    local v = x[2] / fs
+                    local t = Sub(T, x[1])
+                    if v > 0 and (not t[b] or v > t[b][1]) then t[b] = { v, r.name, r.class, e.f } end
+                end
+            end
             last = e.f
         else
             Add(Sub(T, "wipes"), b)
@@ -1489,7 +1696,7 @@ ns.devCommands.raidpull = function(arg)
         k = (ok and not all) and present or nil }
     n.e[#n.e + 1] = e
     local mine = MePull(n, e)
-    if RN.MeterOnPull(e, m) then MeMeter(mine, m) end
+    if RN.MeterOnPull(e, m, n) then MeMeter(mine, m) end
     n.lt, n.nv = now, math.max(now, n.nv + 1)
     ns.Fire("RAID_NIGHT")
     ns.Print(string.format("(dev) Fake boss %d %s after %d:%02d. %d in the raid. %s Nothing was sent.", fakeBoss + 1,
