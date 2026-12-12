@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.36.1
 
 - Raids: a raid organised on Discord **without groups** (only sign-ups) now counts as a guild raid. Saturday's Onyxia was recorded but never shared with the guild because its Discord post had no groups. Anyone signed up (not Tentative, Bench or Absence) now links the raid.
 - Raids: a raid counts for the guild only when **at least half the group are guildies**. A guildie who joins a pug at the same time as a guild raid they signed up for no longer makes the pug count as the guild's raid.
