@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.36.0
 
 - Raids > Stats: **damage and healing by player name** now, for everyone in the raid (guildies and others), not class averages. Each player's DPS, HPS, damage done, healing done and damage taken; click a heading to sort by it.
 - Raids > Stats, one raid: every block on the **timeline can be clicked** to see that boss fight alone: the tiles (fight length, kill or wipe, deaths, raid DPS, raid HPS, damage taken), the players' numbers and that fight's loot. Click it again, or **Whole raid**, to go back.
