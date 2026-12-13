@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.37.0
+
+- Professions: a new **Yeah Nah Mate tab** on the game's profession window, under the other side tabs. Click it to see the guild's open requests in the window's own style, grouped by profession (the one you have open first). Pick a request to see who asked, the note, and the materials against what's in your bags, then **I'll make it**, **Whisper**, **Open recipe** (jumps to it in the window) or **Add to shopping list**. **Open in Yeah Nah Mate** takes you to the full list.
+- Professions: numbers on the tabs. Our tab shows how many items are asked for across the guild; each of your profession tabs shows how many you can make (green when you have the materials for some, yellow when you're short).
+- Professions: recipes someone has asked for show the guild crest and how many beside them in the recipe list. Untick **Show requests beside recipes** under our tab's list to hide them.
+- Professions: the overview page shows a line under each profession's bar with its open guild requests, and how many of them you can make.
+
 ## 0.36.2
 
 - Raids: the list is now **cards**: each raid's icon, name, day and time, leader, and the start of its Discord post's description, with where you stand and how many are in and signed up on the right. Hover a card to read the whole description, or open the raid and click **Description**. With more raids than fit, scroll the list (scroll bar on the right).
