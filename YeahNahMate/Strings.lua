@@ -900,7 +900,11 @@ L.SET_ABOUT_HEAD = "What the addon shares"
 L.SET_WELCOME_HINT = "What Yeah Nah Mate shares (only with guildmates who have it), and the first-run questions again."
 
 -- Settings
-L.SET_BUTTON = "Minimap"
+L.SET_BUTTON = "Minimap and chat"
+L.SET_CHAT_MARK = "Mark guildies in chat"
+L.SET_CHAT_MARK_TIP = "Puts the guild's owl in front of a guildie's line in General, Trade and the other public channels, "
+    .. "so you can see who's in the guild.\n\nOnly on your screen: names and words aren't changed and nothing is sent. "
+    .. "Untick to see public chat without it."
 L.SET_MINIMAP = "Show the minimap button"
 L.SET_MINIMAP_TIP = "The Yeah Nah Mate button on the edge of the minimap. Click it to open the window; drag it to move it round the edge."
 L.SET_PLATES = "Mark guildies' nameplates"

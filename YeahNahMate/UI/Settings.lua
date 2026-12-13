@@ -94,6 +94,9 @@ local function BuildGeneral(p, g)
     Header(g, L.SET_BUTTON, 0, -156, 350)
     p.minimap = Tip(UI.Check(g, L.SET_MINIMAP, 0, -178, s.minimap, function(on) s.minimap = on; Changed() end),
         L.SET_MINIMAP, L.SET_MINIMAP_TIP)
+    -- Our owl in front of guildies' lines in public channels (ChatMark.lua), beside the minimap switch.
+    p.chatMark = Tip(UI.Check(g, L.SET_CHAT_MARK, 190, -178, s.chatMark ~= false, function(on) s.chatMark = on; Changed() end),
+        L.SET_CHAT_MARK, L.SET_CHAT_MARK_TIP)
     -- How much memory the addon uses (a guildie asked). Only our own addon, only when Settings opens.
     p.memory = Text(g, "", "GameFontHighlightSmall", 4, -206, 168)
     p:HookScript("OnShow", function() ns.Safe(ShowMemory, p) end)
@@ -378,6 +381,7 @@ local function Refresh(p)
     p.world:SetChecked(s.showWorld)
     p.mini:SetChecked(s.showMinimap)
     p.minimap:SetChecked(s.minimap)
+    p.chatMark:SetChecked(s.chatMark ~= false)
     -- Nameplates tab
     local P = ns.Plates
     p.plates:SetChecked(s.guildPlates ~= false)

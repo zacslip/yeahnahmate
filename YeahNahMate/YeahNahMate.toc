@@ -22,6 +22,7 @@ Strings.lua
 Core.lua
 Report.lua
 Guild.lua
+ChatMark.lua
 Comm.lua
 Sync.lua
 Alts.lua
