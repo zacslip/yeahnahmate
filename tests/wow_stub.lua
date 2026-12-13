@@ -125,6 +125,8 @@ function GetCurrentKeyBoardFocus() return FAKE.focus end
 function methods.CreateTexture(self) return Obj("Texture", nil, self) end
 function methods.SetTexture(self, t) self._texture = t end
 function methods.GetTexture(self) return self._texture end
+function methods.SetAtlas(self, a) self._atlas = a end
+function methods.GetAtlas(self) return self._atlas end
 function methods.CreateFontString(self) return Obj("FontString", nil, self) end
 function methods.CreateLine(self) return Obj("Line", nil, self) end
 function methods.CreateAnimationGroup(self) return Obj("AnimationGroup", nil, self) end

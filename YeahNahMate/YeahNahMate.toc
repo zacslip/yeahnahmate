@@ -98,4 +98,5 @@ UI\RaidTeams.lua
 UI\Raids.lua
 UI\Recruit.lua
 UI\GuildButton.lua
+UI\ProfTab.lua
 UI\Minimap.lua

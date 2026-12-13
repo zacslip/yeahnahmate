@@ -659,6 +659,11 @@ def window(store, keys=None):
 
     show(f"Saving to {store.folder}")
     link.focus()
+    # Started from another program, Windows opens it behind what's in front: lift it on top for a moment.
+    root.lift()
+    root.attributes("-topmost", True)
+    root.after(800, lambda: root.attributes("-topmost", False))
+    root.focus_force()
     root.after(1000, timed_read)
     root.after(500, poll)
     root.mainloop()

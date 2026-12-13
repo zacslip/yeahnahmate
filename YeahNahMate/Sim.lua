@@ -195,6 +195,32 @@ function PurgeFakeEvents()
     Purge.board(); Purge.requests(); Purge.events()
 end
 
+-- Two fake requests for things I can make, from my own real recipes (13 Dec, for the profession
+-- window's tab): Kezza wants one I have the materials for (green), Bazza one I'm short for (yellow).
+-- Either is left out if none of my recipes fits. Returns the two recipe names (or nil).
+function Sim.CanMakeRequests()
+    if not fakes then return nil end
+    local ready, short
+    for _, d in pairs(ns.Prof.MyData().profs or {}) do
+        for _, id in ipairs(d.i or {}) do
+            local mats = ns.Prof.Materials(id)
+            if mats then
+                local have = true
+                for _, m in ipairs(mats) do if ns.Prof.Carried(m.id) < m.n then have = false end end
+                if have then ready = ready or id else short = short or id end
+            end
+        end
+    end
+    local now = GetServerTime()
+    local function Post(who, id, rid, note)
+        ns.Safe(FakeSend, byName[who], { t = "RQ", id = id, rid = rid, it = ns.Prof.RecipeName(rid), n = 1, note = note,
+            u = now + 86400, ev = now })
+    end
+    if ready then Post("Kezza Galah", now + 20, ready, "Sim: you have the materials") end
+    if short then Post("Bazza Stubbs", now + 21, short, "Sim: you're short") end
+    return ready and ns.Prof.RecipeName(ready), short and ns.Prof.RecipeName(short)
+end
+
 -- Fake craft requests: Davo wants bandages, Gazza wants a vest; when I post one, Shazza says she'll make it.
 local function FakeRequests()
     if not fakes or not Sim.Wants("requests") then return end
@@ -227,6 +253,7 @@ local function FakeRequests()
     Made("Gazza Billabong", now + 5, 14, "Linen Bag", "Shazza Kettle", 2)
     Made("Macca Ute", now + 6, 20, "Wool Bandage", "Mick Larrikin", 4)
     Made("Bazza Stubbs", now + 7, 15, "Woolen Bag", "Shazza Kettle", 6)
+    Sim.CanMakeRequests()
 end
 
 ns.Listen("SENT", function(msg, channel)
@@ -782,6 +809,14 @@ end
 ns.devCommands.simreset = function()
     local was = Sim.Reset()
     ns.Print("(dev) Fake guildies reset: everything they did is gone" .. (was and "; they're starting fresh." or "."))
+end
+
+-- /ynm dev simcanmake   two fake requests for things I can make (one with materials, one short).
+ns.devCommands.simcanmake = function()
+    if not Sim.IsOn() then ns.Print("(dev) Turn the fake guildies on first: /ynm dev sim on") return end
+    local ready, short = Sim.CanMakeRequests()
+    ns.Print("(dev) Fake requests: " .. (ready and ("Kezza wants " .. ready .. " (you have the materials)") or "none you have the materials for")
+        .. "; " .. (short and ("Bazza wants " .. short .. " (you're short)") or "none you're short for") .. ".")
 end
 
 ns.devCommands.sim = function(arg)

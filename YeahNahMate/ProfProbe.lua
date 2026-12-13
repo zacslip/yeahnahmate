@@ -408,9 +408,68 @@ function PP.ChatSummary()
 end
 function PP.Store() return Store() end
 
+-- The overview page (13 Dec): every frame and text under the page that's showing (not the crafting
+-- page), with sizes, places, the text of each label and any profession fields, so lines can be added
+-- under its profession bars. /ynm dev profprobe book, with the overview tab open.
+local ID_KEYS = { "professionID", "skillLineID", "tradeSkillID", "skillLine", "professionInfo", "info", "data" }
+local function BookWalk(f, win, depth, out, prefix)
+    if #out >= 400 or depth < 0 then return end
+    local kind = tostring(Call(f, "GetObjectType"))
+    local line = prefix .. DebugName(f):gsub("^ProfessionsFrame%.", "") .. " [" .. kind .. "] "
+        .. (Call(f, "IsShown") and "shown " or "hidden ") .. Place(f, win)
+    if kind == "FontString" then
+        local t = Call(f, "GetText")
+        if type(t) == "string" and not Secret(t) then line = line .. ' "' .. t:sub(1, 60) .. '"' end
+    elseif kind == "Texture" then
+        local a = Call(f, "GetAtlas")
+        local tx = Call(f, "GetTexture")
+        if type(a) == "string" and not Secret(a) then line = line .. " atlas " .. a
+        elseif tx ~= nil and not Secret(tx) then line = line .. " tex " .. tostring(tx) end
+    end
+    for _, k in ipairs(ID_KEYS) do
+        local v = rawget(f, k)
+        if type(v) == "number" or type(v) == "string" then line = line .. " " .. k .. "=" .. tostring(v)
+        elseif type(v) == "table" and not Frameish(v) then
+            local bits = {}
+            for kk, vv in pairs(v) do
+                if (type(vv) == "number" or type(vv) == "string") and not Secret(vv) and #bits < 8 then
+                    bits[#bits + 1] = tostring(kk) .. "=" .. tostring(vv):sub(1, 30)
+                end
+            end
+            table.sort(bits)
+            line = line .. " " .. k .. "{" .. table.concat(bits, ",") .. "}"
+        end
+    end
+    out[#out + 1] = line
+    if kind == "FontString" or kind == "Texture" or kind == "MaskTexture" then return end
+    local regions = { Call(f, "GetRegions") }
+    for _, r in ipairs(regions) do if Frameish(r) then BookWalk(r, win, 0, out, prefix .. "  ") end end
+    local kids = { Call(f, "GetChildren") }
+    for _, c in ipairs(kids) do if Frameish(c) then BookWalk(c, win, depth - 1, out, prefix .. "  ") end end
+end
+local function Book()
+    local win = Window()
+    if not (win and Call(win, "IsShown")) then ns.Print("Open your profession window on the overview tab first."); return end
+    local out, pages = {}, {}
+    for k, v in pairs(win) do
+        if type(k) == "string" and Frameish(v) and Call(v, "IsShown") and k ~= "CraftingPage" and k ~= "NineSlice"
+            and k:find("Page") then pages[#pages + 1] = k end
+    end
+    table.sort(pages)
+    for _, k in ipairs(pages) do BookWalk(win[k], win, 7, out, "") end
+    Store().book = { at = date("%H:%M:%S"), pages = table.concat(pages, ", "), lines = out }
+    ns.Print(string.format("Overview page check saved: %d parts on %s.", #out, #pages > 0 and table.concat(pages, ", ") or "no page (is the overview tab open?)"))
+end
+function PP.BookSummary()
+    local b = Store().book
+    if not b then return "not run yet" end
+    return string.format("%s: %d parts on %s", b.at, #b.lines, b.pages ~= "" and b.pages or "no page")
+end
+
 ns.devCommands.profprobe = function(arg)
     arg = arg or ""
-    if arg == "hover" then ns.Safe(Hover)
+    if arg == "book" then ns.Safe(Book)
+    elseif arg == "hover" then ns.Safe(Hover)
     elseif arg == "jump" then ns.Safe(Jump)
     elseif arg == "chat on" or arg == "chat off" then
         ChatWatch(arg == "chat on")
