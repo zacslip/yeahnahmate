@@ -344,6 +344,34 @@ local bm = RN.Mine()[theirs.n]
 check(bm and #bm.p >= 2 and bm.p[1].o == 0 and bm.p[2].o == 1, "my record moved to the recorder's key with my pulls")
 check(bm and #bm.l == 1 and bm.l[1].i == 5002 and bm.l[1].b == "Gravelord", "my own loot is in it (only mine, with its boss)")
 check(RN.Mine()[ns.me .. "@" .. theirs.at] == nil, "nothing left under my old key")
+-- The fight probe (13 Dec): each pull notes how the meter cut it, and it goes with the record.
+local OVERALL = 1000
+C_DamageMeter.GetCombatSessionFromType = function(kind) return kind == 0 and { totalAmount = OVERALL } or nil end
+C_DamageMeter.GetCombatSessionFromID = function(_, kind) return READ[kind] end
+FAKE.combat = false
+FireEvent("PLAYER_REGEN_ENABLED")
+Tick(3)                                          -- Overall read between bosses: 1000
+SESS = { { sessionID = 7, name = "Gravelord", durationSeconds = 88 } }
+FireEvent("ENCOUNTER_START", 1084, "Onyxia", 1, 40)
+FAKE.combat = true
+Tick(300)
+-- The meter cut the pull in two: Onyxia 200 s, then a whelp 40 s; Overall went up by 5000.
+SESS = { SESS[1], { sessionID = 8, name = "Onyxia", durationSeconds = 200 }, { sessionID = 9, name = "Onyxian Whelp", durationSeconds = 40 } }
+OVERALL = 6000
+FireEvent("ENCOUNTER_END", 1084, "Onyxia", 1, 40, 0)
+FAKE.combat = false
+Tick(3)
+local pp = cur.e[#cur.e]
+check(pp.o == 0 and pp.dd == nil, "a 300 s wipe doesn't take a 40 s meter fight")
+check(pp.mr and pp.mr:find("^b7 ") and pp.mr:find(" rlen", 1, true) and pp.mr:find(" n40", 1, true)
+    and pp.mr:find(" o5000 a", 1, true) and pp.mr:find("s8:Onyxia:200,9:Onyxian_Whelp:40", 1, true), "the note: " .. tostring(pp.mr))
+SESS[4] = { sessionID = 10, name = "Onyxia", durationSeconds = 12 }
+Tick(6)
+check(pp.mr:find(" +8:Onyxia:200,9:Onyxian_Whelp:40,10:Onyxia:12", 1, true), "a fight that turns up later is added")
+local fl = YeahNahMateDB.ideaprobe.fights
+check(fl and fl[#fl].mr == pp.mr and fl[#fl].b == "Onyxia", "kept on this PC too")
+packed = { t = "RN", n = cur.k, r = cur.r, at = cur.at, nv = cur.nv, m = cur.m, c = cur.c, ro = cur.ro, x = {}, e = cur.e, l = {} }
+check(RN.Clean(packed).e[#cur.e].mr == pp.mr, "the note survives the trip")
 C_DamageMeter = nil
 
 -- A raid that isn't ours (or a name we didn't guess) is still recorded, as another raid with its name.

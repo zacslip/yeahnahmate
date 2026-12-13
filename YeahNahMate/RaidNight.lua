@@ -954,10 +954,99 @@ function RN.DropShortWipesMine(me)
     return gone
 end
 
+---------------------------------------------------------------------------------------------------
+-- Fight probe (13 Dec, private PLAN_fight_readings.md step 1): how the game's meter cuts a boss pull.
+-- A middle Onyxia wipe got no numbers on any raider's copy (the meter's newest fight wasn't about as long
+-- as the pull). Each pull now carries mr, a short note of what the meter showed, shared with the record
+-- so every raider's copy tells us; nothing players see changes. Mob names and lengths only.
+--   mr = "b<id> w<secs> d1 x1 r<why> n<secs> o<damage> a<secs> s<id:name:secs,...> +<id:name:secs,...>"
+--   b = the meter's newest fight when the pull started, w = how long after the pull ended it was read,
+--   d1 = I was dead at the end, x1 = the meter reset during the pull, r = ok / len (lengths didn't match)
+--   / none (nothing to read), n = the newest fight's length at the read, o = the Overall damage done
+--   since the last read out of combat before the pull, a = how old that read was at the pull's start,
+--   s = the meter fights after b at the read, + = the same 5 s later if they changed.
+RN.MR_MAX = 200
+local probe = {}
+RN.probe = probe
+local function MeterList()
+    local dm = C_DamageMeter
+    if type(dm) ~= "table" or type(dm.GetAvailableCombatSessions) ~= "function" then return {} end
+    local ok, list = pcall(dm.GetAvailableCombatSessions)
+    return (ok and type(list) == "table") and list or {}
+end
+local function NewestID()
+    local list = MeterList()
+    local last = list[#list]
+    return type(last) == "table" and Public(last.sessionID, "number") or nil
+end
+-- The fights after id: "id:name:secs,..." (names without the marks the note uses).
+local function FightsAfter(id)
+    local out = {}
+    for _, x in ipairs(MeterList()) do
+        local sid = type(x) == "table" and Public(x.sessionID, "number")
+        if sid and (not id or sid > id) then
+            local nm = (Public(x.name, "string") or "?"):gsub("[:,%s]+", "_"):sub(1, 24)
+            local secs = Public(x.durationSeconds, "number")
+            out[#out + 1] = sid .. ":" .. nm .. ":" .. (secs and math.floor(secs + 0.5) or "?")
+        end
+    end
+    return table.concat(out, ",")
+end
+-- The game's Overall damage done (it counts across fights); only out of combat (secret in combat).
+local function OverallDamage()
+    if InCombatLockdown and InCombatLockdown() then return nil end
+    local dm = C_DamageMeter
+    if type(dm) ~= "table" or type(dm.GetCombatSessionFromType) ~= "function" then return nil end
+    local ok, r = pcall(dm.GetCombatSessionFromType, 0, MeterType("DamageDone", 0))
+    local v = ok and type(r) == "table" and Public(r.totalAmount, "number")
+    return (v and v >= 0) and math.floor(v) or nil
+end
+function RN.ProbeOverall()
+    if pull then return end                  -- between bosses only: a death mid-fight isn't "before"
+    local v = OverallDamage()
+    if v then probe.ov, probe.ovAt = v, Now() end
+end
+function RN.ProbeReset() probe.reset = true; probe.ov = nil end
+local function Note(e, mr)
+    e.mr = #mr > RN.MR_MAX and mr:sub(1, RN.MR_MAX) or mr
+end
+-- Kept on this PC too (the dev console's Raid log page): the last 60 pulls' notes.
+local function KeepNote(n, e)
+    YeahNahMateDB.ideaprobe = YeahNahMateDB.ideaprobe or {}
+    local list = YeahNahMateDB.ideaprobe.fights or {}
+    YeahNahMateDB.ideaprobe.fights = list
+    list[#list + 1] = { at = e.f, k = n.k, b = e.n, o = e.o, secs = e.f - e.s, mr = e.mr }
+    while #list > 60 do table.remove(list, 1) end
+end
+function RN.ProbeStart()
+    probe.base, probe.reset = NewestID(), false
+    probe.ovBase, probe.ovAge = probe.ov, probe.ovAt and (Now() - probe.ovAt) or nil
+end
+-- After the read: what the meter showed, and why the numbers were or weren't taken.
+function RN.ProbeNote(n, e, m, took)
+    local parts = { "b" .. tostring(probe.base or "-"), "w" .. (Now() - e.f) }
+    if UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") then parts[#parts + 1] = "d1" end
+    if probe.reset then parts[#parts + 1] = "x1" end
+    parts[#parts + 1] = "r" .. (took and "ok" or (m and "len" or "none"))
+    if m and m.md then parts[#parts + 1] = "n" .. m.md end
+    local ov = not probe.reset and probe.ovBase and OverallDamage()
+    if ov then parts[#parts + 1] = "o" .. (ov - probe.ovBase) .. " a" .. tostring(probe.ovAge) end
+    local fights = FightsAfter(probe.base)
+    parts[#parts + 1] = "s" .. fights
+    Note(e, table.concat(parts, " "))
+    local base = probe.base
+    C_Timer.After(5, function()
+        local again = FightsAfter(base)
+        if again ~= fights then Note(e, e.mr .. " +" .. again) end
+        KeepNote(n, e)
+    end)
+end
+
 function RN.OnPullStart(id, name)
     local n = RN.Check()
     if not n then return end
     pull = { id = Public(id, "number"), name = Public(name, "string"), s = Now() }
+    ns.Safe(RN.ProbeStart)
 end
 
 function RN.OnPullEnd(id, name, success)
@@ -984,11 +1073,13 @@ function RN.OnPullEnd(id, name, success)
     AfterFight(function()
         RN.ReadGroup(n)                      -- names again, out of combat
         local m = RN.ReadMeter()
-        if RN.MeterOnPull(e, m, n) then
+        local took = RN.MeterOnPull(e, m, n)
+        if took then
             MeMeter(mine, m)
             n.nv = math.max(Now(), n.nv + 1)
             ns.Fire("RAID_NIGHT")
         end
+        ns.Safe(RN.ProbeNote, n, e, m, took)
         Share(n)
     end)
 end
@@ -1271,7 +1362,8 @@ function RN.Clean(msg)
             n.e[i] = { i = id, n = type(e.n) == "string" and ns.CutLetters(e.n, 40) or "?", s = s, f = f,
                 o = e.o == 1 and 1 or 0, k = k, dd = Num(e.dd, 0, 2 ^ 40), hd = Num(e.hd, 0, 2 ^ 40),
                 td = Num(e.td, 0, 2 ^ 40), dn = Num(e.dn, 0, 200), md = Num(e.md, 0, 86400), b = e.b == 1 and 1 or nil,
-                pm = n.w and CleanRows(e.pm, #n.w) or nil }
+                pm = n.w and CleanRows(e.pm, #n.w) or nil,
+                mr = type(e.mr) == "string" and ns.CutLetters(e.mr, RN.MR_MAX) or nil }
             if type(e.cm) == "table" and e.o == 1 then
                 local cm = {}
                 for j = 1, math.min(#e.cm, 16) do
@@ -1653,6 +1745,14 @@ for _, ev in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "GROUP_R
     ns.OnEvent(ev, function() if RN.Check() then ReadSoon() end end)
 end
 ns.OnEvent("PLAYER_REGEN_ENABLED", function() if RN.Current() then ReadSoon() end end)
+-- The fight probe: Overall before each pull (read 2 s after combat ends), and meter resets.
+ns.OnEvent("PLAYER_REGEN_ENABLED", function() if RN.Current() then C_Timer.After(2, function() ns.Safe(RN.ProbeOverall) end) end end)
+do
+    local f = CreateFrame("Frame")
+    if pcall(f.RegisterEvent, f, "DAMAGE_METER_RESET") then
+        f:SetScript("OnEvent", function() ns.Safe(RN.ProbeReset) end)
+    end
+end
 ns.OnEvent("PLAYER_REGEN_DISABLED", function() RN.fightAt = Now() end)
 -- A newer Discord list: my own records of the last RELINK hours that aren't guild raids yet are
 -- matched again (by who was in them and when), and sent if they link now. Also at log-in, and for a
