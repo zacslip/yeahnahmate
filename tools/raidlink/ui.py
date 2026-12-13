@@ -74,6 +74,30 @@ def split(raids, now=None):
     return coming, past
 
 
+BADGES = (("onyxia", "onyxia"), ("ony ", "onyxia"), ("hyjal", "hyjal"), ("barrow", "barrow"))
+
+
+def badge_kind(r):
+    """Which picture a raid card gets, from its title or channel: onyxia / hyjal / barrow, else raid."""
+    text = f" {r.get('title') or ''} {r.get('channel') or ''} ".lower()
+    for word, kind in BADGES:
+        if word in text:
+            return kind
+    return "raid"
+
+
+def badge_image(root, kind, past):
+    """The badge picture (made by make_icons.py), loaded once per window. None if it's missing."""
+    cache = root.__dict__.setdefault("_badges", {})
+    name = f"badge_{kind}{'_past' if past else ''}"
+    if name not in cache:
+        try:
+            cache[name] = tk.PhotoImage(master=root, file=os.path.join(theme.ASSETS, f"{name}.png"))
+        except tk.TclError:
+            cache[name] = None
+    return cache[name]
+
+
 NOT_IN = {"absence", "tentative", "bench"}     # Raid-Helper puts these in the class (or the status)
 
 
@@ -259,6 +283,8 @@ class App:
     def refresh_cards(self):
         inner = self.list.inner
         for w in inner.winfo_children():
+            if isinstance(w, Card):
+                w.release()
             w.destroy()
         raids = sorted(self.store.load(), key=lambda r: r.get("start", 0))
         if not raids:
@@ -658,11 +684,18 @@ class Card(ttk.Frame):
     """One raid: title, when and who leads, sign-ups and comp, and a Remove button. Lights up on hover."""
 
     def __init__(self, parent, raid, on_remove, on_send, past=False, channel_off=False, send=True):
-        super().__init__(parent, style="Card.TFrame", padding=(SPACE * 5, SPACE * 4))
+        super().__init__(parent, style="Card.TFrame", padding=(SPACE * 4, SPACE * 4))
         self.labels = []
-        top = ttk.Frame(self, style="Card.TFrame")
+        img = badge_image(self.winfo_toplevel(), badge_kind(raid), past)
+        art = None
+        if img is not None:
+            art = ttk.Label(self, image=img, style="CardArt.TLabel")
+            art.pack(side="left", anchor="n", padx=(0, SPACE * 4))
+        body = ttk.Frame(self, style="Card.TFrame")
+        body.pack(side="left", fill="both", expand=True)
+        top = ttk.Frame(body, style="Card.TFrame")
         top.pack(fill="x")
-        self.frames = [self, top]
+        self.frames = [self, body, top]
         rm = ttk.Button(top, text="Remove", style="Small.TButton", command=lambda: on_remove(raid))
         rm.pack(side="right")
         # The switch: does this raid go to WoW? Greyed out while its whole channel is unticked.
@@ -681,18 +714,26 @@ class Card(ttk.Frame):
         title.bind("<Configure>", lambda e: title.configure(wraplength=max(120, e.width - 4)))
         leader = theme.display_text(raid.get("leader"))
         line = when(raid.get("start")) + (f" · led by {leader}" if leader else "")
-        self._label(self, line, "Card.TLabel").pack(anchor="w", pady=(SPACE, 0))
-        self._label(self, summary(raid), "CardHint.TLabel").pack(anchor="w", pady=(SPACE, 0))
+        self._label(body, line, "Card.TLabel").pack(anchor="w", pady=(SPACE, 0))
+        self._label(body, summary(raid), "CardHint.TLabel").pack(anchor="w", pady=(SPACE, 0))
         if channel_off:
             channel = theme.display_text(raid.get("channel")) or "its channel"
-            self._label(self, f"Not sent to WoW: {channel} is unticked in Settings.", "CardWarn.TLabel").pack(
+            self._label(body, f"Not sent to WoW: {channel} is unticked in Settings.", "CardWarn.TLabel").pack(
                 anchor="w", pady=(SPACE, 0))
         elif not send:
-            self._label(self, "Not sent to WoW: switched off on this card.", "CardWarn.TLabel").pack(
+            self._label(body, "Not sent to WoW: switched off on this card.", "CardWarn.TLabel").pack(
                 anchor="w", pady=(SPACE, 0))
-        for w in [self, top] + self.labels + self.checks:
+        if art is not None:
+            self.labels.append(art)
+        for w in [self, body, top] + self.labels + self.checks:
             w.bind("<Enter>", lambda e: self._hover(True), add="+")
             w.bind("<Leave>", lambda e: self._hover(False), add="+")
+
+    def release(self):
+        """Let go of the card's Tk variable here, on the window's thread. Left to Python's clean-up it
+        could be freed on the worker thread, which Tk doesn't allow."""
+        self.send = None
+        self.frames = self.labels = self.checks = []
 
     def _label(self, parent, text, style):
         lb = ttk.Label(parent, text=text, style=style)

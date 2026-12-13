@@ -173,12 +173,13 @@ def setup(root):
         "CardTitle.TLabel": ("card", "text", "card"), "Card.TLabel": ("card", "text2", "body"),
         "CardHint.TLabel": ("card", "text3", "small"), "CardGood.TLabel": ("card", "ok", "small"),
         "CardPastTitle.TLabel": ("card", "text2", "card"), "CardBad.TLabel": ("card", "bad", "body"),
-        "CardWarn.TLabel": ("card", "warn", "small"),
+        "CardWarn.TLabel": ("card", "warn", "small"), "CardArt.TLabel": ("card", "text", "body"),
     }
     for name, (bg, fg, font) in labels.items():
         s.configure(name, background=C[bg], foreground=C[fg], font=f[font])
     for name, bg in (("CardTitle.TLabel", "hover"), ("Card.TLabel", "hover"), ("CardHint.TLabel", "hover"),
-                     ("CardGood.TLabel", "hover"), ("CardPastTitle.TLabel", "hover"), ("CardWarn.TLabel", "hover")):
+                     ("CardGood.TLabel", "hover"), ("CardPastTitle.TLabel", "hover"), ("CardWarn.TLabel", "hover"),
+                     ("CardArt.TLabel", "hover")):
         s.configure("Hover" + name, background=C[bg], foreground=s.lookup(name, "foreground"),
                     font=s.lookup(name, "font"))
 

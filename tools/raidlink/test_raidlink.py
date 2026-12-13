@@ -529,14 +529,20 @@ def main():
                          settings=settings_mod.Settings(os.path.join(tmp, "ui", "settings.json")))
             app.root.withdraw()
 
+            def texts(w):
+                """Every label's text under a widget, at any depth."""
+                out = [w.cget("text")] if isinstance(w, ui.ttk.Label) else []
+                for c in w.winfo_children():
+                    out += texts(c)
+                return out
+
             def pump(until, secs=5):
                 end = _time.time() + secs
                 while _time.time() < end and not until():
                     app.root.update()
                     _time.sleep(0.02)
                 return until()
-            check("Getting started" in [w.cget("text") for card in app.list.inner.winfo_children()
-                                     for w in card.winfo_children() if isinstance(w, ui.ttk.Label)],
+            check("Getting started" in texts(app.list.inner),
                   "window: empty list says how to start")
             app.link._in()
             app.link.insert(0, "not a link")
@@ -568,8 +574,7 @@ def main():
             wow = open(os.path.join(folder, "Data.lua"), encoding="utf-8").read()
             check(RID not in wow and len(raidlink.Store(folder).load()) == 1,
                   "window: untick -> left out of WoW's file, still saved")
-            check(any("unticked" in w.cget("text") for card in app.list.inner.winfo_children()
-                      for w in card.winfo_children() if isinstance(w, ui.ttk.Label)),
+            check(any("unticked" in t for t in texts(app.list.inner)),
                   "window: the card says it isn't sent to WoW")
             app.link._in()
             app.link.insert(0, f"https://raid-helper.xyz/event/{RID}")
@@ -582,8 +587,7 @@ def main():
             pump(lambda: app.worker.busy == 0)
             check(RID not in open(os.path.join(folder, "Data.lua"), encoding="utf-8").read()
                   and not app.settings.raid_on(RID), "window: Send to WoW off -> left out of WoW's file")
-            check(any("switched off" in w.cget("text") for card in app.list.inner.winfo_children()
-                      for w in card.winfo_children() if isinstance(w, ui.ttk.Label)),
+            check(any("switched off" in t for t in texts(app.list.inner)),
                   "window: the card says it's switched off")
             app.link._in()
             app.link.insert(0, f"https://raid-helper.xyz/event/{RID}")
