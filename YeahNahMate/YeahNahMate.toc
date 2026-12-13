@@ -60,6 +60,7 @@ Sim.lua
 Probe.lua
 ClanProbe.lua
 IdeaProbe.lua
+ProfProbe.lua
 RollProbe.lua
 VoiceCleanup.lua
 UI\Widgets.lua
