@@ -234,6 +234,9 @@ def setup(root):
         pass                                # images missing: Tk's own box still works
     s.configure("TCheckbutton", background=C["window"], foreground=C["text"], font=f["body"], padding=(0, SPACE))
     s.map("TCheckbutton", background=[("active", C["window"])], foreground=[("disabled", C["disabled"])])
+    for name, bg in (("CardCheck.TCheckbutton", "card"), ("HoverCardCheck.TCheckbutton", "hover")):
+        s.configure(name, background=C[bg], foreground=C["text2"], font=f["small"], padding=(0, 0))
+        s.map(name, background=[("active", C[bg])], foreground=[("disabled", C["disabled"]), ("active", C["text"])])
 
     # Scroll bar: thin and quiet.
     s.configure("Vertical.TScrollbar", background=C["hover"], troughcolor=C["window"], bordercolor=C["window"],

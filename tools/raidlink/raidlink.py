@@ -378,10 +378,11 @@ class Store:
     Every raid read is kept in raids.json; Data.lua (what WoW sees) leaves out the channels in `skip`
     (the user's unticked channels), so ticking one back on brings its raids straight back."""
 
-    def __init__(self, folder, skip=None):
+    def __init__(self, folder, skip=None, skip_raids=None):
         self.folder = folder
         self.path = os.path.join(folder, "raids.json")
-        self.skip = set(skip or ())
+        self.skip = set(skip or ())               # channel ids unticked in Settings
+        self.skip_raids = set(skip_raids or ())   # raid ids switched off on their cards
 
     def load(self):
         try:
@@ -399,7 +400,11 @@ class Store:
         return new
 
     def for_wow(self, raids, now=None):
-        return pick([r for r in raids if r.get("chan") not in self.skip], MAX_RAIDS, now)
+        return pick([r for r in raids if self.sends(r)], MAX_RAIDS, now)
+
+    def sends(self, raid):
+        """Does this raid go to WoW? Its channel ticked and the raid itself not switched off."""
+        return raid.get("chan") not in self.skip and raid.get("id") not in self.skip_raids
 
     def save(self, raids, now=None):
         raids = pick(raids, MAX_KEPT, now)
@@ -679,7 +684,8 @@ def main(argv):
             sys.exit(str(e))
         return
     import settings
-    store = Store(os.path.join(addons_folder(), FOLDER), settings.Settings().skip())
+    s = settings.Settings()
+    store = Store(os.path.join(addons_folder(), FOLDER), s.skip(), s.raids_off)
     if not os.path.isdir(os.path.dirname(store.folder)):
         sys.exit(f"WoW Forever's AddOns folder isn't at {os.path.dirname(store.folder)}.\n"
                  "Set WOW_FOREVER or tools/wow_path.txt (see tools/install.py).")

@@ -7,6 +7,8 @@ trusted beyond the plain values below. Written whole to a temp file and swapped 
     channels      {channel id: channel name} for every Discord channel raids have been seen in
     channels_off  [channel id] the user unticked: raids from these don't go to WoW. A channel not in
                   this list is on, so a new raid channel comes in by itself (Zacslip 14 Dec: keep the US raids)
+    raids_off     [raid id] single raids the user switched off ("Send to WoW" on its card). A raid goes to
+                  WoW only if its channel is ticked AND it isn't switched off.
 """
 import json
 import os
@@ -15,6 +17,7 @@ import re
 VERSION = 1
 SNOWFLAKE = re.compile(r"\d{15,22}")
 MAX_CHANNELS = 200
+MAX_RAIDS_OFF = 200
 MAX_NAME = 100
 
 
@@ -28,6 +31,7 @@ class Settings:
         self.path = path or os.path.join(folder(), "settings.json")
         self.channels = {}
         self.channels_off = set()
+        self.raids_off = set()
         self.load()
 
     def load(self):
@@ -47,9 +51,13 @@ class Settings:
         off = data.get("channels_off")
         self.channels_off = {c for c in off if isinstance(c, str) and SNOWFLAKE.fullmatch(c)} \
             if isinstance(off, list) else set()
+        roff = data.get("raids_off")
+        self.raids_off = {r for r in roff[:MAX_RAIDS_OFF] if isinstance(r, str) and SNOWFLAKE.fullmatch(r)} \
+            if isinstance(roff, list) else set()
 
     def save(self):
-        data = {"v": VERSION, "channels": self.channels, "channels_off": sorted(self.channels_off)}
+        data = {"v": VERSION, "channels": self.channels, "channels_off": sorted(self.channels_off),
+                "raids_off": sorted(self.raids_off)}
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
         tmp = self.path + ".tmp"
         with open(tmp, "w", encoding="utf-8", newline="\n") as f:
@@ -85,3 +93,20 @@ class Settings:
     def skip(self):
         """The channel ids whose raids are left out."""
         return set(self.channels_off)
+
+    # Single raids ---------------------------------------------------------------------------------
+
+    def raid_on(self, raid_id):
+        return raid_id not in self.raids_off
+
+    def set_raid_on(self, raid_id, on):
+        if on:
+            self.raids_off.discard(raid_id)
+        elif SNOWFLAKE.fullmatch(raid_id or "") and len(self.raids_off) < MAX_RAIDS_OFF:
+            self.raids_off.add(raid_id)
+
+    def forget_raids(self, kept_ids):
+        """Drop switched-off raids the app no longer holds (so the list can't grow forever). True if changed."""
+        gone = self.raids_off - set(kept_ids)
+        self.raids_off -= gone
+        return bool(gone)

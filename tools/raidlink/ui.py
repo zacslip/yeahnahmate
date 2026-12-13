@@ -104,7 +104,7 @@ class App:
         self.settings = settings or settings_mod.Settings()
         if self.settings.learn(store.load()):
             self._save_settings()
-        store.skip = self.settings.skip()
+        self._apply_filters()
         self.getter = getter or raidlink.get_json
         self.every = every or raidlink.EVERY
         self.retry = raidlink.Retry()
@@ -265,19 +265,24 @@ class App:
             self._getting_started(inner)
             return
         coming, past = split(raids)
-        off = self.store.skip
+        y = self.list.canvas.yview()[0]
+
+        def card(r, past=False):
+            Card(inner, r, self.remove_raid, self.set_raid, past=past,
+                 channel_off=r.get("chan") in self.store.skip,
+                 send=self.settings.raid_on(r.get("id"))).pack(fill="x", pady=(0, SPACE * 2))
         if coming:
             ttk.Label(inner, text="Coming up", style="Semi.TLabel").pack(anchor="w", pady=(0, SPACE * 2))
         for r in coming:
-            Card(inner, r, self.remove_raid, off=r.get("chan") in off).pack(fill="x", pady=(0, SPACE * 2))
+            card(r)
         if past:
             ttk.Label(inner, text="Finished", style="Semi.TLabel").pack(anchor="w", pady=(SPACE * 4, 0))
             ttk.Label(inner, text="Kept for 2 days, so raid records in WoW can still link to them.",
                       style="Hint.TLabel").pack(anchor="w", pady=(0, SPACE * 2))
         for r in past:
-            Card(inner, r, self.remove_raid, past=True, off=r.get("chan") in off).pack(
-                fill="x", pady=(0, SPACE * 2))
-        self.list.to_top()
+            card(r, past=True)
+        self.root.update_idletasks()
+        self.list.canvas.yview_moveto(y)        # keep the place: a tick shouldn't jump the list
 
     def _getting_started(self, inner):
         box = ttk.Frame(inner, style="Card.TFrame", padding=SPACE * 5)
@@ -366,10 +371,23 @@ class App:
             ttk.Label(row, text=f"{n} coming raid{'' if n == 1 else 's'}", style="Hint.TLabel").pack(
                 side="left", padx=(SPACE * 3, 0))
 
+    def _apply_filters(self):
+        self.store.skip = self.settings.skip()
+        self.store.skip_raids = set(self.settings.raids_off)
+
+    def set_raid(self, raid, on):
+        """The card's "Send to WoW" switch."""
+        self.settings.set_raid_on(raid["id"], on)
+        self._save_settings()
+        self._apply_filters()
+        self.worker.submit("rewrite", self._rewrite_job)
+        title = theme.display_text(raid.get("title") or raid["id"])
+        self.set_status(f"{title}: {'sent to' if on else 'not sent to'} WoW. In WoW, type /reload.", "ok")
+
     def set_channel(self, cid, on):
         self.settings.set_on(cid, on)
         self._save_settings()
-        self.store.skip = self.settings.skip()
+        self._apply_filters()
         self.worker.submit("rewrite", self._rewrite_job)
         name = theme.display_text(self.settings.channels.get(cid)) or "That channel"
         self.set_status(f"{name}: raids {'go to' if on else 'left out of'} WoW. In WoW, type /reload.", "ok")
@@ -387,8 +405,12 @@ class App:
 
     def _learn(self):
         """After a read: remember new channels and show them."""
-        if self.settings.learn(self.store.load()):
+        raids = self.store.load()
+        changed = self.settings.learn(raids)
+        changed = self.settings.forget_raids(r.get("id") for r in raids) or changed
+        if changed:
             self._save_settings()
+            self._apply_filters()
         self.refresh_channels()
 
     def _show_key(self):
@@ -506,12 +528,16 @@ class App:
                 self.link.clear()
                 then = "Restart WoW fully once so it finds the new addon." if first else "In WoW, type /reload."
                 extra = ""
-                if raid.get("chan") in self.store.skip:
-                    self.settings.set_on(raid["chan"], True)
+                if raid.get("chan") in self.store.skip or not self.settings.raid_on(raid["id"]):
+                    if raid.get("chan") in self.store.skip:
+                        self.settings.set_on(raid["chan"], True)
+                        extra = " Its channel was unticked in Settings, so it's ticked again."
+                    else:
+                        extra = " It was switched off, so it's sent to WoW again."
+                    self.settings.set_raid_on(raid["id"], True)
                     self._save_settings()
-                    self.store.skip = self.settings.skip()
+                    self._apply_filters()
                     self.worker.submit("rewrite", self._rewrite_job)
-                    extra = " Its channel was unticked in Settings, so it's ticked again."
                 self.set_status(f"Added {theme.display_text(raid['title'])}.{extra} {then}", "ok")
                 self._learn()
             else:
@@ -631,25 +657,40 @@ class Scroller(ttk.Frame):
 class Card(ttk.Frame):
     """One raid: title, when and who leads, sign-ups and comp, and a Remove button. Lights up on hover."""
 
-    def __init__(self, parent, raid, on_remove, past=False, off=False):
+    def __init__(self, parent, raid, on_remove, on_send, past=False, channel_off=False, send=True):
         super().__init__(parent, style="Card.TFrame", padding=(SPACE * 5, SPACE * 4))
         self.labels = []
         top = ttk.Frame(self, style="Card.TFrame")
         top.pack(fill="x")
         self.frames = [self, top]
-        self._label(top, theme.display_text(raid.get("title") or raid["id"]),
-                    "CardPastTitle.TLabel" if past else "CardTitle.TLabel").pack(side="left", anchor="w")
         rm = ttk.Button(top, text="Remove", style="Small.TButton", command=lambda: on_remove(raid))
         rm.pack(side="right")
+        # The switch: does this raid go to WoW? Greyed out while its whole channel is unticked.
+        self.send = tk.BooleanVar(value=send and not channel_off)
+        sw = ttk.Checkbutton(top, text="Send to WoW", variable=self.send, style="CardCheck.TCheckbutton",
+                             command=lambda: on_send(raid, self.send.get()))
+        sw.pack(side="right", padx=(0, SPACE * 4))
+        if channel_off:
+            sw.state(["disabled"])
+        self.checks = [sw]
+        # The title last, so the buttons keep their room; a long one wraps instead of pushing them off.
+        title = self._label(top, theme.display_text(raid.get("title") or raid["id"]),
+                            "CardPastTitle.TLabel" if past else "CardTitle.TLabel")
+        title.configure(justify="left")
+        title.pack(side="left", anchor="w", fill="x", expand=True)
+        title.bind("<Configure>", lambda e: title.configure(wraplength=max(120, e.width - 4)))
         leader = theme.display_text(raid.get("leader"))
         line = when(raid.get("start")) + (f" · led by {leader}" if leader else "")
         self._label(self, line, "Card.TLabel").pack(anchor="w", pady=(SPACE, 0))
         self._label(self, summary(raid), "CardHint.TLabel").pack(anchor="w", pady=(SPACE, 0))
-        if off:
+        if channel_off:
             channel = theme.display_text(raid.get("channel")) or "its channel"
             self._label(self, f"Not sent to WoW: {channel} is unticked in Settings.", "CardWarn.TLabel").pack(
                 anchor="w", pady=(SPACE, 0))
-        for w in [self, top] + self.labels:
+        elif not send:
+            self._label(self, "Not sent to WoW: switched off on this card.", "CardWarn.TLabel").pack(
+                anchor="w", pady=(SPACE, 0))
+        for w in [self, top] + self.labels + self.checks:
             w.bind("<Enter>", lambda e: self._hover(True), add="+")
             w.bind("<Leave>", lambda e: self._hover(False), add="+")
 
@@ -665,7 +706,7 @@ class Card(ttk.Frame):
         on = on or inside
         for fr in self.frames:
             fr.configure(style="Hover.TFrame" if on else "Card.TFrame")
-        for lb in self.labels:
+        for lb in self.labels + self.checks:
             base = lb.cget("style").replace("Hover", "")
             lb.configure(style=("Hover" + base) if on else base)
 

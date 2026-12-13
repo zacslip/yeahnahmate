@@ -494,6 +494,22 @@ def main():
         ids = [r.id for r in lua2.globals().YeahNahMateLinkData.raids.values()]
         check(len(ids) == raidlink.MAX_RAIDS and ids[0].endswith("00"),
               "channels: ticked back on, its raids return; WoW gets the 12 soonest")
+        # One raid switched off on its card: left out of WoW, the rest of its channel still goes.
+        st3 = settings_mod.Settings(os.path.join(tmp, "set3", "settings.json"))
+        st3.set_raid_on(rs[1]["id"], False)
+        st3.set_raid_on("junk", False)
+        st3.save()
+        st3 = settings_mod.Settings(st3.path)
+        check(st3.raids_off == {rs[1]["id"]} and not st3.raid_on(rs[1]["id"]), "switch: kept after a restart, junk ignored")
+        chstore.skip_raids = set(st3.raids_off)
+        chstore.save(chstore.load(), NOW)
+        wowtext = open(os.path.join(chstore.folder, "Data.lua"), encoding="utf-8").read()
+        check(rs[1]["id"] not in wowtext and rs[3]["id"] in wowtext and len(chstore.load()) == 20,
+              "switch: that raid stays out of WoW, others in its channel go, nothing deleted")
+        check(not chstore.sends(dict(rs[3], chan=CH2)) if CH2 in chstore.skip else True,
+              "switch: channel unticked means not sent")
+        check(st3.forget_raids([rs[3]["id"]]) and st3.raids_off == set(), "switch: forgotten once the raid is gone")
+        chstore.skip_raids = set()
         many = [mk(f"15000000000000002{i:02d}", CH1, NOW + (i - 20) * 3600 * 6) for i in range(40)]
         kept = raidlink.pick(many, raidlink.MAX_RAIDS, NOW)
         check(len(kept) == 12 and sum(r["start"] + raidlink.PAST >= NOW for r in kept) == 12,
@@ -562,6 +578,20 @@ def main():
             pump(lambda: app.worker.busy == 0)
             check(app.settings.is_on(cid) and RID in open(os.path.join(folder, "Data.lua"), encoding="utf-8").read(),
                   "window: pasting a raid from an unticked channel ticks it back on")
+            app.set_raid(raidlink.Store(folder).load()[0], False)
+            pump(lambda: app.worker.busy == 0)
+            check(RID not in open(os.path.join(folder, "Data.lua"), encoding="utf-8").read()
+                  and not app.settings.raid_on(RID), "window: Send to WoW off -> left out of WoW's file")
+            check(any("switched off" in w.cget("text") for card in app.list.inner.winfo_children()
+                      for w in card.winfo_children() if isinstance(w, ui.ttk.Label)),
+                  "window: the card says it's switched off")
+            app.link._in()
+            app.link.insert(0, f"https://raid-helper.xyz/event/{RID}")
+            app.add_raid()
+            pump(lambda: app.worker.busy == 0 and "sent to WoW again" in app.status.cget("text"))
+            pump(lambda: app.worker.busy == 0)
+            check(app.settings.raid_on(RID) and RID in open(os.path.join(folder, "Data.lua"), encoding="utf-8").read(),
+                  "window: pasting a switched-off raid sends it again")
             for page in ("settings", "about", "raids"):
                 app.show_page(page)
                 check(app.pages[page].winfo_manager() == "pack", f"window: {page} page shows")
