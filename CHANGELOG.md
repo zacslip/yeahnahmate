@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.0
+
+- Chat: guildies' lines in General, Trade and the other public channels now start with the guild's owl, so you can see who's in the guild. Only on your screen: names and words aren't changed and nothing is sent. Turn it off in Settings > General > **Mark guildies in chat**.
+- Raids: boss pulls now note how the game's damage meter cut each fight, to work out why a wipe sometimes gets no damage and healing numbers. Nothing changes on the stats yet.
+
 ## 0.37.1
 
 - Settings > Professions: new switch **Our tab on the profession window**. Untick it to take everything Yeah Nah Mate adds off the game's profession window (our tab, the numbers on the profession tabs, the counts beside recipes and the lines on the overview page). Tick it to bring them back, no reload needed.
