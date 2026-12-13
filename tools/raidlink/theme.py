@@ -44,7 +44,7 @@ TEXT_ON = {
     "text3": ("sidebar", "window", "input", "card", "hover"),
     "gold": ("sidebar", "window", "card", "hover"),
     "ok": ("window", "card"),
-    "warn": ("window", "card"),
+    "warn": ("window", "card", "hover"),
     "bad": ("window", "card", "input"),
 }
 SPACE = 4                       # the grid: every gap is a multiple of this
@@ -173,11 +173,12 @@ def setup(root):
         "CardTitle.TLabel": ("card", "text", "card"), "Card.TLabel": ("card", "text2", "body"),
         "CardHint.TLabel": ("card", "text3", "small"), "CardGood.TLabel": ("card", "ok", "small"),
         "CardPastTitle.TLabel": ("card", "text2", "card"), "CardBad.TLabel": ("card", "bad", "body"),
+        "CardWarn.TLabel": ("card", "warn", "small"),
     }
     for name, (bg, fg, font) in labels.items():
         s.configure(name, background=C[bg], foreground=C[fg], font=f[font])
     for name, bg in (("CardTitle.TLabel", "hover"), ("Card.TLabel", "hover"), ("CardHint.TLabel", "hover"),
-                     ("CardGood.TLabel", "hover"), ("CardPastTitle.TLabel", "hover")):
+                     ("CardGood.TLabel", "hover"), ("CardPastTitle.TLabel", "hover"), ("CardWarn.TLabel", "hover")):
         s.configure("Hover" + name, background=C[bg], foreground=s.lookup(name, "foreground"),
                     font=s.lookup(name, "font"))
 
@@ -214,6 +215,25 @@ def setup(root):
     s.map("TEntry", bordercolor=[("focus", C["gold"])], lightcolor=[("focus", C["input"])],
           foreground=[("disabled", C["disabled"])])
     s.configure("Hint.TEntry", foreground=C["text3"])
+
+    # Tick boxes: our own images with a real tick (Tk's clam draws an X, which reads as "no"), gold when
+    # ticked. Made by make_icons.py.
+    import tkinter as tk
+    try:
+        img = {n: tk.PhotoImage(master=root, file=os.path.join(ASSETS, f"{n}.png"))
+               for n in ("check_off", "check_off_hover", "check_on", "check_on_hover")}
+        root._check_images = img            # Tk forgets images nothing in Python holds
+        s.element_create("Ynm.Checkbutton.indicator", "image", img["check_off"],
+                         ("selected", "active", img["check_on_hover"]), ("selected", img["check_on"]),
+                         ("active", img["check_off_hover"]), sticky="")
+        s.layout("TCheckbutton", [("Checkbutton.padding", {"sticky": "nswe", "children": [
+            ("Ynm.Checkbutton.indicator", {"side": "left", "sticky": ""}),
+            ("Checkbutton.focus", {"side": "left", "sticky": "w", "children": [
+                ("Checkbutton.label", {"sticky": "nswe"})]})]})])
+    except tk.TclError:
+        pass                                # images missing: Tk's own box still works
+    s.configure("TCheckbutton", background=C["window"], foreground=C["text"], font=f["body"], padding=(0, SPACE))
+    s.map("TCheckbutton", background=[("active", C["window"])], foreground=[("disabled", C["disabled"])])
 
     # Scroll bar: thin and quiet.
     s.configure("Vertical.TScrollbar", background=C["hover"], troughcolor=C["window"], bordercolor=C["window"],

@@ -73,7 +73,8 @@ USER_AGENT = "YeahNahMate-RaidLink/1"
 FOLDER = "YeahNahMateLink"
 INTERFACE = "16001"          # the same as YeahNahMate.toc
 DATA_VERSION = 1
-MAX_RAIDS = 12
+MAX_RAIDS = 12               # the addon takes this many (RaidTeams.lua MAX_RAIDS)
+MAX_KEPT = 30                # the app keeps more, so unticking a channel never pushes a raid out
 MAX_TEXT = 80                # longest name or title kept
 
 TOC = f"""## Interface: {INTERFACE}
@@ -361,12 +362,26 @@ def addons_folder():
     return os.path.join(wow_folder(), "Interface", "AddOns")
 
 
-class Store:
-    """The saved raids (raids.json beside Data.lua) and writing them out for the addon."""
+def pick(raids, limit, now=None):
+    """At most `limit` raids, soonest coming first, then the most recent finished ones; by start time."""
+    now = int(now if now is not None else time.time())
+    raids = list(raids)
+    coming = sorted((r for r in raids if r.get("start", 0) + PAST >= now), key=lambda r: r.get("start", 0))
+    past = sorted((r for r in raids if r.get("start", 0) + PAST < now), key=lambda r: -r.get("start", 0))
+    chosen = coming[:limit]
+    chosen += past[:limit - len(chosen)]
+    return sorted(chosen, key=lambda r: r.get("start", 0))
 
-    def __init__(self, folder):
+
+class Store:
+    """The saved raids (raids.json beside Data.lua) and writing them out for the addon.
+    Every raid read is kept in raids.json; Data.lua (what WoW sees) leaves out the channels in `skip`
+    (the user's unticked channels), so ticking one back on brings its raids straight back."""
+
+    def __init__(self, folder, skip=None):
         self.folder = folder
         self.path = os.path.join(folder, "raids.json")
+        self.skip = set(skip or ())
 
     def load(self):
         try:
@@ -383,11 +398,14 @@ class Store:
         _write(os.path.join(self.folder, f"{FOLDER}.toc"), TOC)
         return new
 
+    def for_wow(self, raids, now=None):
+        return pick([r for r in raids if r.get("chan") not in self.skip], MAX_RAIDS, now)
+
     def save(self, raids, now=None):
-        raids = sorted(raids, key=lambda r: r.get("start", 0))[-MAX_RAIDS:]
+        raids = pick(raids, MAX_KEPT, now)
         self.install()
         _write(self.path, json.dumps(raids, ensure_ascii=False, indent=1))
-        _write(os.path.join(self.folder, "Data.lua"), data_lua(raids, now))
+        _write(os.path.join(self.folder, "Data.lua"), data_lua(self.for_wow(raids, now), now))
         return raids
 
 
@@ -501,8 +519,7 @@ def find_raids(store, key, getter=get_json, now=None):
             keep[rid] = raid_from(ev, comp, now)
         except (ValueError, OSError) as err:
             problems.append(f"{_text(e.get('title')) or rid}: {err}")
-    raids = sorted(keep.values(), key=lambda r: r.get("start", 0))[:MAX_RAIDS]
-    store.save(raids, now)
+    raids = store.save(list(keep.values()), now)
     log.info("Found %d coming raids on the server, %d problems.", len(raids), len(problems))
     return raids, problems
 
@@ -661,7 +678,8 @@ def main(argv):
         except (ValueError, OSError) as e:
             sys.exit(str(e))
         return
-    store = Store(os.path.join(addons_folder(), FOLDER))
+    import settings
+    store = Store(os.path.join(addons_folder(), FOLDER), settings.Settings().skip())
     if not os.path.isdir(os.path.dirname(store.folder)):
         sys.exit(f"WoW Forever's AddOns folder isn't at {os.path.dirname(store.folder)}.\n"
                  "Set WOW_FOREVER or tools/wow_path.txt (see tools/install.py).")

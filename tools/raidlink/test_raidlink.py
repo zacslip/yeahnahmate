@@ -328,7 +328,8 @@ def main():
 
         import theme as _theme
         import ui as _ui
-        for mod in (raidlink, secret, applog, _theme, _ui):
+        import settings as _settings
+        for mod in (raidlink, secret, applog, _theme, _ui, _settings):
             src = open(mod.__file__, encoding="utf-8").read()
             writes = [w for w in ("POST", "PUT", "PATCH", "DELETE", "data=", "urlopen", "http.client.HTTP")
                       if w in src.replace('"GET"', "").replace("http.client.HTTPException", "")
@@ -453,12 +454,63 @@ def main():
               "card counts like the addon: not Tentative, Bench or Absence (class or status)")
         check(ui.summary({"signups": [], "slots": []}) == "0 signed up · no comp yet", "card: nothing yet")
 
+        # Raid channels (Zacslip 14 Dec: tick boxes, keep the US raids): settings.json is read with care,
+        # new channels come in ticked, unticked ones stay saved but don't go to WoW.
+        import settings as settings_mod
+        spath = os.path.join(tmp, "set", "settings.json")
+        st = settings_mod.Settings(spath)
+        check(st.channels == {} and st.channels_off == set(), "settings: defaults when there's no file")
+        CH1, CH2 = "700000000000000001", "700000000000000002"
+        check(st.learn([{"chan": CH1, "channel": "OCE 20-Man"}, {"chan": CH2, "channel": "US 20-Man"},
+                        {"chan": "junk", "channel": "x"}]) and set(st.channels) == {CH1, CH2},
+              "settings: new channels learnt (bad ids ignored)")
+        check(st.is_on(CH1) and st.is_on(CH2), "settings: a new channel comes in ticked (US raids kept)")
+        st.set_on(CH2, False)
+        st.save()
+        st2 = settings_mod.Settings(spath)
+        check(st2.skip() == {CH2} and st2.channels[CH1] == "OCE 20-Man", "settings: ticks kept after a restart")
+        check(not st2.learn([{"chan": CH1, "channel": "OCE 20-Man"}]), "settings: a known channel isn't new")
+        for bad in ("not json", "[1, 2]", '{"channels": "x", "channels_off": {"a": 1}}',
+                    '{"channels": {"1": "short id"}, "channels_off": ["x", 5]}'):
+            open(spath, "w", encoding="utf-8").write(bad)
+            b = settings_mod.Settings(spath)
+            check(b.channels == {} and b.channels_off == set(), f"settings: a broken file gives defaults ({bad[:20]})")
+        check(not os.path.abspath(settings_mod.folder()).startswith(os.path.abspath(raidlink.ROOT)),
+              "settings: the real file isn't in the repo")
+
+        chstore = raidlink.Store(os.path.join(tmp, "chan", raidlink.FOLDER), skip={CH2})
+        mk = lambda i, ch, start: dict(raidlink.raid_from(dict(EVENT, id=i, channelId=ch, startTime=start),  # noqa: E731
+                                                          None, NOW), chan=ch)
+        rs = [mk(f"15000000000000001{i:02d}", CH1 if i % 2 else CH2, NOW + i * 3600) for i in range(20)]
+        chstore.save(rs, NOW)
+        lua2 = lupa.LuaRuntime(unpack_returned_tuples=True)
+        lua2.execute(open(os.path.join(chstore.folder, "Data.lua"), encoding="utf-8").read())
+        ids = [r.id for r in lua2.globals().YeahNahMateLinkData.raids.values()]
+        check(len(chstore.load()) == 20, "channels: every raid is kept in the app (unticked too)")
+        check(len(ids) == 10 and all(int(i[-2:]) % 2 for i in ids), "channels: WoW gets only the ticked channels")
+        chstore.skip = set()
+        chstore.save(chstore.load(), NOW)
+        lua2.execute(open(os.path.join(chstore.folder, "Data.lua"), encoding="utf-8").read())
+        ids = [r.id for r in lua2.globals().YeahNahMateLinkData.raids.values()]
+        check(len(ids) == raidlink.MAX_RAIDS and ids[0].endswith("00"),
+              "channels: ticked back on, its raids return; WoW gets the 12 soonest")
+        many = [mk(f"15000000000000002{i:02d}", CH1, NOW + (i - 20) * 3600 * 6) for i in range(40)]
+        kept = raidlink.pick(many, raidlink.MAX_RAIDS, NOW)
+        check(len(kept) == 12 and sum(r["start"] + raidlink.PAST >= NOW for r in kept) == 12,
+              "pick: coming raids first when there are more than 12")
+        few = raidlink.pick(many[:22], raidlink.MAX_RAIDS, NOW)
+        check(len(few) == 12 and few[-1]["start"] >= NOW - raidlink.PAST and few[0]["start"] < NOW,
+              "pick: then the most recent finished ones")
+
         # The real window, on Windows: builds, adds a raid on the worker, shows the banner after 3 tries.
         if sys.platform == "win32":
             import time as _time
+            CEVENT = dict(EVENT, channelId="700000000000000005", channelName="Test Raids")
             folder = os.path.join(tmp, "ui", raidlink.FOLDER)
             mem = secret.Keys(secret.MemoryVault())
-            app = ui.App(raidlink.Store(folder), mem, autostart=False, getter=getter(EVENT, COMP))
+            import settings as settings_mod
+            app = ui.App(raidlink.Store(folder), mem, autostart=False, getter=getter(CEVENT, COMP),
+                         settings=settings_mod.Settings(os.path.join(tmp, "ui", "settings.json")))
             app.root.withdraw()
 
             def pump(until, secs=5):
@@ -467,7 +519,7 @@ def main():
                     app.root.update()
                     _time.sleep(0.02)
                 return until()
-            check("No raids yet" in [w.cget("text") for card in app.list.inner.winfo_children()
+            check("Getting started" in [w.cget("text") for card in app.list.inner.winfo_children()
                                      for w in card.winfo_children() if isinstance(w, ui.ttk.Label)],
                   "window: empty list says how to start")
             app.link._in()
@@ -489,10 +541,27 @@ def main():
                 pump(lambda: app.worker.busy == 0)
             check(app.banner.winfo_manager() == "pack" and "hasn't answered" in app.banner_text.cget("text"),
                   "window: after 3 reads with no answer, the error banner")
-            app.getter = getter(EVENT, COMP)
+            app.getter = getter(CEVENT, COMP)
             app.read_now()
             pump(lambda: app.worker.busy == 0)
             check(app.banner.winfo_manager() == "", "window: Raid-Helper answers again, banner gone")
+            cid = raidlink.Store(folder).load()[0].get("chan")
+            check(cid in app.settings.channels and cid in app._chan_vars, "window: the raid's channel gets a tick box")
+            app.set_channel(cid, False)
+            pump(lambda: app.worker.busy == 0)
+            wow = open(os.path.join(folder, "Data.lua"), encoding="utf-8").read()
+            check(RID not in wow and len(raidlink.Store(folder).load()) == 1,
+                  "window: untick -> left out of WoW's file, still saved")
+            check(any("unticked" in w.cget("text") for card in app.list.inner.winfo_children()
+                      for w in card.winfo_children() if isinstance(w, ui.ttk.Label)),
+                  "window: the card says it isn't sent to WoW")
+            app.link._in()
+            app.link.insert(0, f"https://raid-helper.xyz/event/{RID}")
+            app.add_raid()
+            pump(lambda: app.worker.busy == 0 and "ticked again" in app.status.cget("text"))
+            pump(lambda: app.worker.busy == 0)
+            check(app.settings.is_on(cid) and RID in open(os.path.join(folder, "Data.lua"), encoding="utf-8").read(),
+                  "window: pasting a raid from an unticked channel ticks it back on")
             for page in ("settings", "about", "raids"):
                 app.show_page(page)
                 check(app.pages[page].winfo_manager() == "pack", f"window: {page} page shows")

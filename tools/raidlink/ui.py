@@ -13,11 +13,23 @@ import webbrowser
 from tkinter import ttk
 
 import raidlink
+import settings as settings_mod
 import theme
 from theme import C, SPACE
 
 log = raidlink.log
 GITHUB = "https://github.com/zacslip/yeahnahmate"
+GETTING_STARTED = (
+    "In Discord, find one of your guild's raid posts made by Raid-Helper.",
+    "Click Web View on the post. The raid opens in your web browser.",
+    "Copy the address from the top of the browser, paste it in the box above and click Add raid.",
+    "Restart WoW once so it finds the raids. After that, typing /reload in WoW picks up any changes.",
+)
+KEY_STEPS = (
+    "Ask someone who runs your Discord server to type /apikey in it. Raid-Helper gives them the key.",
+    "They send it to you in a private message.",
+    "Paste it in the box below and click Save key. Then delete the message: the key now lives only on this PC.",
+)
 POLL_MS = 100
 
 
@@ -87,8 +99,12 @@ def summary(r):
 
 
 class App:
-    def __init__(self, store, keys, moved=None, autostart=True, getter=None, every=None):
+    def __init__(self, store, keys, moved=None, autostart=True, getter=None, every=None, settings=None):
         self.store, self.keys = store, keys
+        self.settings = settings or settings_mod.Settings()
+        if self.settings.learn(store.load()):
+            self._save_settings()
+        store.skip = self.settings.skip()
         self.getter = getter or raidlink.get_json
         self.every = every or raidlink.EVERY
         self.retry = raidlink.Retry()
@@ -113,6 +129,7 @@ class App:
         self._build()
         self.show_page("raids")
         self.refresh_cards()
+        self.refresh_channels()
         if moved:
             self.set_status(moved, "ok")
         else:
@@ -245,35 +262,61 @@ class App:
             w.destroy()
         raids = sorted(self.store.load(), key=lambda r: r.get("start", 0))
         if not raids:
-            empty = ttk.Frame(inner, style="Card.TFrame", padding=SPACE * 5)
-            empty.pack(fill="x")
-            ttk.Label(empty, text="No raids yet", style="CardTitle.TLabel").pack(anchor="w")
-            ttk.Label(empty, style="Card.TLabel", wraplength=600, justify="left",
-                      text="Paste a raid's Web View link above. With the Raid-Helper API key (Settings), the app "
-                           "finds every coming raid by itself.").pack(anchor="w", pady=(SPACE, 0))
+            self._getting_started(inner)
             return
         coming, past = split(raids)
+        off = self.store.skip
         if coming:
             ttk.Label(inner, text="Coming up", style="Semi.TLabel").pack(anchor="w", pady=(0, SPACE * 2))
         for r in coming:
-            Card(inner, r, self.remove_raid).pack(fill="x", pady=(0, SPACE * 2))
+            Card(inner, r, self.remove_raid, off=r.get("chan") in off).pack(fill="x", pady=(0, SPACE * 2))
         if past:
             ttk.Label(inner, text="Finished", style="Semi.TLabel").pack(anchor="w", pady=(SPACE * 4, 0))
             ttk.Label(inner, text="Kept for 2 days, so raid records in WoW can still link to them.",
                       style="Hint.TLabel").pack(anchor="w", pady=(0, SPACE * 2))
         for r in past:
-            Card(inner, r, self.remove_raid, past=True).pack(fill="x", pady=(0, SPACE * 2))
+            Card(inner, r, self.remove_raid, past=True, off=r.get("chan") in off).pack(
+                fill="x", pady=(0, SPACE * 2))
         self.list.to_top()
+
+    def _getting_started(self, inner):
+        box = ttk.Frame(inner, style="Card.TFrame", padding=SPACE * 5)
+        box.pack(fill="x")
+        has_key = bool(self.keys.load())
+        ttk.Label(box, text="Getting started", style="CardTitle.TLabel").pack(anchor="w", pady=(0, SPACE * 2))
+        if has_key:
+            ttk.Label(box, style="Card.TLabel", wraplength=600, justify="left",
+                      text="Your API key is saved. Add one raid by its link (steps 1 to 3) so the app knows your "
+                           "Discord server. After that it finds every raid by itself.").pack(
+                anchor="w", pady=(0, SPACE * 3))
+        for n, text in enumerate(GETTING_STARTED, 1):
+            row = ttk.Frame(box, style="Card.TFrame")
+            row.pack(fill="x", pady=(0, SPACE * 2))
+            ttk.Label(row, text=f"{n}.", style="CardTitle.TLabel", width=3).pack(side="left", anchor="n")
+            ttk.Label(row, text=text, style="Card.TLabel", wraplength=560, justify="left").pack(
+                side="left", anchor="w")
+        if not has_key:
+            ttk.Label(box, style="CardHint.TLabel", wraplength=600, justify="left",
+                      text="Want every raid found by itself, with no links to paste? Ask a Discord admin for the "
+                           "Raid-Helper API key and put it in Settings.").pack(anchor="w", pady=(SPACE * 2, 0))
 
     # ------------------------------------------------------------------------------------------
     # Settings page
 
-    def _settings_page(self, page):
+    def _settings_page(self, outer):
+        scroller = Scroller(outer)
+        scroller.pack(fill="both", expand=True)
+        page = scroller.inner
         self._heading(page, "Settings", "Saved on this PC only.")
         self._section(page, "Raid-Helper API key",
-                      "Optional. With it, the app finds every coming raid on your Discord server by itself. "
-                      "Ask a Discord admin to run /apikey and send it to you. It's kept in Windows Credential "
-                      "Manager on this PC, never in a file, and the app only ever uses it to read.")
+                      "Optional. With the key, the app finds every coming raid on your Discord server by itself, "
+                      "so nobody has to paste links.")
+        for n, text in enumerate(KEY_STEPS, 1):
+            ttk.Label(page, text=f"{n}.  {text}", style="Muted.TLabel", wraplength=620, justify="left").pack(
+                anchor="w", pady=(0, SPACE))
+        ttk.Label(page, style="Hint.TLabel", wraplength=640, justify="left",
+                  text="The key is kept in Windows Credential Manager on this PC, never in a file. The app only "
+                       "ever uses it to read.").pack(anchor="w", pady=(SPACE * 2, SPACE * 4))
         ttk.Label(page, text="Paste the key here", style="Semi.TLabel").pack(anchor="w", pady=(0, SPACE * 2))
         row = ttk.Frame(page)
         row.pack(fill="x")
@@ -288,10 +331,65 @@ class App:
         self.key_msg.pack(anchor="w", pady=(SPACE * 2, SPACE * 6))
         self._show_key()
 
+        self._section(page, "Raid channels",
+                      "Raids from ticked channels go to WoW. Untick a channel to leave its raids out. They stay "
+                      "listed on the Raids page, so you can tick it back any time. New raid channels come in ticked.")
+        self.chan_box = ttk.Frame(page)
+        self.chan_box.pack(fill="x", pady=(0, SPACE * 6))
+
         self._section(page, "Where the raids go",
                       "The app writes them into this WoW addon folder. Yeah Nah Mate reads them when you log in "
                       "or type /reload.")
         ttk.Label(page, text=self.store.folder, style="Hint.TLabel", wraplength=640, justify="left").pack(anchor="w")
+
+    def refresh_channels(self):
+        for w in self.chan_box.winfo_children():
+            w.destroy()
+        chans = self.settings.channels
+        if not chans:
+            ttk.Label(self.chan_box, text="Channels show here once the first raid is read.",
+                      style="Hint.TLabel").pack(anchor="w")
+            return
+        coming, _ = split(self.store.load())
+        count = {}
+        for r in coming:
+            count[r.get("chan")] = count.get(r.get("chan"), 0) + 1
+        self._chan_vars = {}
+        for cid, name in sorted(chans.items(), key=lambda kv: (kv[1] or "~").lower()):
+            row = ttk.Frame(self.chan_box)
+            row.pack(fill="x", pady=(0, SPACE))
+            var = tk.BooleanVar(value=self.settings.is_on(cid))
+            self._chan_vars[cid] = var
+            ttk.Checkbutton(row, text=theme.display_text(name) or f"Channel {cid}", variable=var,
+                            command=lambda c=cid, v=var: self.set_channel(c, v.get())).pack(side="left")
+            n = count.get(cid, 0)
+            ttk.Label(row, text=f"{n} coming raid{'' if n == 1 else 's'}", style="Hint.TLabel").pack(
+                side="left", padx=(SPACE * 3, 0))
+
+    def set_channel(self, cid, on):
+        self.settings.set_on(cid, on)
+        self._save_settings()
+        self.store.skip = self.settings.skip()
+        self.worker.submit("rewrite", self._rewrite_job)
+        name = theme.display_text(self.settings.channels.get(cid)) or "That channel"
+        self.set_status(f"{name}: raids {'go to' if on else 'left out of'} WoW. In WoW, type /reload.", "ok")
+
+    def _rewrite_job(self):
+        """Write WoW's raid file again from the saved raids (after a tick changed)."""
+        self.store.save(self.store.load())
+        return True
+
+    def _save_settings(self):
+        try:
+            self.settings.save()
+        except OSError as e:
+            log.warning("Settings not saved: %s", e)
+
+    def _learn(self):
+        """After a read: remember new channels and show them."""
+        if self.settings.learn(self.store.load()):
+            self._save_settings()
+        self.refresh_channels()
 
     def _show_key(self):
         k = self.keys.load()
@@ -407,11 +505,24 @@ class App:
                 raid, first = value
                 self.link.clear()
                 then = "Restart WoW fully once so it finds the new addon." if first else "In WoW, type /reload."
-                self.set_status(f"Added {theme.display_text(raid['title'])}. {then}", "ok")
+                extra = ""
+                if raid.get("chan") in self.store.skip:
+                    self.settings.set_on(raid["chan"], True)
+                    self._save_settings()
+                    self.store.skip = self.settings.skip()
+                    self.worker.submit("rewrite", self._rewrite_job)
+                    extra = " Its channel was unticked in Settings, so it's ticked again."
+                self.set_status(f"Added {theme.display_text(raid['title'])}.{extra} {then}", "ok")
+                self._learn()
             else:
                 self.link_msg.configure(text=value)
                 self.set_status("Couldn't add that raid.", "bad")
             self.refresh_cards()
+        elif name == "rewrite":
+            if ok:
+                self.refresh_cards()
+            else:
+                self.set_status(value, "bad")
         elif name == "remove":
             self.refresh_cards()
             self.set_status("Raid removed. In WoW, type /reload." if ok and value else
@@ -436,6 +547,7 @@ class App:
                 self.set_status(f"Raid-Helper didn't answer. Trying again at {raidlink.clock(now + wait)}.", "warn")
             self.show_banner(self.retry.error())
             self.refresh_cards()
+            self._learn()
             self.when_label.configure(text=(f"Last read {raidlink.clock(self.last)} · " if self.last else "")
                                       + f"next {raidlink.clock(now + wait)}")
             self.timer = self.root.after(int(wait * 1000), self.read_now)
@@ -519,7 +631,7 @@ class Scroller(ttk.Frame):
 class Card(ttk.Frame):
     """One raid: title, when and who leads, sign-ups and comp, and a Remove button. Lights up on hover."""
 
-    def __init__(self, parent, raid, on_remove, past=False):
+    def __init__(self, parent, raid, on_remove, past=False, off=False):
         super().__init__(parent, style="Card.TFrame", padding=(SPACE * 5, SPACE * 4))
         self.labels = []
         top = ttk.Frame(self, style="Card.TFrame")
@@ -533,6 +645,10 @@ class Card(ttk.Frame):
         line = when(raid.get("start")) + (f" · led by {leader}" if leader else "")
         self._label(self, line, "Card.TLabel").pack(anchor="w", pady=(SPACE, 0))
         self._label(self, summary(raid), "CardHint.TLabel").pack(anchor="w", pady=(SPACE, 0))
+        if off:
+            channel = theme.display_text(raid.get("channel")) or "its channel"
+            self._label(self, f"Not sent to WoW: {channel} is unticked in Settings.", "CardWarn.TLabel").pack(
+                anchor="w", pady=(SPACE, 0))
         for w in [self, top] + self.labels:
             w.bind("<Enter>", lambda e: self._hover(True), add="+")
             w.bind("<Leave>", lambda e: self._hover(False), add="+")
