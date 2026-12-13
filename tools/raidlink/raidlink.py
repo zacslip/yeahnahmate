@@ -521,6 +521,41 @@ def next_wait(every, fails):
     return min(RETRY[min(fails, len(RETRY)) - 1], every)
 
 
+# Zacslip 14 Dec: "sooner. but after a few goes it should come up with some error text."
+WARN_AFTER = 3                  # tries in a row with no answer (about 8 minutes) before the error text
+
+
+class Retry:
+    """Counts timed reads in a row that Raid-Helper didn't answer, for the timer and the error text."""
+
+    def __init__(self):
+        self.fails = 0
+        self.since = None           # when the first unanswered read in this run was
+
+    def done(self, reached, now=None):
+        now = time.time() if now is None else now
+        if reached:
+            if self.fails >= WARN_AFTER:
+                log.info("Raid-Helper answers again.")
+            self.fails, self.since = 0, None
+            return
+        self.fails += 1
+        self.since = self.since or now
+        if self.fails == WARN_AFTER:
+            log.warning("Raid-Helper hasn't answered %d times in a row.", self.fails)
+
+    def wait(self, every):
+        return next_wait(every, self.fails)
+
+    def error(self):
+        """The error text once it's been a few tries, else None."""
+        if self.fails < WARN_AFTER:
+            return None
+        return (f"Raid-Helper hasn't answered since {clock(self.since)} ({self.fails} tries). The raids in WoW "
+                "may be out of date. Check this PC's internet connection; if that's fine, Raid-Helper may be "
+                "down for a while. The app keeps trying every 10 minutes by itself.")
+
+
 class _Counted:
     """Wraps a getter to tell whether Raid-Helper really answered at least once."""
 
@@ -566,16 +601,17 @@ def clock(t):
 
 def watch(store, keys, every=EVERY, sleep=time.sleep, rounds=None, getter=get_json, out=print):
     """Read Discord now and then every `every` seconds, without the window (Ctrl+C stops it)."""
-    done = fails = 0
+    done = 0
+    retry = Retry()
     while rounds is None or done < rounds:
         raids, problems, reached = timed_read(store, keys.load(), getter)
-        fails = 0 if reached else fails + 1
-        wait = next_wait(every, fails)
+        retry.done(reached)
+        wait = retry.wait(every)
         now = time.time()
         if reached:
             out(f"{clock(now)}: {len(raids)} raids read. Next read {clock(now + wait)}. In game: Reload to share.")
         else:
-            out(f"{clock(now)}: Raid-Helper didn't answer. Trying again at {clock(now + wait)}.")
+            out(retry.error() or f"{clock(now)}: Raid-Helper didn't answer. Trying again at {clock(now + wait)}.")
         for p in problems:
             out("Problem: " + p)
         done += 1
@@ -720,7 +756,7 @@ def window(store, keys, moved=None):
     timed = ttk.Label(frm, text="", wraplength=680, justify="left")
     timed.pack(anchor="w", pady=(8, 0))
     results = queue.Queue()
-    fails = [0]
+    retry = Retry()
 
     def start_read():
         def work():
@@ -738,15 +774,16 @@ def window(store, keys, moved=None):
         except queue.Empty:
             pass
         else:
-            fails[0] = 0 if reached else fails[0] + 1
-            wait = next_wait(EVERY, fails[0])
+            retry.done(reached)
+            wait = retry.wait(EVERY)
             now = time.time()
             show(("Problems: " + "; ".join(dict.fromkeys(problems))) if problems else "")
             if reached:
                 timed.config(text=f"Read Discord at {clock(now)} ({len(raids)} raids). Next read "
                                   f"{clock(now + wait)}. In game: click Reload to share on the Raids tab.")
             else:
-                timed.config(text=f"Raid-Helper didn't answer at {clock(now)}. Trying again at {clock(now + wait)}.")
+                timed.config(text=retry.error() or
+                             f"Raid-Helper didn't answer at {clock(now)}. Trying again at {clock(now + wait)}.")
             root.after(wait * 1000, start_read)
         root.after(500, poll)
 

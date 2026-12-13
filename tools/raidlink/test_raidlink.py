@@ -387,6 +387,20 @@ def main():
         lines, naps = [], []
         raidlink.watch(store3, Keys(), every=1800, sleep=naps.append, rounds=3, getter=offline, out=lines.append)
         check(naps == [60, 120] and "Trying again" in lines[0], "watch: offline tries again sooner")
+        lines, naps = [], []
+        raidlink.watch(store3, Keys(), every=1800, sleep=naps.append, rounds=4, getter=offline, out=lines.append)
+        said = [x for x in lines if not x.startswith("Problem: ")]
+        check(naps == [60, 120, 300] and "Trying again" in said[1] and "hasn't answered since" in said[2]
+              and "out of date" in said[3], "watch: after 3 tries with no answer, the error text")
+        r = raidlink.Retry()
+        for t in (100, 160, 280):
+            check(r.error() is None, "no error text before 3 tries")
+            r.done(False, now=t)
+        check(r.error() and raidlink.clock(100) in r.error() and "3 tries" in r.error(),
+              "the error text says since when and how many tries")
+        r.done(True)
+        check(r.error() is None and r.fails == 0 and r.wait(1800) == 1800,
+              "Raid-Helper answers: error gone, normal timer")
 
         # The log: the key never in it, even if code tried to write it.
         log = applog.get()
