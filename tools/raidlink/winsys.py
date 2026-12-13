@@ -6,6 +6,7 @@
 
 Everything does nothing (and says so) off Windows, so the tests run anywhere.
 """
+import ntpath
 import os
 import queue
 import sys
@@ -28,9 +29,9 @@ def start_command(executable=None, script=None, frozen=None):
     exe = executable or sys.executable
     if frozen:
         return f'"{exe}" {BACKGROUND}'
-    folder, name = os.path.split(exe)
+    folder, name = ntpath.split(exe)          # a Windows command: Windows path rules, wherever this runs
     if name.lower() == "python.exe":
-        exe = os.path.join(folder, "pythonw.exe")
+        exe = ntpath.join(folder, "pythonw.exe")
     script = script or os.path.join(os.path.dirname(os.path.abspath(__file__)), "raidlink.py")
     return f'"{exe}" "{script}" {BACKGROUND}'
 
