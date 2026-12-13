@@ -326,10 +326,13 @@ def main():
             srv.shutdown()
             srv.server_close()
 
-        for mod in (raidlink, secret, applog):
+        import theme as _theme
+        import ui as _ui
+        for mod in (raidlink, secret, applog, _theme, _ui):
             src = open(mod.__file__, encoding="utf-8").read()
             writes = [w for w in ("POST", "PUT", "PATCH", "DELETE", "data=", "urlopen", "http.client.HTTP")
-                      if w in src.replace('"GET"', "").replace("http.client.HTTPException", "")]
+                      if w in src.replace('"GET"', "").replace("http.client.HTTPException", "")
+                      .replace('"WM_DELETE_WINDOW"', "")]
             check(writes == [], f"{os.path.basename(mod.__file__)} has no way to change anything "
                                 "(" + ", ".join(writes) + ")")
 
@@ -420,6 +423,82 @@ def main():
               "the real log isn't in the repo")
         check(applog.setup(os.path.join(tmp, "logs")) == logpath and len(log.handlers) == 1,
               "starting the log twice doesn't write lines twice")
+
+        # The look (theme.py): every text colour readable on every background it's used on (WCAG AA 4.5:1),
+        # borders of things you use 3:1, and the gold button's text.
+        import theme
+        for fg, bgs in theme.TEXT_ON.items():
+            for bg in bgs:
+                c = theme.contrast(theme.C[fg], theme.C[bg])
+                check(c >= 4.5, f"contrast {fg} on {bg}: {c:.2f}")
+        for bg in ("window", "input", "card", "hover"):
+            c = theme.contrast(theme.C["border"], theme.C[bg])
+            check(c >= 3, f"border on {bg}: {c:.2f}")
+        for bg in ("gold", "gold_hover", "gold_down"):
+            check(theme.contrast(theme.C["on_gold"], theme.C[bg]) >= 4.5, f"text on the {bg} button")
+        check(theme.display_text("Raid \U0001f409 night ⚔") == "Raid  night ⚔",
+              "emoji Tk can't draw are dropped, other letters kept")
+
+        import ui
+        raidsx = [{"id": "a", "start": NOW - 4 * 3600}, {"id": "b", "start": NOW - 3600},
+                  {"id": "c", "start": NOW + 86400}, {"id": "d", "start": NOW - 86400}]
+        coming, past = ui.split(raidsx, now=NOW)
+        check([r["id"] for r in coming] == ["b", "c"] and [r["id"] for r in past] == ["a", "d"],
+              "coming raids soonest first (one that began within 3 hours still counts), finished newest first")
+        r = {"signups": [{"c": "Warrior", "st": "primary"}, {"c": "Tentative", "st": "primary"},
+                         {"c": "Absence", "st": "primary"}, {"c": "Bench", "st": "primary"},
+                         {"c": "Priest", "st": "absence"}, {"c": "Mage", "st": "primary"}],
+             "slots": [{"g": 1}, {"g": 3}]}
+        check(ui.summary(r) == "2 signed up · 1 tentative · comp: groups 1–3",
+              "card counts like the addon: not Tentative, Bench or Absence (class or status)")
+        check(ui.summary({"signups": [], "slots": []}) == "0 signed up · no comp yet", "card: nothing yet")
+
+        # The real window, on Windows: builds, adds a raid on the worker, shows the banner after 3 tries.
+        if sys.platform == "win32":
+            import time as _time
+            folder = os.path.join(tmp, "ui", raidlink.FOLDER)
+            mem = secret.Keys(secret.MemoryVault())
+            app = ui.App(raidlink.Store(folder), mem, autostart=False, getter=getter(EVENT, COMP))
+            app.root.withdraw()
+
+            def pump(until, secs=5):
+                end = _time.time() + secs
+                while _time.time() < end and not until():
+                    app.root.update()
+                    _time.sleep(0.02)
+                return until()
+            check("No raids yet" in [w.cget("text") for card in app.list.inner.winfo_children()
+                                     for w in card.winfo_children() if isinstance(w, ui.ttk.Label)],
+                  "window: empty list says how to start")
+            app.link._in()
+            app.link.insert(0, "not a link")
+            app.add_raid()
+            check("isn't a Raid-Helper link" in app.link_msg.cget("text") and app.worker.busy == 0,
+                  "window: a bad link is caught before reading anything")
+            app.link.clear()
+            app.link._in()
+            app.link.insert(0, f"https://raid-helper.xyz/event/{RID}")
+            app.add_raid()
+            check(pump(lambda: app.worker.busy == 0 and "Added" in app.status.cget("text")),
+                  "window: Add raid reads on the worker and says what to do in WoW")
+            check(app.add_btn.instate(["!disabled"]) and len(raidlink.Store(folder).load()) == 1,
+                  "window: buttons back on, raid saved")
+            app.getter = offline
+            for _ in range(3):
+                app.read_now()
+                pump(lambda: app.worker.busy == 0)
+            check(app.banner.winfo_manager() == "pack" and "hasn't answered" in app.banner_text.cget("text"),
+                  "window: after 3 reads with no answer, the error banner")
+            app.getter = getter(EVENT, COMP)
+            app.read_now()
+            pump(lambda: app.worker.busy == 0)
+            check(app.banner.winfo_manager() == "", "window: Raid-Helper answers again, banner gone")
+            for page in ("settings", "about", "raids"):
+                app.show_page(page)
+                check(app.pages[page].winfo_manager() == "pack", f"window: {page} page shows")
+            app.close()
+        else:
+            print("SKIP the window (not Windows)")
 
         # The real Windows Credential Manager, under a test name that's deleted again.
         if sys.platform == "win32":

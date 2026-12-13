@@ -1,0 +1,598 @@
+"""YNM Raid Link's window: Raids, Settings and About pages, dark (theme.py).
+
+Everything that reads Raid-Helper or writes the raids runs on ONE worker thread, one job at a time, so
+the window never freezes and two reads can never write Data.lua at once. The window only shows results.
+"""
+import os
+import queue
+import sys
+import threading
+import time
+import tkinter as tk
+import webbrowser
+from tkinter import ttk
+
+import raidlink
+import theme
+from theme import C, SPACE
+
+log = raidlink.log
+GITHUB = "https://github.com/zacslip/yeahnahmate"
+POLL_MS = 100
+
+
+class Worker:
+    """One background thread running jobs in order. Each result comes back through `results`."""
+
+    def __init__(self):
+        self.jobs = queue.Queue()
+        self.results = queue.Queue()
+        self.busy = 0
+        threading.Thread(target=self._run, daemon=True, name="raidlink-worker").start()
+
+    def submit(self, name, fn, *args):
+        self.busy += 1
+        self.jobs.put((name, fn, args))
+
+    def _run(self):
+        while True:
+            name, fn, args = self.jobs.get()
+            try:
+                self.results.put((name, True, fn(*args)))
+            except (ValueError, OSError) as e:          # plain messages from raidlink
+                self.results.put((name, False, str(e)))
+            except Exception:                           # never let the worker die
+                log.exception("Job %s failed.", name)
+                self.results.put((name, False, "Something went wrong. It's in the log (About > Open log folder)."))
+
+
+def when(start):
+    if not start:
+        return "Time not set"
+    t = time.localtime(start)
+    return time.strftime("%a %d %b", t) + " · " + raidlink.clock(start)
+
+
+def split(raids, now=None):
+    """(coming, finished): coming soonest first, finished newest first. A raid counts as coming until
+    3 hours after its start (raidlink.PAST), like the addon."""
+    now = time.time() if now is None else now
+    coming = sorted((r for r in raids if r.get("start", 0) + raidlink.PAST >= now), key=lambda r: r.get("start", 0))
+    past = sorted((r for r in raids if r.get("start", 0) + raidlink.PAST < now), key=lambda r: -r.get("start", 0))
+    return coming, past
+
+
+NOT_IN = {"absence", "tentative", "bench"}     # Raid-Helper puts these in the class (or the status)
+
+
+def kind(s):
+    for v in (s.get("c"), s.get("st")):
+        if (v or "").lower() in NOT_IN:
+            return v.lower()
+    return "in"
+
+
+def summary(r):
+    """The card's last line: signed up (the addon's rule: not Tentative, Bench or Absence), maybe, comp."""
+    kinds = [kind(s) for s in r.get("signups", [])]
+    parts = [f"{kinds.count('in')} signed up"]
+    if kinds.count("tentative"):
+        parts.append(f"{kinds.count('tentative')} tentative")
+    groups = sorted({s["g"] for s in r.get("slots", []) if s.get("g")})
+    if groups:
+        parts.append(f"comp: groups {groups[0]}–{groups[-1]}" if len(groups) > 1 else f"comp: group {groups[0]}")
+    else:
+        parts.append("no comp yet")
+    return " · ".join(parts)
+
+
+class App:
+    def __init__(self, store, keys, moved=None, autostart=True, getter=None, every=None):
+        self.store, self.keys = store, keys
+        self.getter = getter or raidlink.get_json
+        self.every = every or raidlink.EVERY
+        self.retry = raidlink.Retry()
+        self.worker = Worker()
+        self.timer = None
+        self.last = None            # time of the last answered read
+        self.closed = False
+
+        theme.windows_setup()
+        self.root = root = tk.Tk()
+        root.withdraw()
+        root.title("YNM Raid Link")
+        self.f = theme.setup(root)
+        theme.icon(root)
+        w, h = 940, 640
+        root.minsize(780, 520)
+        x = max(0, (root.winfo_screenwidth() - w) // 2)
+        y = max(0, (root.winfo_screenheight() - h) // 3)
+        root.geometry(f"{w}x{h}+{x}+{y}")
+        root.protocol("WM_DELETE_WINDOW", self.close)
+
+        self._build()
+        self.show_page("raids")
+        self.refresh_cards()
+        if moved:
+            self.set_status(moved, "ok")
+        else:
+            self.set_status("Ready.", "idle")
+        root.after(POLL_MS, self._poll)
+        if autostart:
+            root.after(800, self.read_now)
+        theme.dark_title_bar(root)
+        root.deiconify()
+
+    # ------------------------------------------------------------------------------------------
+    # Layout
+
+    def _build(self):
+        root = self.root
+        side = ttk.Frame(root, style="Side.TFrame", width=208)
+        side.pack(side="left", fill="y")
+        side.pack_propagate(False)
+        brand = ttk.Frame(side, style="Side.TFrame")
+        brand.pack(fill="x", padx=SPACE * 4, pady=(SPACE * 5, SPACE * 6))
+        try:
+            self._logo = tk.PhotoImage(file=os.path.join(theme.ASSETS, "crest48.png"))
+            ttk.Label(brand, image=self._logo, style="Side.TLabel").pack(side="left")
+        except tk.TclError:
+            pass
+        names = ttk.Frame(brand, style="Side.TFrame")
+        names.pack(side="left", padx=(SPACE * 3, 0))
+        ttk.Label(names, text="Raid Link", style="Side.TLabel").pack(anchor="w")
+        ttk.Label(names, text="Yeah Nah Mate", style="SideHint.TLabel").pack(anchor="w")
+
+        self.nav = {}
+        for key, text in (("raids", "Raids"), ("settings", "Settings"), ("about", "About")):
+            b = ttk.Button(side, text=text, style="Nav.TButton", command=lambda k=key: self.show_page(k),
+                           takefocus=True)
+            b.pack(fill="x", padx=SPACE * 2, pady=1)
+            self.nav[key] = b
+        ttk.Label(side, text=f"Version {raidlink.VERSION}", style="SideHint.TLabel").pack(
+            side="bottom", anchor="w", padx=SPACE * 4, pady=SPACE * 4)
+
+        main = ttk.Frame(root)
+        main.pack(side="left", fill="both", expand=True)
+        # Status line along the bottom.
+        bar = ttk.Frame(main)
+        bar.pack(side="bottom", fill="x", padx=SPACE * 6, pady=(0, SPACE * 4))
+        tk.Frame(main, height=1, bg=C["line"]).pack(side="bottom", fill="x", padx=SPACE * 6, pady=(0, SPACE * 3))
+        self.dot = tk.Canvas(bar, width=10, height=10, highlightthickness=0, bg=C["window"])
+        self.dot.pack(side="left", anchor="n", padx=(0, SPACE * 2), pady=(6, 0))
+        self.dot_id = self.dot.create_oval(1, 1, 9, 9, fill=C["text3"], outline="")
+        self.when_label = ttk.Label(bar, text="", style="Hint.TLabel")
+        self.when_label.pack(side="right", anchor="n", padx=(SPACE * 4, 0), pady=(2, 0))
+        self.status = ttk.Label(bar, text="", style="Muted.TLabel", justify="left")
+        self.status.pack(side="left", fill="x", expand=True)
+        # Wrap the status to the room it has, so it never runs into "Last read".
+        self.status.bind("<Configure>", lambda e: self.status.configure(wraplength=max(200, e.width - 4)))
+
+        self.pages = {}
+        holder = ttk.Frame(main)
+        holder.pack(fill="both", expand=True, padx=SPACE * 6, pady=(SPACE * 5, SPACE * 3))
+        for key, build in (("raids", self._raids_page), ("settings", self._settings_page),
+                           ("about", self._about_page)):
+            page = ttk.Frame(holder)
+            build(page)
+            self.pages[key] = page
+
+    def show_page(self, key):
+        for k, page in self.pages.items():
+            page.pack_forget()
+            self.nav[k].configure(style="NavOn.TButton" if k == key else "Nav.TButton")
+        self.pages[key].pack(fill="both", expand=True)
+        self.page = key
+
+    def _heading(self, page, title, sub):
+        ttk.Label(page, text=title, style="Title.TLabel").pack(anchor="w")
+        ttk.Label(page, text=sub, style="Muted.TLabel", wraplength=640, justify="left").pack(
+            anchor="w", pady=(SPACE, SPACE * 5))
+
+    def _section(self, page, title, text=None):
+        ttk.Label(page, text=title, style="Subtitle.TLabel").pack(anchor="w", pady=(SPACE * 2, SPACE))
+        if text:
+            ttk.Label(page, text=text, style="Muted.TLabel", wraplength=640, justify="left").pack(
+                anchor="w", pady=(0, SPACE * 3))
+
+    # ------------------------------------------------------------------------------------------
+    # Raids page
+
+    def _raids_page(self, page):
+        top = ttk.Frame(page)
+        top.pack(fill="x")
+        head = ttk.Frame(top)
+        head.pack(side="left", fill="x", expand=True)
+        ttk.Label(head, text="Raids", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(head, text="Your guild's raids from Raid-Helper in Discord, ready for Yeah Nah Mate in WoW.",
+                  style="Muted.TLabel").pack(anchor="w", pady=(SPACE, 0))
+        self.read_btn = ttk.Button(top, text="Read now", command=self.read_now)
+        self.read_btn.pack(side="right", anchor="n", pady=(SPACE * 2, 0))
+
+        ttk.Label(page, text="Add a raid: paste its Web View link from the raid's post in Discord",
+                  style="Semi.TLabel").pack(anchor="w", pady=(SPACE * 6, SPACE * 2))
+        row = ttk.Frame(page)
+        row.pack(fill="x")
+        self.link = HintEntry(row, "https://raid-helper.xyz/event/...")
+        self.link.pack(side="left", fill="x", expand=True)
+        self.link.bind("<Return>", lambda e: self.add_raid())
+        self.add_btn = ttk.Button(row, text="Add raid", style="Accent.TButton", command=self.add_raid)
+        self.add_btn.pack(side="left", padx=(SPACE * 2, 0))
+        self.link_msg = ttk.Label(page, text="", style="Bad.TLabel")
+        self.link_msg.pack(anchor="w", pady=(SPACE, SPACE * 3))
+
+        # A banner for a problem that lasts (Raid-Helper not answering), above the list.
+        self.banner = tk.Frame(page, bg=C["card"])
+        tk.Frame(self.banner, width=4, bg=C["bad"]).pack(side="left", fill="y")
+        self.banner_text = ttk.Label(self.banner, text="", style="CardBad.TLabel", justify="left")
+        self.banner_text.pack(side="left", fill="x", expand=True, padx=SPACE * 4, pady=SPACE * 3)
+        self.banner_text.bind("<Configure>", lambda e: self.banner_text.configure(wraplength=max(200, e.width - 4)))
+
+        self.list = Scroller(page)
+        self.list.pack(fill="both", expand=True)
+
+    def show_banner(self, text):
+        if text:
+            self.banner_text.configure(text=text)
+            if not self.banner.winfo_ismapped():
+                self.banner.pack(fill="x", pady=(0, SPACE * 3), before=self.list)
+        else:
+            self.banner.pack_forget()
+
+    def refresh_cards(self):
+        inner = self.list.inner
+        for w in inner.winfo_children():
+            w.destroy()
+        raids = sorted(self.store.load(), key=lambda r: r.get("start", 0))
+        if not raids:
+            empty = ttk.Frame(inner, style="Card.TFrame", padding=SPACE * 5)
+            empty.pack(fill="x")
+            ttk.Label(empty, text="No raids yet", style="CardTitle.TLabel").pack(anchor="w")
+            ttk.Label(empty, style="Card.TLabel", wraplength=600, justify="left",
+                      text="Paste a raid's Web View link above. With the Raid-Helper API key (Settings), the app "
+                           "finds every coming raid by itself.").pack(anchor="w", pady=(SPACE, 0))
+            return
+        coming, past = split(raids)
+        if coming:
+            ttk.Label(inner, text="Coming up", style="Semi.TLabel").pack(anchor="w", pady=(0, SPACE * 2))
+        for r in coming:
+            Card(inner, r, self.remove_raid).pack(fill="x", pady=(0, SPACE * 2))
+        if past:
+            ttk.Label(inner, text="Finished", style="Semi.TLabel").pack(anchor="w", pady=(SPACE * 4, 0))
+            ttk.Label(inner, text="Kept for 2 days, so raid records in WoW can still link to them.",
+                      style="Hint.TLabel").pack(anchor="w", pady=(0, SPACE * 2))
+        for r in past:
+            Card(inner, r, self.remove_raid, past=True).pack(fill="x", pady=(0, SPACE * 2))
+        self.list.to_top()
+
+    # ------------------------------------------------------------------------------------------
+    # Settings page
+
+    def _settings_page(self, page):
+        self._heading(page, "Settings", "Saved on this PC only.")
+        self._section(page, "Raid-Helper API key",
+                      "Optional. With it, the app finds every coming raid on your Discord server by itself. "
+                      "Ask a Discord admin to run /apikey and send it to you. It's kept in Windows Credential "
+                      "Manager on this PC, never in a file, and the app only ever uses it to read.")
+        ttk.Label(page, text="Paste the key here", style="Semi.TLabel").pack(anchor="w", pady=(0, SPACE * 2))
+        row = ttk.Frame(page)
+        row.pack(fill="x")
+        self.key_entry = ttk.Entry(row, show="•", width=48)
+        self.key_entry.pack(side="left")
+        self.key_entry.bind("<Return>", lambda e: self.save_key())
+        ttk.Button(row, text="Save key", style="Accent.TButton", command=self.save_key).pack(
+            side="left", padx=(SPACE * 2, 0))
+        self.key_remove = ttk.Button(row, text="Remove key", command=self.remove_key)
+        self.key_remove.pack(side="left", padx=(SPACE * 2, 0))
+        self.key_msg = ttk.Label(page, text="", style="Muted.TLabel", wraplength=640, justify="left")
+        self.key_msg.pack(anchor="w", pady=(SPACE * 2, SPACE * 6))
+        self._show_key()
+
+        self._section(page, "Where the raids go",
+                      "The app writes them into this WoW addon folder. Yeah Nah Mate reads them when you log in "
+                      "or type /reload.")
+        ttk.Label(page, text=self.store.folder, style="Hint.TLabel", wraplength=640, justify="left").pack(anchor="w")
+
+    def _show_key(self):
+        k = self.keys.load()
+        self.key_msg.configure(text=self.keys.describe(), style="Good.TLabel" if k else "Muted.TLabel")
+        self.key_remove.state(["!disabled"] if k else ["disabled"])
+
+    def save_key(self):
+        try:
+            self.keys.save(self.key_entry.get())
+        except (ValueError, OSError) as e:
+            self.key_msg.configure(text=str(e), style="Bad.TLabel")
+            return
+        self.key_entry.delete(0, "end")
+        log.info("API key saved.")
+        self._show_key()
+        self.key_msg.configure(text=self.keys.describe() + " You can delete the message it came in now.")
+        self.read_now()
+
+    def remove_key(self):
+        if not confirm(self.root, "Remove the API key?",
+                       "The app will only read the raids you've added by link. You can add the key again any time."):
+            return
+        try:
+            self.keys.clear()
+        except OSError as e:
+            self.key_msg.configure(text=str(e), style="Bad.TLabel")
+            return
+        log.info("API key deleted.")
+        self._show_key()
+        self.key_msg.configure(text="Key removed from this PC.")
+
+    # ------------------------------------------------------------------------------------------
+    # About page
+
+    def _about_page(self, page):
+        self._heading(page, "About", f"YNM Raid Link {raidlink.VERSION}")
+        for text in ("Brings your guild's Raid-Helper raids from Discord into the Yeah Nah Mate addon, "
+                     "so raiders see the teams in WoW.",
+                     "It only ever reads. It never changes anything in Discord or Raid-Helper.",
+                     "Free and open source (MIT licence). Made with Python."):
+            ttk.Label(page, text=text, style="Muted.TLabel", wraplength=640, justify="left").pack(
+                anchor="w", pady=(0, SPACE * 2))
+        row = ttk.Frame(page)
+        row.pack(anchor="w", pady=(SPACE * 4, 0))
+        ttk.Button(row, text="Open log folder", command=self.open_logs).pack(side="left")
+        ttk.Button(row, text="Source code on GitHub", command=lambda: webbrowser.open(GITHUB)).pack(
+            side="left", padx=(SPACE * 2, 0))
+
+    def open_logs(self):
+        folder = raidlink.applog.log_folder()
+        os.makedirs(folder, exist_ok=True)
+        if sys.platform == "win32":
+            os.startfile(folder)        # noqa: S606  (opens Explorer on our own folder)
+
+    # ------------------------------------------------------------------------------------------
+    # Actions (all reads and writes go through the worker)
+
+    def busy(self, on):
+        for b in (self.read_btn, self.add_btn):
+            b.state(["disabled"] if on else ["!disabled"])
+
+    def add_raid(self):
+        text = self.link.value()
+        self.link_msg.configure(text="")
+        if not raidlink.raid_id(text):
+            self.link_msg.configure(text="That isn't a Raid-Helper link. Use the Web View link from the raid's post."
+                                    if text else "Paste a raid's Web View link first.")
+            self.link.focus_set()
+            return
+        first = not os.path.isfile(os.path.join(self.store.folder, f"{raidlink.FOLDER}.toc"))
+        self.busy(True)
+        self.set_status("Reading the raid from Raid-Helper...", "work")
+        self.worker.submit("add", self._add_job, text, first)
+
+    def _add_job(self, text, first):
+        return raidlink.add(self.store, text, self.getter), first
+
+    def remove_raid(self, raid):
+        title = theme.display_text(raid.get("title") or raid["id"])
+        if not confirm(self.root, "Remove this raid?",
+                       f"{title} will be taken off this list and out of WoW after your next /reload. "
+                       "If it's still on Discord, the next read with the API key brings it back."):
+            return
+        self.worker.submit("remove", raidlink.remove, self.store, raid["id"])
+
+    def read_now(self):
+        if self.closed:
+            return
+        if self.timer:
+            self.root.after_cancel(self.timer)
+            self.timer = None
+        self.busy(True)
+        self.set_status("Reading Raid-Helper...", "work")
+        self.worker.submit("read", raidlink.timed_read, self.store, self.keys.load(), self.getter)
+
+    def _poll(self):
+        if self.closed:
+            return
+        try:
+            while True:
+                name, ok, value = self.worker.results.get_nowait()
+                self.worker.busy -= 1
+                self._done(name, ok, value)
+        except queue.Empty:
+            pass
+        self.root.after(POLL_MS, self._poll)
+
+    def _done(self, name, ok, value):
+        if self.worker.busy == 0:
+            self.busy(False)
+        if name == "add":
+            if ok:
+                raid, first = value
+                self.link.clear()
+                then = "Restart WoW fully once so it finds the new addon." if first else "In WoW, type /reload."
+                self.set_status(f"Added {theme.display_text(raid['title'])}. {then}", "ok")
+            else:
+                self.link_msg.configure(text=value)
+                self.set_status("Couldn't add that raid.", "bad")
+            self.refresh_cards()
+        elif name == "remove":
+            self.refresh_cards()
+            self.set_status("Raid removed. In WoW, type /reload." if ok and value else
+                            (value if not ok else "That raid was already gone."), "ok" if ok else "bad")
+        elif name == "read":
+            if ok:
+                raids, problems, reached = value
+            else:
+                raids, problems, reached = [], [value], False
+            self.retry.done(reached)
+            now = time.time()
+            wait = self.retry.wait(self.every)
+            if reached:
+                self.last = now
+                if problems:
+                    self.set_status("Read, with problems: " + "; ".join(dict.fromkeys(problems)), "warn")
+                else:
+                    self.set_status(f"{len(raids)} raids read. In WoW, type /reload to see changes.", "ok")
+            elif self.retry.error():
+                self.set_status(f"Raid-Helper isn't answering. Next try {raidlink.clock(now + wait)}.", "bad")
+            else:
+                self.set_status(f"Raid-Helper didn't answer. Trying again at {raidlink.clock(now + wait)}.", "warn")
+            self.show_banner(self.retry.error())
+            self.refresh_cards()
+            self.when_label.configure(text=(f"Last read {raidlink.clock(self.last)} · " if self.last else "")
+                                      + f"next {raidlink.clock(now + wait)}")
+            self.timer = self.root.after(int(wait * 1000), self.read_now)
+
+    def set_status(self, text, kind="idle"):
+        colour = {"ok": C["ok"], "warn": C["warn"], "bad": C["bad"], "work": C["gold"]}.get(kind, C["text3"])
+        self.dot.itemconfigure(self.dot_id, fill=colour)
+        self.status.configure(text=theme.display_text(text),
+                              style={"bad": "Bad.TLabel", "warn": "Warn.TLabel"}.get(kind, "Muted.TLabel"))
+
+    def close(self):
+        self.closed = True
+        self.root.destroy()
+
+    def run(self):
+        self.root.mainloop()
+
+
+###################################################################################################
+# Pieces
+
+
+class HintEntry(ttk.Entry):
+    """A text box showing a grey hint while it's empty and not being typed in."""
+
+    def __init__(self, parent, hint, **kw):
+        super().__init__(parent, **kw)
+        self.hint, self.showing = hint, False
+        self.bind("<FocusIn>", self._in)
+        self.bind("<FocusOut>", self._out)
+        self._out()
+
+    def _in(self, _=None):
+        if self.showing:
+            self.delete(0, "end")
+            self.configure(style="TEntry")
+            self.showing = False
+
+    def _out(self, _=None):
+        if not self.get():
+            self.insert(0, self.hint)
+            self.configure(style="Hint.TEntry")
+            self.showing = True
+
+    def value(self):
+        return "" if self.showing else self.get().strip()
+
+    def clear(self):
+        self.delete(0, "end")
+        if self.focus_get() is not self:
+            self._out()
+
+
+class Scroller(ttk.Frame):
+    """A scrolling column (Tk has no scrolling frame of its own): a Canvas holding a frame."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.canvas = tk.Canvas(self, bg=C["window"], highlightthickness=0, bd=0)
+        self.bar = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
+        self.inner = ttk.Frame(self.canvas)
+        self.win = self.canvas.create_window(0, 0, window=self.inner, anchor="nw")
+        self.canvas.configure(yscrollcommand=self.bar.set)
+        self.canvas.pack(side="left", fill="both", expand=True)
+        self.bar.pack(side="right", fill="y", padx=(SPACE * 2, 0))
+        self.inner.bind("<Configure>", lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
+        self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(self.win, width=e.width))
+        self.bind_all("<MouseWheel>", self._wheel, add="+")
+
+    def _wheel(self, e):
+        w = self.winfo_containing(e.x_root, e.y_root)
+        while w is not None and w is not self:
+            w = w.master
+        if w is self and self.canvas.yview() != (0.0, 1.0):
+            self.canvas.yview_scroll(int(-e.delta / 120) * 3, "units")
+
+    def to_top(self):
+        self.canvas.yview_moveto(0)
+
+
+class Card(ttk.Frame):
+    """One raid: title, when and who leads, sign-ups and comp, and a Remove button. Lights up on hover."""
+
+    def __init__(self, parent, raid, on_remove, past=False):
+        super().__init__(parent, style="Card.TFrame", padding=(SPACE * 5, SPACE * 4))
+        self.labels = []
+        top = ttk.Frame(self, style="Card.TFrame")
+        top.pack(fill="x")
+        self.frames = [self, top]
+        self._label(top, theme.display_text(raid.get("title") or raid["id"]),
+                    "CardPastTitle.TLabel" if past else "CardTitle.TLabel").pack(side="left", anchor="w")
+        rm = ttk.Button(top, text="Remove", style="Small.TButton", command=lambda: on_remove(raid))
+        rm.pack(side="right")
+        leader = theme.display_text(raid.get("leader"))
+        line = when(raid.get("start")) + (f" · led by {leader}" if leader else "")
+        self._label(self, line, "Card.TLabel").pack(anchor="w", pady=(SPACE, 0))
+        self._label(self, summary(raid), "CardHint.TLabel").pack(anchor="w", pady=(SPACE, 0))
+        for w in [self, top] + self.labels:
+            w.bind("<Enter>", lambda e: self._hover(True), add="+")
+            w.bind("<Leave>", lambda e: self._hover(False), add="+")
+
+    def _label(self, parent, text, style):
+        lb = ttk.Label(parent, text=text, style=style)
+        self.labels.append(lb)
+        return lb
+
+    def _hover(self, on):
+        x, y = self.winfo_pointerxy()
+        inside = self.winfo_rootx() <= x < self.winfo_rootx() + self.winfo_width() and \
+            self.winfo_rooty() <= y < self.winfo_rooty() + self.winfo_height()
+        on = on or inside
+        for fr in self.frames:
+            fr.configure(style="Hover.TFrame" if on else "Card.TFrame")
+        for lb in self.labels:
+            base = lb.cget("style").replace("Hover", "")
+            lb.configure(style=("Hover" + base) if on else base)
+
+
+def confirm(root, title, text, yes="Remove", no="Cancel"):
+    """A dark yes/no box. Cancel is the safe default (Enter and Esc both cancel unless Remove has focus)."""
+    win = tk.Toplevel(root)
+    win.withdraw()
+    win.title(title)
+    win.transient(root)
+    win.resizable(False, False)
+    win.configure(background=C["card"])
+    answer = [False]
+    box = ttk.Frame(win, style="Card.TFrame", padding=SPACE * 6)
+    box.pack(fill="both", expand=True)
+    ttk.Label(box, text=title, style="CardTitle.TLabel").pack(anchor="w")
+    ttk.Label(box, text=text, style="Card.TLabel", wraplength=380, justify="left").pack(
+        anchor="w", pady=(SPACE * 2, SPACE * 6))
+    row = ttk.Frame(box, style="Card.TFrame")
+    row.pack(anchor="e")
+
+    def done(v):
+        answer[0] = v
+        win.grab_release()
+        win.destroy()
+    ok = ttk.Button(row, text=yes, command=lambda: done(True))
+    cancel = ttk.Button(row, text=no, style="Accent.TButton", command=lambda: done(False))
+    ok.pack(side="left")
+    cancel.pack(side="left", padx=(SPACE * 2, 0))
+    win.bind("<Escape>", lambda e: done(False))
+    win.bind("<Return>", lambda e: done(win.focus_get() is ok))
+    win.protocol("WM_DELETE_WINDOW", lambda: done(False))
+    win.update_idletasks()
+    x = root.winfo_rootx() + (root.winfo_width() - win.winfo_reqwidth()) // 2
+    y = root.winfo_rooty() + (root.winfo_height() - win.winfo_reqheight()) // 3
+    win.geometry(f"+{x}+{y}")
+    theme.dark_title_bar(win)
+    win.deiconify()
+    win.grab_set()
+    cancel.focus_set()
+    root.wait_window(win)
+    return answer[0]
+
+
+def run(store, keys, moved=None):
+    App(store, keys, moved).run()

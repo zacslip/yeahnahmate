@@ -4,7 +4,7 @@ WoW addons can't reach the internet, so this small app on one guildie's PC reads
 writes the raids into a tiny data-only addon, AddOns/YeahNahMateLink/Data.lua. Yeah Nah Mate reads it
 at log-in or /reload and shows the teams on Raids > Teams.
 
-    python tools/raidlink/raidlink.py                 the window: paste a raid's Web View link, Get
+    python tools/raidlink/raidlink.py                 the window (ui.py): Raids, Settings, About
     python tools/raidlink/raidlink.py add <link>      the same without the window
     python tools/raidlink/raidlink.py refresh         read every saved raid again
     python tools/raidlink/raidlink.py list            what's saved
@@ -67,6 +67,7 @@ import secret  # noqa: E402
 
 log = applog.get()
 
+VERSION = "0.2.0"            # the app's own version (not the addon's)
 API = "https://raid-helper.xyz/api/v4"
 USER_AGENT = "YeahNahMate-RaidLink/1"
 FOLDER = "YeahNahMateLink"
@@ -633,172 +634,6 @@ def describe(r):
     return f"{when}  {r.get('title') or r['id']}  ({len(r.get('signups', []))} signed up, {comp})"
 
 
-###################################################################################################
-# The window
-
-
-def window(store, keys, moved=None):
-    import queue
-    import threading
-    import tkinter as tk
-    from tkinter import ttk
-
-    root = tk.Tk()
-    root.title("YNM Raid Link")
-    root.geometry("720x460")
-    frm = ttk.Frame(root, padding=10)
-    frm.pack(fill="both", expand=True)
-
-    ttk.Label(frm, text="Paste a raid's Web View link from its Raid-Helper post in Discord:").pack(anchor="w")
-    row = ttk.Frame(frm)
-    row.pack(fill="x", pady=(4, 8))
-    link = ttk.Entry(row)
-    link.pack(side="left", fill="x", expand=True)
-    listbox = tk.Listbox(frm, height=10)
-    status = ttk.Label(frm, text="", wraplength=680, justify="left")
-    shown = []
-
-    def show(msg=""):
-        shown.clear()
-        listbox.delete(0, "end")
-        for r in store.load():
-            shown.append(r["id"])
-            listbox.insert("end", describe(r))
-        status.config(text=msg)
-
-    def busy(msg):
-        status.config(text=msg)
-        root.update_idletasks()
-
-    def on_get(_=None):
-        busy("Reading Raid-Helper...")
-        new = not os.path.isfile(os.path.join(store.folder, f"{FOLDER}.toc"))
-        try:
-            r = add(store, link.get())
-        except (ValueError, OSError) as e:
-            show(f"Couldn't read it: {e}")
-            return
-        link.delete(0, "end")
-        after = "Restart WoW fully (first time only)" if new else "In game type /reload"
-        show(f"Got {r['title']}. {after}, then open Raids > Teams.")
-
-    def on_refresh():
-        busy("Reading every raid again...")
-        _, problems = refresh(store)
-        show(("Problems: " + "; ".join(problems)) if problems else "All raids read again. In game type /reload.")
-
-    def on_find():
-        busy("Asking Raid-Helper for every coming raid...")
-        try:
-            raids, problems = find_raids(store, keys.load())
-        except (ValueError, OSError) as e:
-            show(f"Couldn't find raids: {e}")
-            return
-        msg = f"{len(raids)} raids. In game type /reload."
-        show(msg + ((" Problems: " + "; ".join(problems)) if problems else ""))
-
-    def on_remove():
-        sel = listbox.curselection()
-        if sel:
-            remove(store, shown[sel[0]])
-            show("Removed. In game type /reload.")
-
-    ttk.Button(row, text="Get", command=on_get).pack(side="left", padx=(6, 0))
-    link.bind("<Return>", on_get)
-    listbox.pack(fill="both", expand=True)
-    btns = ttk.Frame(frm)
-    btns.pack(fill="x", pady=6)
-    ttk.Button(btns, text="Read all again", command=on_refresh).pack(side="left")
-    ttk.Button(btns, text="Remove", command=on_remove).pack(side="left", padx=6)
-    ttk.Button(btns, text="Find all raids (needs the key)", command=on_find).pack(side="left")
-    status.pack(anchor="w")
-
-    # The API key box: hidden while typed, kept only on this PC.
-    keyBox = ttk.LabelFrame(frm, text="Raid-Helper API key (optional, from a Discord admin's /apikey)",
-                            padding=6)
-    keyBox.pack(fill="x", pady=(10, 0))
-    krow = ttk.Frame(keyBox)
-    krow.pack(fill="x")
-    keyEntry = ttk.Entry(krow, show="*")
-    keyEntry.pack(side="left", fill="x", expand=True)
-    keyStatus = ttk.Label(keyBox, text=keys.describe(), wraplength=680, justify="left")
-
-    def on_key_save(_=None):
-        try:
-            keys.save(keyEntry.get())
-        except (ValueError, OSError) as e:
-            keyStatus.config(text=str(e))
-            return
-        keyEntry.delete(0, "end")
-        log.info("API key saved.")
-        keyStatus.config(text=keys.describe() + " Kept in Windows Credential Manager on this PC. "
-                                                "You can delete the message it came in now.")
-
-    def on_key_clear():
-        keyEntry.delete(0, "end")
-        try:
-            gone = keys.clear()
-        except OSError as e:
-            keyStatus.config(text=str(e))
-            return
-        if gone:
-            log.info("API key deleted.")
-        keyStatus.config(text="Key deleted from this PC." if gone else keys.describe())
-
-    ttk.Button(krow, text="Save key", command=on_key_save).pack(side="left", padx=(6, 0))
-    ttk.Button(krow, text="Delete key", command=on_key_clear).pack(side="left", padx=(6, 0))
-    keyEntry.bind("<Return>", on_key_save)
-    keyStatus.pack(anchor="w", pady=(4, 0))
-
-    # Every 30 minutes while the window is open: read Discord again on a worker thread (the window
-    # stays usable), then show it here. WoW still needs Reload to share to pick it up. When Raid-Helper
-    # doesn't answer, the next read comes sooner (next_wait).
-    timed = ttk.Label(frm, text="", wraplength=680, justify="left")
-    timed.pack(anchor="w", pady=(8, 0))
-    results = queue.Queue()
-    retry = Retry()
-
-    def start_read():
-        def work():
-            try:
-                results.put(timed_read(store, keys.load()))
-            except Exception:               # never let the timer die
-                log.exception("The timed read failed.")
-                results.put(([], ["Something went wrong reading Raid-Helper. It's in the log."], False))
-        threading.Thread(target=work, daemon=True).start()
-        timed.config(text="Reading Discord again...")
-
-    def poll():
-        try:
-            raids, problems, reached = results.get_nowait()
-        except queue.Empty:
-            pass
-        else:
-            retry.done(reached)
-            wait = retry.wait(EVERY)
-            now = time.time()
-            show(("Problems: " + "; ".join(dict.fromkeys(problems))) if problems else "")
-            if reached:
-                timed.config(text=f"Read Discord at {clock(now)} ({len(raids)} raids). Next read "
-                                  f"{clock(now + wait)}. In game: click Reload to share on the Raids tab.")
-            else:
-                timed.config(text=retry.error() or
-                             f"Raid-Helper didn't answer at {clock(now)}. Trying again at {clock(now + wait)}.")
-            root.after(wait * 1000, start_read)
-        root.after(500, poll)
-
-    show(moved or f"Saving to {store.folder}")
-    link.focus()
-    # Started from another program, Windows opens it behind what's in front: lift it on top for a moment.
-    root.lift()
-    root.attributes("-topmost", True)
-    root.after(800, lambda: root.attributes("-topmost", False))
-    root.focus_force()
-    root.after(1000, start_read)
-    root.after(500, poll)
-    root.mainloop()
-
-
 def key_command(argv, keys):
     sub = argv[1] if len(argv) > 1 else ""
     if sub == "set":
@@ -854,7 +689,8 @@ def main(argv):
         elif cmd == "remove" and len(argv) > 1:
             print("Removed." if remove(store, argv[1]) else "Not saved.")
         elif cmd == "":
-            window(store, keys, moved)
+            import ui
+            ui.run(store, keys, moved)
         else:
             print(__doc__)
     except ValueError as e:
