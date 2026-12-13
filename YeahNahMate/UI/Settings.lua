@@ -122,53 +122,60 @@ local function BuildGeneral(p, g)
     end)
     Tip(p.shareProf, L.SET_SHARE_PROF, L.SET_SHARE_PROF_WHAT .. "\n\n" .. L.SET_SHARE_PROF_TIP .. "\n\n" .. L.SET_SHARE_PROF_TIP_OFF)
     p.profNotAsked = Text(g, "", "GameFontDisableSmall", 640, -31, 96)
+    -- Our tab on the game's profession window, and everything else of ours on it (UI/ProfTab.lua).
+    p.profWindow = UI.Check(g, L.SET_PROF_WINDOW, 386, -48, s.profWindow ~= false, function(on)
+        s.profWindow = on
+        if ns.ProfTab then ns.ProfTab.Apply() end
+        Changed()
+    end)
+    Tip(p.profWindow, L.SET_PROF_WINDOW, L.SET_PROF_WINDOW_TIP)
 
     -- Pop-ups and sounds, all in one place.
-    Header(g, L.SET_NOTIFY, 386, -60, 350)
+    Header(g, L.SET_NOTIFY, 386, -80, 350)
     -- One switch per kind of pop-up, two columns; then the reminder and the sound on one row.
     p.pops = {}
     for i, kind in ipairs(POP_KINDS) do
         local x, y = 386 + ((i - 1) % 2) * 172,     -- 172: room for the longest names (5 Dec)
-            -80 - math.floor((i - 1) / 2) * 22
+            -100 - math.floor((i - 1) / 2) * 22
         p.pops[kind[1]] = UI.Check(g, L[kind[2]], x, y, s.pop[kind[1]] ~= false, function(on)
             s.pop[kind[1]] = on
             Changed()
         end)
         Tip(p.pops[kind[1]], L[kind[2]], L[kind[2] .. "_TIP"] .. "\n\n" .. ns.GREY .. L.SET_POP_COMBAT .. "|r")
     end
-    p.remind = UI.Check(g, L.SET_POP_REMIND, 386, -168, s.remind, function(on) s.remind = on; Changed() end)
-    p.sound = UI.Check(g, L.SET_SOUND, 558, -168, s.popupSound, function(on) s.popupSound = on; Changed() end)
+    p.remind = UI.Check(g, L.SET_POP_REMIND, 386, -188, s.remind, function(on) s.remind = on; Changed() end)
+    p.sound = UI.Check(g, L.SET_SOUND, 558, -188, s.popupSound, function(on) s.popupSound = on; Changed() end)
     Tip(p.remind, L.SET_POP_REMIND, L.SET_POP_REMIND_TIP)
     Tip(p.sound, L.SET_SOUND, L.SET_SOUND_TIP)
     local labels = {}
     for i, snd in ipairs(ns.Toast.SOUNDS) do labels[i] = snd[1] end
-    Text(g, L.SET_WHICH_SOUND, "GameFontHighlightSmall", 390, -198)
+    Text(g, L.SET_WHICH_SOUND, "GameFontHighlightSmall", 390, -218)
     local soundButtons
-    p.pickSound, soundButtons = UI.Choice(g, labels, 452, -192, 66, function(i)
+    p.pickSound, soundButtons = UI.Choice(g, labels, 452, -212, 66, function(i)
         if s.sound ~= i then s.sound = i; ns.Toast.PlaySound() end
     end)
     p.pickSound(s.sound or 1)
     TipAll(soundButtons, L.SET_WHICH_SOUND_TITLE, L.SET_WHICH_SOUND_TIP)
-    Text(g, L.SET_VOLUME, "GameFontHighlightSmall", 390, -222)
+    Text(g, L.SET_VOLUME, "GameFontHighlightSmall", 390, -242)
     local channelButtons
-    p.pickChannel, channelButtons = UI.Choice(g, { L.CH_MASTER, L.CH_EFFECTS, L.CH_DIALOG }, 452, -216, 68, function(i)
+    p.pickChannel, channelButtons = UI.Choice(g, { L.CH_MASTER, L.CH_EFFECTS, L.CH_DIALOG }, 452, -236, 68, function(i)
         s.soundChannel = i
     end)
     p.pickChannel(s.soundChannel or 1)
     TipAll(channelButtons, L.SET_VOLUME_TITLE, L.SET_VOLUME_WHAT .. " " .. L.SET_VOLUME_TIP)
-    Tip(UI.Button(g, L.TEST_SOUND, 60, 676, -216, function() ns.Toast.PlaySound() end), L.TEST_SOUND, L.SET_TEST_SOUND_TIP)
-    local vol = Text(g, L.SET_VOLUME_TIP, "GameFontDisableSmall", 390, -242, 346)
+    Tip(UI.Button(g, L.TEST_SOUND, 60, 676, -236, function() ns.Toast.PlaySound() end), L.TEST_SOUND, L.SET_TEST_SOUND_TIP)
+    local vol = Text(g, L.SET_VOLUME_TIP, "GameFontDisableSmall", 390, -262, 346)
     vol:SetWordWrap(true)
     vol:SetHeight(26)
     vol:SetJustifyV("TOP")
     -- Milestones: my own milestone lines in guild chat, on unless I untick it.
-    p.msPost = UI.Check(g, L.SET_MS_POST, 386, -272, not s.msNoPost, function(on) s.msNoPost = (not on) or nil; Changed() end)
+    p.msPost = UI.Check(g, L.SET_MS_POST, 386, -292, not s.msNoPost, function(on) s.msNoPost = (not on) or nil; Changed() end)
     Tip(p.msPost, L.SET_MS_POST, L.SET_MS_POST_TIP)
 
     -- Addon recruiting (bottom, full width): what Share puts in the whisper (Recruit.lua); saved as typed,
     -- empty = the default.
-    Header(g, L.SET_RECRUIT_HEAD, 0, -304, 736)
-    local label = Text(g, L.SET_RECRUIT_MSG, "GameFontHighlightSmall", 4, -334)
+    Header(g, L.SET_RECRUIT_HEAD, 0, -324, 736)
+    local label = Text(g, L.SET_RECRUIT_MSG, "GameFontHighlightSmall", 4, -354)
     label:SetJustifyH("LEFT")
     -- From just after the label to the right edge, so as much of the message shows as fits.
     local e = CreateFrame("EditBox", nil, g, "InputBoxTemplate")
@@ -395,6 +402,7 @@ local function Refresh(p)
     P.Anchor(p.preview, p.previewKinds[shown].around, fit)
     p.preview:Show()
     p.shareProf:SetChecked(s.shareProfessions == true)
+    p.profWindow:SetChecked(s.profWindow ~= false)
     for kind, c in pairs(p.pops) do c:SetChecked(s.pop[kind] ~= false) end
     p.sound:SetChecked(s.popupSound)
     p.remind:SetChecked(s.remind)

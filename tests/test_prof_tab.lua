@@ -194,6 +194,19 @@ check(panel:IsShown(), "a press elsewhere leaves it open")
 -- Their window closes: ours goes with it, and opens closed next time.
 tab:Hide()
 check(not panel:IsShown(), "closing their window closes our panel")
+-- Settings switch: off takes everything of ours off their window, on brings it back.
+win:Show(); tab:Show(); tab:Click()
+ns.settings.profWindow = false
+PT.Apply()
+check(not tab:IsShown() and not panel:IsShown() and not tab:IsVisible(), "switched off: our tab and panel gone")
+check(not PT.TheirBadge(win.Professions1Tab):IsVisible() and not PT.Label(1):IsVisible() and not PT.CardLine(1):IsVisible(),
+    "and the numbers on their tabs, beside recipes and on the overview page")
+FireEvent("TRADE_SKILL_SHOW")
+check(not tab:IsShown(), "opening a profession again doesn't bring it back")
+ns.settings.profWindow = nil
+PT.Apply()
+check(tab:IsShown() and PT.TheirBadge(win.Professions1Tab):IsVisible(), "switched on: back")
+tab:Hide()
 -- Sim: fake guildies ask for things I can make (one with materials, one short); nothing leaves this screen.
 SlashCmdList.YEAHNAHMATE("dev sim on")
 Tick(20)

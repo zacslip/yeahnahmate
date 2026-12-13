@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.37.1
+
+- Settings > Professions: new switch **Our tab on the profession window**. Untick it to take everything Yeah Nah Mate adds off the game's profession window (our tab, the numbers on the profession tabs, the counts beside recipes and the lines on the overview page). Tick it to bring them back, no reload needed.
+
 ## 0.37.0
 
 - Professions: a new **Yeah Nah Mate tab** on the game's profession window, under the other side tabs. Click it to see the guild's open requests in the window's own style, grouped by profession (the one you have open first). Pick a request to see who asked, the note, and the materials against what's in your bags, then **I'll make it**, **Whisper**, **Open recipe** (jumps to it in the window) or **Add to shopping list**. **Open in Yeah Nah Mate** takes you to the full list.

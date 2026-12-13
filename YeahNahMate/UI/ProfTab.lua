@@ -1018,7 +1018,13 @@ function PT.Tab() return tab end
 ---------------------------------------------------------------------------------------------------
 -- Made once their window exists (it loads on demand), never in a fight.
 
+-- Settings > Professions > "Our tab on the profession window" (13 Dec): off takes everything of ours off
+-- their window (our tab, its panel, the numbers on their tabs, the counts beside recipes and the overview
+-- lines are all children of our tab, so hiding it hides them all and stops their updates).
+function PT.Enabled() return ns.settings.profWindow ~= false end
+
 local function Make()
+    if not PT.Enabled() then return false end
     if tab then return true end
     local win = Win()
     if not win then return false end
@@ -1028,6 +1034,19 @@ local function Make()
     return true
 end
 PT.Make = Make
+
+-- After the switch changes: off hides ours, on makes it (if their window has loaded) and shows it.
+function PT.Apply()
+    if not PT.Enabled() then
+        if tab then tab:Hide() end
+        return
+    end
+    if Make() then
+        tab:Show()
+        Place()
+        Badge()
+    end
+end
 
 ns.OnEvent("ADDON_LOADED", function(name) if name == "Blizzard_Professions" then Make() end end)
 ns.OnEvent("TRADE_SKILL_SHOW", function() if Make() then Place(); Badge() end end)
