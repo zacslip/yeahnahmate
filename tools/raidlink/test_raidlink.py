@@ -10,7 +10,9 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import applog  # noqa: E402
 import raidlink  # noqa: E402
+import secret  # noqa: E402
 
 RID = "1500000000000000001"
 NASTY = ['Quote "Me"', "Back\\slash", "Ends]]", "Line\nbreak", "]] YeahNahMateLinkData = nil --",
@@ -76,6 +78,7 @@ def main():
           "the raid carries its description")
 
     tmp = tempfile.mkdtemp()
+    logpath = applog.setup(os.path.join(tmp, "logs"))      # the tests' log, never the real one
     try:
         store = raidlink.Store(os.path.join(tmp, raidlink.FOLDER))
         r = raidlink.add(store, f"https://raid-helper.xyz/event/{RID}", getter(EVENT, COMP), now=1796000000)
@@ -129,7 +132,8 @@ def main():
 
         # The API key: only on this PC, never in the addon's files, only ever sent to Raid-Helper.
         KEY = "TestKeyAbc123TestKeyAbc123wxyz"
-        keys = raidlink.KeyFile(os.path.join(tmp, "keyhome"))
+        keys, moved = raidlink.make_keys(secret.MemoryVault(), os.path.join(tmp, "nofile", "key.txt"))
+        check(moved is None, "no old key file: nothing moved")
         check(keys.load() is None and keys.describe() == "No key saved.", "no key at first")
         try:
             keys.save("not a key; rm -rf")
@@ -139,13 +143,42 @@ def main():
         keys.save("  " + KEY + "\n")
         check(keys.load() == KEY and keys.describe().endswith("...wxyz)."), "a key is saved, shown by its end only")
         check(KEY not in keys.describe(), "the whole key is never shown")
+        check(keys.vault.items == {secret.TARGET: KEY}, "the key goes to the vault (Credential Manager), nowhere else")
         raidlink.add(store, RID, getter(EVENT, COMP))
         for name in os.listdir(store.folder):
             text = open(os.path.join(store.folder, name), encoding="utf-8").read()
             check(KEY not in text, f"the key isn't in {name}")
-        default = os.path.abspath(raidlink.key_folder())
-        check(not default.startswith(os.path.abspath(raidlink.ROOT)), "the key's folder isn't in the repo")
         check(keys.clear() and keys.load() is None and not keys.clear(), "Delete key")
+
+        # Moving the old plain key file (versions before 14 Dec) into Credential Manager.
+        old = os.path.join(tmp, "oldhome", "YNMRaidLink", "key.txt")
+        os.makedirs(os.path.dirname(old))
+        open(old, "w", encoding="utf-8").write(KEY + "\n")
+        keys, moved = raidlink.make_keys(secret.MemoryVault(), old)
+        check(keys.load() == KEY and not os.path.exists(old) and not os.path.exists(os.path.dirname(old)),
+              "an old key file is moved in, then the file and its empty folder deleted")
+        check(KEY not in moved and KEY[-4:] not in moved, "the move message holds none of the key")
+
+        class Broken(secret.MemoryVault):
+            def write(self, target, text, label):
+                pass                            # saves nothing: the read-back must catch it
+        os.makedirs(os.path.dirname(old))
+        open(old, "w", encoding="utf-8").write(KEY)
+        keys, moved = raidlink.make_keys(Broken(), old)
+        check(os.path.isfile(old) and "left alone" in moved, "a move that didn't save keeps the old file")
+        v = secret.MemoryVault()
+        v.items[secret.TARGET] = "NewerKey" + "9" * 20
+        keys, moved = raidlink.make_keys(v, old)
+        check(keys.load() == "NewerKey" + "9" * 20 and not os.path.exists(old) and "newer key" in moved,
+              "a newer key already saved wins; the old file goes")
+        os.makedirs(os.path.dirname(old), exist_ok=True)
+        open(old, "w", encoding="utf-8").write("hello there")
+        keys, moved = raidlink.make_keys(secret.MemoryVault(), old)
+        check(os.path.isfile(old) and keys.load() is None and "left alone" in moved,
+              "a file that isn't a key is left alone")
+        os.remove(old)
+        keys, _ = raidlink.make_keys(secret.MemoryVault(), old)
+        keys.save(KEY)
 
         req = raidlink.request(f"{raidlink.API}/events/{RID}", KEY)
         check(req.get_method() == "GET" and req.get_header("Authorization") == KEY, "a read, with the key")
@@ -293,10 +326,105 @@ def main():
             srv.shutdown()
             srv.server_close()
 
-        src = open(raidlink.__file__, encoding="utf-8").read()
-        writes = [w for w in ("POST", "PUT", "PATCH", "DELETE", "data=") if w in src.replace('"GET"', "")]
-        check(writes == [], "the app has no way to change anything (" + ", ".join(writes) + ")")
+        for mod in (raidlink, secret, applog):
+            src = open(mod.__file__, encoding="utf-8").read()
+            writes = [w for w in ("POST", "PUT", "PATCH", "DELETE", "data=", "urlopen", "http.client.HTTP")
+                      if w in src.replace('"GET"', "").replace("http.client.HTTPException", "")]
+            check(writes == [], f"{os.path.basename(mod.__file__)} has no way to change anything "
+                                "(" + ", ".join(writes) + ")")
+
+        # Plain words for network problems; the timer tries again sooner when Raid-Helper didn't answer.
+        import socket
+        import ssl
+        import urllib.error
+        for err, words in [(urllib.error.URLError(socket.gaierror(11001, "getaddrinfo failed")), "internet"),
+                           (urllib.error.URLError(TimeoutError()), "too long"),
+                           (TimeoutError("timed out"), "too long"),
+                           (urllib.error.URLError(ssl.SSLCertVerificationError("bad")), "date and time"),
+                           (ConnectionResetError(), "dropped"),
+                           (OSError("odd"), "internet")]:
+            check(words in raidlink.plain(err), f"plain words for {type(err).__name__}: {words}")
+
+        def opener_raising(e):
+            def op(req, timeout):
+                raise e
+            return op
+        try:
+            raidlink.get_json(f"{raidlink.API}/events/{RID}", opener_raising(
+                urllib.error.URLError(socket.gaierror(11001, "x"))))
+            check(False, "no internet: a NetError")
+        except raidlink.NetError as e:
+            check("internet" in str(e) and isinstance(e, ValueError), "no internet: a NetError in plain words")
+        for code, words in [(429, "slow down"), (503, "trouble")]:
+            try:
+                raidlink.fetch(RID, lambda url, c=code: (c, None))
+                check(False, f"{code}: plain words")
+            except raidlink.NetError as e:
+                check(words in str(e), f"Raid-Helper {code}: plain words, try again later")
+
+        check(raidlink.next_wait(1800, 0) == 1800, "all well: the normal timer")
+        check([raidlink.next_wait(1800, n) for n in (1, 2, 3, 4, 9)] == [60, 120, 300, 600, 600],
+              "no answer: again after 1, 2, 5, then every 10 minutes")
+        check(raidlink.next_wait(900, 9) == 600 and raidlink.next_wait(120, 4) == 120,
+              "never longer than the normal timer")
+        check(raidlink.next_wait(None, 3) is None, "no timer: no tries by itself")
+        check(min(raidlink.RETRY) >= 60, "never more often than once a minute")
+
+        def offline(url, **kw):
+            raise raidlink.NetError(raidlink.plain(urllib.error.URLError(socket.gaierror(11001, "x"))))
+        store3 = raidlink.Store(os.path.join(tmp, "timed", raidlink.FOLDER))
+        raidlink.add(store3, RID, server_getter(documented), now=NOW)
+        raidlink.add(store3, RID2, server_getter(documented), now=NOW)
+        raids, problems, reached = raidlink.timed_read(store3, KEY, offline, now=NOW)
+        check(not reached and len(raids) == 2 and problems, "offline: not reached, saved raids kept")
+        check(len(store3.load()) == 2, "offline: nothing lost from the saved raids")
+        raids, problems, reached = raidlink.timed_read(store3, KEY, lambda url, **kw: (503, None), now=NOW)
+        check(not reached and len(store3.load()) == 2, "Raid-Helper down (503): not reached, raids kept")
+        raids, problems, reached = raidlink.timed_read(store3, KEY, server_getter(documented), now=NOW)
+        check(reached and problems == [] and len(raids) == 2, "Raid-Helper answers: reached")
+        empty = raidlink.Store(os.path.join(tmp, "empty", raidlink.FOLDER))
+        check(raidlink.timed_read(empty, None, offline)[2], "nothing to read: not a failure")
+        lines, naps = [], []
+        raidlink.watch(store3, Keys(), every=1800, sleep=naps.append, rounds=3, getter=offline, out=lines.append)
+        check(naps == [60, 120] and "Trying again" in lines[0], "watch: offline tries again sooner")
+
+        # The log: the key never in it, even if code tried to write it.
+        log = applog.get()
+        log.warning("oops %s", KEY)
+        log.warning("headers {'Authorization': 'abcdefghij0123456789'}")
+        try:
+            raise RuntimeError("failed with " + KEY)
+        except RuntimeError:
+            log.exception("trace")
+        for h in log.handlers:
+            h.flush()
+        text = open(logpath, encoding="utf-8").read()
+        check(KEY not in text and "abcdefghij0123456789" not in text and text.count(applog.HIDDEN) >= 3,
+              "the log never holds the key (lines and tracebacks scrubbed)")
+        check("Got raid" in text and "Problem:" in text, "the log says what the app did")
+        check(not os.path.abspath(applog.log_folder()).startswith(os.path.abspath(raidlink.ROOT)),
+              "the real log isn't in the repo")
+        check(applog.setup(os.path.join(tmp, "logs")) == logpath and len(log.handlers) == 1,
+              "starting the log twice doesn't write lines twice")
+
+        # The real Windows Credential Manager, under a test name that's deleted again.
+        if sys.platform == "win32":
+            import uuid
+            target = "YNMRaidLink:test-" + uuid.uuid4().hex
+            real = secret.Keys(secret.WindowsVault(), target)
+            try:
+                check(real.load() is None, "Credential Manager: nothing under a new name")
+                real.save(KEY)
+                check(real.load() == KEY, "Credential Manager: saved and read back")
+                real.save(KEY[::-1])
+                check(real.load() == KEY[::-1], "Credential Manager: a new key replaces the old")
+                check(real.clear() and real.load() is None and not real.clear(), "Credential Manager: deleted")
+            finally:
+                secret.WindowsVault().delete(target)
+        else:
+            print("SKIP Credential Manager (not Windows)")
     finally:
+        applog.close()
         shutil.rmtree(tmp)
     print("ALL PASS" if fails == 0 else f"{fails} FAILED")
     sys.exit(1 if fails else 0)

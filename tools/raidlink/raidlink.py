@@ -35,14 +35,22 @@ data at log-in or /reload, so in game click Reload to share (Raids tab) to send 
     python tools/raidlink/raidlink.py key             is one saved?
     python tools/raidlink/raidlink.py key set         paste it (typed in hidden, never on the command line)
     python tools/raidlink/raidlink.py key clear       delete it
-It's kept only in this PC's user folder (%APPDATA%/YNMRaidLink/key.txt), never in the AddOns folder,
-the repo, Data.lua or raids.json. The key can change raids on the server, so this app only ever READS:
+It's kept in Windows Credential Manager (secret.py), never in a file, the AddOns folder, the repo,
+Data.lua, raids.json or the log. A key saved by older versions in %APPDATA%/YNMRaidLink/key.txt is moved
+in on start and the file deleted. The key can change raids on the server, so this app only ever READS:
 every request goes through request(), which refuses anything but GET, and the key is only ever sent
 to raid-helper.xyz.
+
+The log (applog.py): %LOCALAPPDATA%/YNMRaidLink/logs, 7 days kept, key scrubbed, no sign-up names.
+When Raid-Helper can't be reached, timed reads try again sooner (RETRY), never more often than once a
+minute, then go back to the normal timer once it answers.
 """
+import http.client
 import json
 import os
 import re
+import socket
+import ssl
 import sys
 import time
 import urllib.error
@@ -52,6 +60,12 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
+sys.path.insert(0, HERE)
+
+import applog  # noqa: E402
+import secret  # noqa: E402
+
+log = applog.get()
 
 API = "https://raid-helper.xyz/api/v4"
 USER_AGENT = "YeahNahMate-RaidLink/1"
@@ -120,18 +134,44 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-_OPENER = urllib.request.build_opener(_NoRedirect)
+# Certificates always checked against Windows' trusted list, host name included (the default context).
+_OPENER = urllib.request.build_opener(_NoRedirect, urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+
+
+class NetError(ValueError):
+    """Raid-Helper couldn't be reached, or said it's busy or broken: a plain message, and a sign for
+    the timer to try again sooner."""
+
+
+def plain(err):
+    """A network problem in plain words, with what to do about it."""
+    reason = getattr(err, "reason", None) if isinstance(err, urllib.error.URLError) else err
+    if isinstance(reason, ssl.SSLCertVerificationError):
+        return ("Couldn't check Raid-Helper's security certificate. Make sure this PC's date and time are "
+                "right; some antivirus programs and work networks also get in the way.")
+    if isinstance(reason, ssl.SSLError):
+        return "Couldn't make a secure connection to Raid-Helper. Try again later."
+    if isinstance(reason, TimeoutError):
+        return "Raid-Helper took too long to answer."
+    if isinstance(reason, socket.gaierror):
+        return "Couldn't reach Raid-Helper. Check the internet connection."
+    if isinstance(reason, (ConnectionError, http.client.HTTPException)):
+        return "The connection to Raid-Helper dropped."
+    return "Couldn't reach Raid-Helper. Check the internet connection."
 
 
 def get_json(url, opener=None, key=None, extra=None):
-    """(status, data): data is the JSON, or None for a 404 / not JSON."""
+    """(status, data): data is the JSON, or None for a 404 / not JSON. NetError if there's no answer."""
     req = request(url, key, extra)
     try:
         with (opener or _OPENER.open)(req, timeout=20) as r:
             body = r.read()
             status = r.status
     except urllib.error.HTTPError as e:
+        e.close()
         return e.code, None
+    except (OSError, http.client.HTTPException) as e:      # URLError, timeouts, dropped connections
+        raise NetError(plain(e)) from None
     try:
         return status, json.loads(body.decode("utf-8"))
     except ValueError:
@@ -141,6 +181,10 @@ def get_json(url, opener=None, key=None, extra=None):
 def fetch(rid, getter=get_json):
     """The raid and its comp from Raid-Helper. Raises ValueError with a plain reason if it can't."""
     status, event = getter(f"{API}/events/{rid}")
+    if status == 429:
+        raise NetError("Raid-Helper asked us to slow down. The app will try again later.")
+    if status >= 500:
+        raise NetError("Raid-Helper is having trouble right now. The app will try again later.")
     if status == 404 or not isinstance(event, dict) or event.get("status") == "failed":
         raise ValueError("Raid-Helper doesn't know that raid. Copy the Web View link from the raid's post.")
     if status != 200:
@@ -354,47 +398,33 @@ def _write(path, text):
 
 
 ###################################################################################################
-# The API key: only on this PC, in the user's own folder
+# The API key: Windows Credential Manager (secret.py)
 
 
-_KEY_TEXT = re.compile(r"[A-Za-z0-9_.\-]{16,200}")
-
-
-def key_folder():
+def old_key_file():
+    """Where versions before 14 Dec 2026 kept the key in plain text; moved in by make_keys()."""
     base = os.environ.get("APPDATA") or os.path.expanduser("~")
-    return os.path.join(base, "YNMRaidLink")
+    return os.path.join(base, "YNMRaidLink", "key.txt")
 
 
-class KeyFile:
-    def __init__(self, folder=None):
-        self.path = os.path.join(folder or key_folder(), "key.txt")
-
-    def load(self):
+def make_keys(vault=None, old_file=None):
+    """The key store, with the log told to hide the key, and any old key file moved in.
+    Returns (keys, what happened to an old key file, or None)."""
+    if vault is None:
         try:
-            with open(self.path, encoding="utf-8") as f:
-                k = f.read().strip()
-            return k if _KEY_TEXT.fullmatch(k) else None
+            vault = secret.WindowsVault()
         except OSError:
-            return None
-
-    def save(self, text):
-        k = (text or "").strip()
-        if not _KEY_TEXT.fullmatch(k):
-            raise ValueError("That doesn't look like a Raid-Helper key (letters and numbers, no spaces).")
-        os.makedirs(os.path.dirname(self.path), exist_ok=True)
-        _write(self.path, k)
-        return k
-
-    def clear(self):
-        try:
-            os.remove(self.path)
-            return True
-        except OSError:
-            return False
-
-    def describe(self):
-        k = self.load()
-        return f"Key saved (ends ...{k[-4:]})." if k else "No key saved."
+            vault = secret.MemoryVault()        # not Windows: nothing is kept
+            log.warning("Not on Windows: a key can't be kept between runs.")
+    keys = secret.Keys(vault, on_change=applog.hide)
+    applog.hide(keys.load())
+    try:
+        moved = keys.move_from_file(old_file or old_key_file())
+    except (OSError, ValueError) as e:
+        moved = f"The old key file couldn't be moved ({e}); it was left alone."
+    if moved:
+        log.info(moved)
+    return keys, moved
 
 
 def add(store, link, getter=get_json, now=None):
@@ -406,6 +436,7 @@ def add(store, link, getter=get_json, now=None):
     raid = raid_from(event, comp, now)
     raids = [r for r in store.load() if r["id"] != raid["id"]] + [raid]
     store.save(raids, now)
+    log.info("Got raid %s (%s).", raid["id"], raid["title"])
     return raid
 
 
@@ -420,6 +451,7 @@ def refresh(store, getter=get_json, now=None):
             raids.append(old)
             problems.append(f"{old.get('title') or old['id']}: {e}")
     store.save(raids, now)
+    log.info("Read %d saved raids again, %d problems.", len(raids), len(problems))
     return raids, problems
 
 
@@ -470,10 +502,37 @@ def find_raids(store, key, getter=get_json, now=None):
             problems.append(f"{_text(e.get('title')) or rid}: {err}")
     raids = sorted(keep.values(), key=lambda r: r.get("start", 0))[:MAX_RAIDS]
     store.save(raids, now)
+    log.info("Found %d coming raids on the server, %d problems.", len(raids), len(problems))
     return raids, problems
 
 
 EVERY = 30 * 60                 # the window and `watch` read Discord again this often (Zacslip, 10 Dec)
+# When Raid-Helper couldn't be reached: try again after 1, 2, 5, then every 10 minutes (never longer than
+# the normal timer), and back to the normal timer once it answers. Never more often than once a minute.
+RETRY = (60, 120, 300, 600)
+
+
+def next_wait(every, fails):
+    """Seconds until the next timed read. None = no timer (only when the user asks)."""
+    if not every:
+        return None
+    if fails <= 0:
+        return every
+    return min(RETRY[min(fails, len(RETRY)) - 1], every)
+
+
+class _Counted:
+    """Wraps a getter to tell whether Raid-Helper really answered at least once."""
+
+    def __init__(self, getter):
+        self.getter, self.calls, self.answered = getter, 0, 0
+
+    def __call__(self, url, **kw):
+        self.calls += 1
+        status, data = self.getter(url, **kw)       # NetError passes through: no answer
+        if status != 429 and status < 500:
+            self.answered += 1
+        return status, data
 
 
 def read_all(store, key, getter=get_json, now=None):
@@ -488,22 +547,40 @@ def read_all(store, key, getter=get_json, now=None):
     return refresh(store, getter, now)
 
 
+def timed_read(store, key, getter=get_json, now=None):
+    """read_all for the timer: (raids, problems, reached). reached is False when Raid-Helper didn't answer
+    at all (no internet, down, busy), so the timer tries again sooner."""
+    counted = _Counted(getter)
+    raids, problems = read_all(store, key, counted, now)
+    reached = counted.calls == 0 or counted.answered > 0
+    for p in problems:
+        log.warning("Problem: %s", p)
+    if not reached:
+        log.warning("Raid-Helper didn't answer this time.")
+    return raids, problems, reached
+
+
 def clock(t):
     return time.strftime("%I:%M %p", time.localtime(t)).lstrip("0")
 
 
 def watch(store, keys, every=EVERY, sleep=time.sleep, rounds=None, getter=get_json, out=print):
     """Read Discord now and then every `every` seconds, without the window (Ctrl+C stops it)."""
-    done = 0
+    done = fails = 0
     while rounds is None or done < rounds:
-        raids, problems = read_all(store, keys.load(), getter)
+        raids, problems, reached = timed_read(store, keys.load(), getter)
+        fails = 0 if reached else fails + 1
+        wait = next_wait(every, fails)
         now = time.time()
-        out(f"{clock(now)}: {len(raids)} raids read. Next read {clock(now + every)}. In game: Reload to share.")
+        if reached:
+            out(f"{clock(now)}: {len(raids)} raids read. Next read {clock(now + wait)}. In game: Reload to share.")
+        else:
+            out(f"{clock(now)}: Raid-Helper didn't answer. Trying again at {clock(now + wait)}.")
         for p in problems:
             out("Problem: " + p)
         done += 1
         if rounds is None or done < rounds:
-            sleep(every)
+            sleep(wait)
 
 
 def remove(store, rid):
@@ -524,13 +601,12 @@ def describe(r):
 # The window
 
 
-def window(store, keys=None):
+def window(store, keys, moved=None):
     import queue
     import threading
     import tkinter as tk
     from tkinter import ttk
 
-    keys = keys or KeyFile()
     root = tk.Tk()
     root.title("YNM Raid Link")
     root.geometry("720x460")
@@ -618,11 +694,20 @@ def window(store, keys=None):
             keyStatus.config(text=str(e))
             return
         keyEntry.delete(0, "end")
-        keyStatus.config(text=keys.describe() + " Kept only on this PC. You can delete the DM now.")
+        log.info("API key saved.")
+        keyStatus.config(text=keys.describe() + " Kept in Windows Credential Manager on this PC. "
+                                                "You can delete the message it came in now.")
 
     def on_key_clear():
         keyEntry.delete(0, "end")
-        keyStatus.config(text="Key deleted from this PC." if keys.clear() else keys.describe())
+        try:
+            gone = keys.clear()
+        except OSError as e:
+            keyStatus.config(text=str(e))
+            return
+        if gone:
+            log.info("API key deleted.")
+        keyStatus.config(text="Key deleted from this PC." if gone else keys.describe())
 
     ttk.Button(krow, text="Save key", command=on_key_save).pack(side="left", padx=(6, 0))
     ttk.Button(krow, text="Delete key", command=on_key_clear).pack(side="left", padx=(6, 0))
@@ -630,41 +715,49 @@ def window(store, keys=None):
     keyStatus.pack(anchor="w", pady=(4, 0))
 
     # Every 30 minutes while the window is open: read Discord again on a worker thread (the window
-    # stays usable), then show it here. WoW still needs Reload to share to pick it up.
+    # stays usable), then show it here. WoW still needs Reload to share to pick it up. When Raid-Helper
+    # doesn't answer, the next read comes sooner (next_wait).
     timed = ttk.Label(frm, text="", wraplength=680, justify="left")
     timed.pack(anchor="w", pady=(8, 0))
     results = queue.Queue()
+    fails = [0]
 
-    def timed_read():
+    def start_read():
         def work():
             try:
-                results.put(read_all(store, keys.load()))
-            except Exception as e:          # never let the timer die
-                results.put(([], [str(e)]))
+                results.put(timed_read(store, keys.load()))
+            except Exception:               # never let the timer die
+                log.exception("The timed read failed.")
+                results.put(([], ["Something went wrong reading Raid-Helper. It's in the log."], False))
         threading.Thread(target=work, daemon=True).start()
         timed.config(text="Reading Discord again...")
-        root.after(EVERY * 1000, timed_read)
 
     def poll():
         try:
-            raids, problems = results.get_nowait()
+            raids, problems, reached = results.get_nowait()
         except queue.Empty:
             pass
         else:
+            fails[0] = 0 if reached else fails[0] + 1
+            wait = next_wait(EVERY, fails[0])
             now = time.time()
-            show(("Problems: " + "; ".join(problems)) if problems else "")
-            timed.config(text=f"Read Discord at {clock(now)} ({len(raids)} raids). Next read {clock(now + EVERY)}. "
-                              "In game: click Reload to share on the Raids tab.")
+            show(("Problems: " + "; ".join(dict.fromkeys(problems))) if problems else "")
+            if reached:
+                timed.config(text=f"Read Discord at {clock(now)} ({len(raids)} raids). Next read "
+                                  f"{clock(now + wait)}. In game: click Reload to share on the Raids tab.")
+            else:
+                timed.config(text=f"Raid-Helper didn't answer at {clock(now)}. Trying again at {clock(now + wait)}.")
+            root.after(wait * 1000, start_read)
         root.after(500, poll)
 
-    show(f"Saving to {store.folder}")
+    show(moved or f"Saving to {store.folder}")
     link.focus()
     # Started from another program, Windows opens it behind what's in front: lift it on top for a moment.
     root.lift()
     root.attributes("-topmost", True)
     root.after(800, lambda: root.attributes("-topmost", False))
     root.focus_force()
-    root.after(1000, timed_read)
+    root.after(1000, start_read)
     root.after(500, poll)
     root.mainloop()
 
@@ -674,18 +767,26 @@ def key_command(argv, keys):
     if sub == "set":
         import getpass
         keys.save(getpass.getpass("Paste the key (it won't show): "))
-        print(keys.describe() + " Kept only on this PC.")
+        log.info("API key saved.")
+        print(keys.describe() + " Kept in Windows Credential Manager on this PC.")
     elif sub == "clear":
-        print("Key deleted from this PC." if keys.clear() else "No key saved.")
+        gone = keys.clear()
+        if gone:
+            log.info("API key deleted.")
+        print("Key deleted from this PC." if gone else "No key saved.")
     else:
         print(keys.describe())
 
 
 def main(argv):
+    applog.setup()
+    keys, moved = make_keys()
+    if moved:
+        print(moved)
     if argv and argv[0] == "key":
         try:
-            key_command(argv, KeyFile())
-        except ValueError as e:
+            key_command(argv, keys)
+        except (ValueError, OSError) as e:
             sys.exit(str(e))
         return
     store = Store(os.path.join(addons_folder(), FOLDER))
@@ -703,20 +804,20 @@ def main(argv):
             for p in problems:
                 print("Problem: " + p)
         elif cmd == "find":
-            raids, problems = find_raids(store, KeyFile().load())
+            raids, problems = find_raids(store, keys.load())
             for r in raids:
                 print(describe(r))
             for p in problems:
                 print("Problem: " + p)
         elif cmd == "watch":
-            watch(store, KeyFile())
+            watch(store, keys)
         elif cmd == "list":
             for r in store.load():
                 print(r["id"], describe(r))
         elif cmd == "remove" and len(argv) > 1:
             print("Removed." if remove(store, argv[1]) else "Not saved.")
         elif cmd == "":
-            window(store)
+            window(store, keys, moved)
         else:
             print(__doc__)
     except ValueError as e:
