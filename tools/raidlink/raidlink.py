@@ -673,6 +673,8 @@ def key_command(argv, keys):
 
 
 def main(argv):
+    background = "--background" in argv          # started by Windows at sign-in (winsys.BACKGROUND)
+    argv = [a for a in argv if a != "--background"]
     applog.setup()
     keys, moved = make_keys()
     if moved:
@@ -714,7 +716,7 @@ def main(argv):
             print("Removed." if remove(store, argv[1]) else "Not saved.")
         elif cmd == "":
             import ui
-            ui.run(store, keys, moved)
+            ui.run(store, keys, moved, background)
         else:
             print(__doc__)
     except ValueError as e:

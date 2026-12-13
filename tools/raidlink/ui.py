@@ -15,6 +15,7 @@ from tkinter import ttk
 import raidlink
 import settings as settings_mod
 import theme
+import winsys
 from theme import C, SPACE
 
 log = raidlink.log
@@ -123,19 +124,30 @@ def summary(r):
 
 
 class App:
-    def __init__(self, store, keys, moved=None, autostart=True, getter=None, every=None, settings=None):
+    def __init__(self, store, keys, moved=None, autostart=True, getter=None, every=None, settings=None,
+                 startup=None, instance=None, background=False):
         self.store, self.keys = store, keys
         self.settings = settings or settings_mod.Settings()
         if self.settings.learn(store.load()):
             self._save_settings()
         self._apply_filters()
         self.getter = getter or raidlink.get_json
-        self.every = every or raidlink.EVERY
+        self.every = every or self.settings.every
         self.retry = raidlink.Retry()
         self.worker = Worker()
         self.timer = None
         self.last = None            # time of the last answered read
+        self.next_at = None         # when the next timed read is due
         self.closed = False
+        self.startup = startup or winsys.Startup()
+        self.instance = instance    # winsys.SingleInstance: a second copy asks this one to show itself
+        self.tray = None
+        self.told_tray = False      # the "still running in the tray" note: once per run
+        try:
+            if self.startup.fix_path():
+                log.info("Start with Windows pointed at the app's new place.")
+        except OSError:
+            pass
 
         theme.windows_setup()
         self.root = root = tk.Tk()
@@ -162,7 +174,12 @@ class App:
         if autostart:
             root.after(800, self.read_now)
         theme.dark_title_bar(root)
-        root.deiconify()
+        if self.settings.tray:
+            self.start_tray()
+        if not background:
+            root.deiconify()
+        elif not (self.tray and self.tray.ok):
+            root.iconify()          # started by Windows with no tray: wait on the taskbar, not in the way
 
     # ------------------------------------------------------------------------------------------
     # Layout
@@ -368,10 +385,101 @@ class App:
         self.chan_box = ttk.Frame(page)
         self.chan_box.pack(fill="x", pady=(0, SPACE * 6))
 
+        self._section(page, "Reading Discord", "How often the app reads Raid-Helper again while it's running. "
+                      "Read now on the Raids page reads straight away.")
+        self.every_var = tk.IntVar(value=self.every)
+        for secs, text in ((1800, "Every 30 minutes"), (3600, "Every hour"), (7200, "Every 2 hours")):
+            ttk.Radiobutton(page, text=text, value=secs, variable=self.every_var,
+                            command=lambda: self.set_every(self.every_var.get())).pack(anchor="w")
+        ttk.Frame(page, height=SPACE * 6).pack()
+
+        self._section(page, "Running")
+        self.tray_var = tk.BooleanVar(value=self.settings.tray)
+        ttk.Checkbutton(page, text="Keep running in the system tray when I close the window",
+                        variable=self.tray_var, command=lambda: self.set_tray(self.tray_var.get())).pack(anchor="w")
+        ttk.Label(page, style="Hint.TLabel", wraplength=600, justify="left",
+                  text="The app keeps reading Discord with its window closed. Click the crest in the tray (by the "
+                       "clock) to open it; right-click it to quit.").pack(anchor="w", padx=(28, 0),
+                                                                             pady=(0, SPACE * 3))
+        self.start_var = tk.BooleanVar(value=self.startup.is_on())
+        self.start_box = ttk.Checkbutton(page, text="Start when I sign in to Windows", variable=self.start_var,
+                                         command=lambda: self.set_startup(self.start_var.get()))
+        self.start_box.pack(anchor="w")
+        self.start_hint = ttk.Label(page, style="Hint.TLabel", wraplength=600, justify="left")
+        self.start_hint.pack(anchor="w", padx=(28, 0), pady=(0, SPACE * 6))
+        self._show_start_hint()
+
         self._section(page, "Where the raids go",
                       "The app writes them into this WoW addon folder. Yeah Nah Mate reads them when you log in "
                       "or type /reload.")
         ttk.Label(page, text=self.store.folder, style="Hint.TLabel", wraplength=640, justify="left").pack(anchor="w")
+
+    # Settings: timing, tray, start with Windows ----------------------------------------------------
+
+    def set_every(self, secs):
+        if secs not in settings_mod.EVERY_CHOICES:
+            return
+        self.settings.every = self.every = secs
+        self._save_settings()
+        # Move the next read to fit the new choice (unless Raid-Helper is failing: retries keep their pace).
+        if self.timer and not self.retry.fails:
+            self.root.after_cancel(self.timer)
+            due = (self.last or time.time()) + secs
+            self._schedule(max(5, due - time.time()))
+        text = {1800: "every 30 minutes", 3600: "every hour", 7200: "every 2 hours"}[secs]
+        self.set_status(f"The app reads Discord {text}.", "ok")
+
+    def _schedule(self, wait):
+        self.next_at = time.time() + wait
+        self.timer = self.root.after(int(wait * 1000), self.read_now)
+        self.when_label.configure(text=(f"Last read {raidlink.clock(self.last)} \u00b7 " if self.last else "")
+                                  + f"next {raidlink.clock(self.next_at)}")
+        self._tray_tip()
+
+    def set_tray(self, on):
+        self.settings.tray = on
+        self._save_settings()
+        if on:
+            self.start_tray()
+            if not (self.tray and self.tray.ok):
+                self.set_status("The tray icon couldn't be made on this PC.", "bad")
+                return
+        elif self.tray:
+            self.tray.close()
+            self.tray = None
+        self._show_start_hint()
+        self.set_status("Closing the window keeps the app running in the tray." if on else
+                        "Closing the window stops the app.", "ok")
+
+    def start_tray(self):
+        if self.tray and self.tray.ok:
+            return
+        self.tray = winsys.Tray(os.path.join(theme.ASSETS, "crest.ico"))
+        self._tray_tip()
+
+    def _tray_tip(self):
+        if self.tray and self.tray.ok:
+            raids = sum(1 for r in self.store.load() if self.store.sends(r))
+            nxt = f" \u00b7 next read {raidlink.clock(self.next_at)}" if self.next_at else ""
+            self.tray.set_tip(f"YNM Raid Link \u00b7 {raids} raids for WoW{nxt}")
+
+    def set_startup(self, on):
+        try:
+            self.startup.set(on)
+        except OSError as e:
+            self.start_var.set(self.startup.is_on())
+            self.set_status(f"Couldn't change Start with Windows: {e}", "bad")
+            return
+        log.info("Start with Windows %s.", "on" if on else "off")
+        self._show_start_hint()
+        self.set_status("The app starts when you sign in to Windows." if on else
+                        "The app no longer starts with Windows.", "ok")
+
+    def _show_start_hint(self):
+        self.start_hint.configure(text=(
+            "It starts quietly in the system tray and reads Discord in the background."
+            if self.settings.tray else
+            "It opens on the taskbar, ready. Tick the tray option above to keep it out of the way."))
 
     def refresh_channels(self):
         for w in self.chan_box.winfo_children():
@@ -536,6 +644,21 @@ class App:
     def _poll(self):
         if self.closed:
             return
+        if self.instance and self.instance.wanted():        # someone started a second copy: show this one
+            self.show()
+        if self.tray:
+            try:
+                while True:
+                    what = self.tray.events.get_nowait()
+                    if what == "open":
+                        self.show()
+                    elif what == "read":
+                        self.read_now()
+                    elif what == "quit":
+                        self.quit()
+                        return
+            except queue.Empty:
+                pass
         try:
             while True:
                 name, ok, value = self.worker.results.get_nowait()
@@ -600,9 +723,10 @@ class App:
             self.show_banner(self.retry.error())
             self.refresh_cards()
             self._learn()
-            self.when_label.configure(text=(f"Last read {raidlink.clock(self.last)} · " if self.last else "")
-                                      + f"next {raidlink.clock(now + wait)}")
-            self.timer = self.root.after(int(wait * 1000), self.read_now)
+            if self.tray and self.retry.fails == raidlink.WARN_AFTER and not self.root.winfo_viewable():
+                self.tray.notify("Raid-Helper isn't answering", "The raids in WoW may be out of date. "
+                                 "The app keeps trying.")
+            self._schedule(wait)
 
     def set_status(self, text, kind="idle"):
         colour = {"ok": C["ok"], "warn": C["warn"], "bad": C["bad"], "work": C["gold"]}.get(kind, C["text3"])
@@ -610,8 +734,33 @@ class App:
         self.status.configure(text=theme.display_text(text),
                               style={"bad": "Bad.TLabel", "warn": "Warn.TLabel"}.get(kind, "Muted.TLabel"))
 
+    def show(self):
+        """Bring the window up from the tray, the taskbar or behind other windows."""
+        self.root.deiconify()
+        self.root.lift()
+        self.root.attributes("-topmost", True)
+        self.root.after(600, lambda: self.root.attributes("-topmost", False))
+        self.root.focus_force()
+
     def close(self):
+        """The window's X: hide to the tray if that's on, else quit."""
+        if self.settings.tray and self.tray and self.tray.ok:
+            self.root.withdraw()
+            if not self.told_tray:
+                self.told_tray = True
+                self.tray.notify("Raid Link is still running", "It keeps reading Discord. Click the crest "
+                                 "by the clock to open it, or right-click it to quit.")
+            return
+        self.quit()
+
+    def quit(self):
+        if self.closed:
+            return
         self.closed = True
+        if self.tray:
+            self.tray.close()
+        if self.instance:
+            self.instance.close()
         self.root.destroy()
 
     def run(self):
@@ -792,5 +941,11 @@ def confirm(root, title, text, yes="Remove", no="Cancel"):
     return answer[0]
 
 
-def run(store, keys, moved=None):
-    App(store, keys, moved).run()
+def run(store, keys, moved=None, background=False):
+    """Open the window, unless it's already open: then bring that one to the front and stop."""
+    instance = winsys.SingleInstance()
+    if not instance.first:
+        instance.signal()
+        instance.close()
+        return
+    App(store, keys, moved, instance=instance, background=background).run()

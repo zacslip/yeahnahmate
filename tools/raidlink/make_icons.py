@@ -148,3 +148,23 @@ for kind, fn in {"onyxia": art_dragon, "hyjal": art_mountain, "barrow": art_cryp
     badge(fn, GOLD).save(os.path.join(OUT, f"badge_{kind}.png"), optimize=True)
     badge(fn, GOLD_DIM).save(os.path.join(OUT, f"badge_{kind}_past.png"), optimize=True)
 print("wrote badges")
+
+
+# Round choice buttons (one of a few, e.g. how often to read), matching the tick boxes.
+def radio(fill, border, dot=None):
+    k = 4
+    n = BOX * k
+    im = Image.new("RGBA", (n + GAP * k, n), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.ellipse((k, k, n - k - 1, n - k - 1), fill=fill, outline=border, width=2 * k)
+    if dot:
+        r = 4.5 * k
+        d.ellipse((n / 2 - r, n / 2 - r, n / 2 + r, n / 2 + r), fill=dot)
+    return im.resize((BOX + GAP, BOX), Image.LANCZOS)
+
+
+for name, args in {"radio_off": ("#202020", "#808080"), "radio_off_hover": ("#2E2E2E", "#BDBDBD"),
+                   "radio_on": ("#202020", "#E6C35C", "#E6C35C"),
+                   "radio_on_hover": ("#2E2E2E", "#F0D27A", "#F0D27A")}.items():
+    radio(*args).save(os.path.join(OUT, f"{name}.png"), optimize=True)
+print("wrote choice buttons")

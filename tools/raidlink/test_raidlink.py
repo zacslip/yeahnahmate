@@ -329,11 +329,12 @@ def main():
         import theme as _theme
         import ui as _ui
         import settings as _settings
-        for mod in (raidlink, secret, applog, _theme, _ui, _settings):
+        import winsys as _winsys
+        for mod in (raidlink, secret, applog, _theme, _ui, _settings, _winsys):
             src = open(mod.__file__, encoding="utf-8").read()
             writes = [w for w in ("POST", "PUT", "PATCH", "DELETE", "data=", "urlopen", "http.client.HTTP")
                       if w in src.replace('"GET"', "").replace("http.client.HTTPException", "")
-                      .replace('"WM_DELETE_WINDOW"', "")]
+                      .replace('"WM_DELETE_WINDOW"', "").replace("NIM_DELETE", "")]
             check(writes == [], f"{os.path.basename(mod.__file__)} has no way to change anything "
                                 "(" + ", ".join(writes) + ")")
 
@@ -525,8 +526,12 @@ def main():
             folder = os.path.join(tmp, "ui", raidlink.FOLDER)
             mem = secret.Keys(secret.MemoryVault())
             import settings as settings_mod
+            import uuid
+            import winsys
+            test_key = r"Software\YNMRaidLinkTest" + uuid.uuid4().hex[:8] + r"\Run"
             app = ui.App(raidlink.Store(folder), mem, autostart=False, getter=getter(CEVENT, COMP),
-                         settings=settings_mod.Settings(os.path.join(tmp, "ui", "settings.json")))
+                         settings=settings_mod.Settings(os.path.join(tmp, "ui", "settings.json")),
+                         startup=winsys.Startup(test_key))
             app.root.withdraw()
 
             def texts(w):
@@ -599,9 +604,87 @@ def main():
             for page in ("settings", "about", "raids"):
                 app.show_page(page)
                 check(app.pages[page].winfo_manager() == "pack", f"window: {page} page shows")
+            # Step 3 (Zacslip 14 Dec): how often to read, the tray, start with Windows.
+            check(app.every == 1800 and app.every_var.get() == 1800, "window: reads every 30 minutes at first")
+            app.read_now()
+            pump(lambda: app.worker.busy == 0)
+            app.set_every(3600)
+            check(app.settings.every == 3600 and settings_mod.Settings(app.settings.path).every == 3600,
+                  "window: Every hour is saved")
+            check(abs(app.next_at - (app.last + 3600)) < 5, "window: the next read moves to fit the new choice")
+            app.set_startup(True)
+            cmd = winsys.Startup(test_key).get()
+            check(cmd is not None and cmd.endswith(winsys.BACKGROUND) and "raidlink.py" in cmd,
+                  "window: Start with Windows writes the Run value")
+            app.set_startup(False)
+            check(winsys.Startup(test_key).get() is None, "window: and takes it away")
+            app.set_tray(True)
+            check(app.tray is not None and app.tray.ok and app.settings.tray, "window: the tray icon is made")
+            app.root.deiconify()
             app.close()
+            app.root.update()
+            check(not app.closed and not app.root.winfo_viewable(), "window: with the tray on, X hides to the tray")
+            app.tray.events.put("open")
+            pump(lambda: app.root.winfo_viewable(), 3)
+            check(app.root.winfo_viewable(), "window: clicking the tray icon opens it again")
+            app.tray.events.put("quit")
+            pump(lambda: app.closed, 3)
+            check(app.closed, "window: Quit in the tray menu stops the app")
+            import winreg
+            try:
+                winreg.DeleteKey(winreg.HKEY_CURRENT_USER, test_key)
+                winreg.DeleteKey(winreg.HKEY_CURRENT_USER, test_key.rsplit("\\", 1)[0])
+            except OSError:
+                pass
         else:
             print("SKIP the window (not Windows)")
+
+        # Windows parts (winsys.py): the start command, the Run value, one copy at a time.
+        import winsys
+        c1 = winsys.start_command(r"C:\Py\python.exe", r"D:\a b\raidlink.py", frozen=False)
+        check(c1 == '"C:\\Py\\pythonw.exe" "D:\\a b\\raidlink.py" --background',
+              "start command from source: pythonw (no console), every path quoted")
+        check(winsys.start_command(r"C:\Program Files\YNM\RaidLink.exe", frozen=True)
+              == '"C:\\Program Files\\YNM\\RaidLink.exe" --background', "start command for the built app")
+        st4 = settings_mod.Settings(os.path.join(tmp, "set4", "settings.json"))
+        check(st4.every == 1800 and st4.tray is False, "settings: 30 minutes and no tray at first")
+        for bad in ('{"every": 60, "tray": "yes"}', '{"every": true, "tray": 1}', '{"every": [1800]}'):
+            open(st4.path, "w", encoding="utf-8").write(bad) if os.path.isdir(os.path.dirname(st4.path)) else (
+                os.makedirs(os.path.dirname(st4.path)), open(st4.path, "w", encoding="utf-8").write(bad))
+            b = settings_mod.Settings(st4.path)
+            check(b.every == 1800 and b.tray is False, f"settings: odd timing/tray values ignored ({bad})")
+        if sys.platform == "win32":
+            import uuid
+            import winreg
+            key = r"Software\YNMRaidLinkTest" + uuid.uuid4().hex[:8]
+            su = winsys.Startup(key + r"\Run")
+            try:
+                check(not su.is_on(), "Run value: off at first")
+                su.set(True, '"C:\\old\\pythonw.exe" "x.py" --background')
+                check(su.is_on() and su.fix_path('"C:\\new\\pythonw.exe" "x.py" --background')
+                      and "new" in su.get(), "Run value: on, and moved to the app's new place")
+                check(not su.fix_path(su.get()), "Run value: left alone when it's right")
+                su.set(False)
+                check(not su.is_on() and not su.fix_path(), "Run value: off, and fix_path doesn't turn it on")
+            finally:
+                for k in (key + r"\Run", key):
+                    try:
+                        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, k)
+                    except OSError:
+                        pass
+            name = "YNMRaidLinkTest" + uuid.uuid4().hex[:8]
+            one, two = winsys.SingleInstance(name), winsys.SingleInstance(name)
+            check(one.first and not two.first, "one copy: a second copy knows it's second")
+            check(not one.wanted(), "one copy: nothing asked yet")
+            two.signal()
+            check(one.wanted() and not one.wanted(), "one copy: the second asks the first to show, once")
+            two.close()
+            one.close()
+            three = winsys.SingleInstance(name)
+            check(three.first, "one copy: after it closes, the next copy is first again")
+            three.close()
+        else:
+            print("SKIP Windows parts (not Windows)")
 
         # The real Windows Credential Manager, under a test name that's deleted again.
         if sys.platform == "win32":

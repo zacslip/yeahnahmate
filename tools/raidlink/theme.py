@@ -231,8 +231,20 @@ def setup(root):
             ("Ynm.Checkbutton.indicator", {"side": "left", "sticky": ""}),
             ("Checkbutton.focus", {"side": "left", "sticky": "w", "children": [
                 ("Checkbutton.label", {"sticky": "nswe"})]})]})])
+        rimg = {n: tk.PhotoImage(master=root, file=os.path.join(ASSETS, f"{n}.png"))
+                for n in ("radio_off", "radio_off_hover", "radio_on", "radio_on_hover")}
+        root._radio_images = rimg
+        s.element_create("Ynm.Radiobutton.indicator", "image", rimg["radio_off"],
+                         ("selected", "active", rimg["radio_on_hover"]), ("selected", rimg["radio_on"]),
+                         ("active", rimg["radio_off_hover"]), sticky="")
+        s.layout("TRadiobutton", [("Radiobutton.padding", {"sticky": "nswe", "children": [
+            ("Ynm.Radiobutton.indicator", {"side": "left", "sticky": ""}),
+            ("Radiobutton.focus", {"side": "left", "sticky": "w", "children": [
+                ("Radiobutton.label", {"sticky": "nswe"})]})]})])
     except tk.TclError:
-        pass                                # images missing: Tk's own box still works
+        pass                                # images missing: Tk's own boxes still work
+    s.configure("TRadiobutton", background=C["window"], foreground=C["text"], font=f["body"], padding=(0, SPACE))
+    s.map("TRadiobutton", background=[("active", C["window"])], foreground=[("disabled", C["disabled"])])
     s.configure("TCheckbutton", background=C["window"], foreground=C["text"], font=f["body"], padding=(0, SPACE))
     s.map("TCheckbutton", background=[("active", C["window"])], foreground=[("disabled", C["disabled"])])
     for name, bg in (("CardCheck.TCheckbutton", "card"), ("HoverCardCheck.TCheckbutton", "hover")):
