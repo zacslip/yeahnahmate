@@ -924,6 +924,8 @@ class App:
                 anchor="w", pady=(0, SPACE * 2))
         row = ttk.Frame(page)
         row.pack(anchor="w", pady=(SPACE * 4, 0))
+        ttk.Button(row, text="How to use it", style="Accent.TButton", command=lambda: webbrowser.open(GUIDE)).pack(
+            side="left", padx=(0, SPACE * 2))
         ttk.Button(row, text="Open log folder", command=self.open_logs).pack(side="left")
         ttk.Button(row, text="Source code on GitHub", command=lambda: webbrowser.open(GITHUB)).pack(
             side="left", padx=(SPACE * 2, 0))

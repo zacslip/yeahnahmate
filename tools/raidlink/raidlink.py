@@ -67,7 +67,7 @@ import secret  # noqa: E402
 
 log = applog.get()
 
-VERSION = "0.3.0"            # the app's own version (not the addon's)
+VERSION = "0.3.1"            # the app's own version (not the addon's)
 API = "https://raid-helper.xyz/api/v4"
 USER_AGENT = "YeahNahMate-RaidLink/1"
 FOLDER = "YeahNahMateLink"
