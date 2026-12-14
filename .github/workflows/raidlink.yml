@@ -104,13 +104,35 @@ jobs:
           {
             echo "YNM Raid Link $v: brings your guild's Raid-Helper raids from Discord into the Yeah Nah Mate addon."
             echo
-            echo "Download **YNM-Raid-Link-$v.exe** and open it. It offers to install itself (no admin needed)."
+            echo "Only one person in the guild needs it (usually whoever runs the raids): Yeah Nah Mate shares the raids"
+            echo "with everyone else in game."
             echo
+            echo "### Install"
+            echo "1. Under **Assets** below, click **YNM-Raid-Link-$v.exe** to download it. If your browser says it isn't"
+            echo "   commonly downloaded, choose **Keep**."
             if [ "$SIGNED" != "true" ]; then
-              echo "The app isn't code-signed yet, so Windows may show a blue box, \"Windows protected your PC\". Click"
-              echo "**More info**, check the app is **YNM-Raid-Link-$v.exe**, then **Run anyway**. Only download it from this page."
-              echo
+              echo "2. Open the file. The app isn't code-signed yet, so Windows may show a blue box, \"Windows protected your"
+              echo "   PC\". Click **More info**, check the app is **YNM-Raid-Link-$v.exe**, then **Run anyway**. Only download it"
+              echo "   from this page."
+            else
+              echo "2. Open the file."
             fi
+            echo "3. Click **Install** (no admin needed). Raid Link opens."
+            echo "4. On the **Set up** page: it finds WoW Forever by itself (if not, click **Choose folder** and pick the"
+            echo "   **_forever_** folder inside World of Warcraft). If a Discord admin gave you the Raid-Helper API key, paste it"
+            echo "   and click **Save key**. Click **Finish**."
+            echo "5. In Discord, click **Web View** on one of your guild's Raid-Helper raid posts and copy the address from"
+            echo "   your browser. In Raid Link, paste it on the **Raids** page and click **Add raid**."
+            echo "6. Quit WoW fully and start it again (the first time only). The raids show in Yeah Nah Mate on the **Raids** tab."
+            echo
+            echo "### Update"
+            echo "Quit Raid Link first: right-click its crest by the clock and pick **Quit** (no crest there? just close its"
+            echo "window). Download the new version from this page, open it and click **Install**. Your key, settings and"
+            echo "raids stay."
+            echo
+            echo "### Remove"
+            echo "In Raid Link: **Settings**, **Remove Raid Link**. Or in Windows: **Settings**, **Apps**, **Installed apps**."
+            echo
             echo "SHA-256 of the .exe:"
             echo '```'
             cat SHA256SUMS.txt
