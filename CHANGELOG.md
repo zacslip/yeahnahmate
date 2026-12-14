@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.1
+
+- Raids from Discord: Yeah Nah Mate now checks which version of the YNM Raid Link app wrote the raids. If they ever need a newer Yeah Nah Mate (or a newer Raid Link), the Teams page says which one to update, instead of showing something wrong. Nothing changes today.
+- Raids: the "no raids yet" note for whoever runs Raid Link names its **Add raid** button.
+
 ## 0.38.0
 
 - Chat: guildies' lines in General, Trade and the other public channels now start with the guild's owl, so you can see who's in the guild. Only on your screen: names and words aren't changed and nothing is sent. Turn it off in Settings > General > **Mark guildies in chat**.
