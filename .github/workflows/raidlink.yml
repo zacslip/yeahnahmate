@@ -35,6 +35,8 @@ jobs:
   build:
     needs: test
     runs-on: windows-latest
+    outputs:
+      signed: ${{ steps.signature.outputs.signed }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5
 
@@ -56,6 +58,21 @@ jobs:
         run: |
           pip install --require-hashes --only-binary=:all: -r tools/raidlink/build-requirements.txt
           python tools/raidlink/build.py
+
+      # Is the .exe really signed, by SignPath Foundation's certificate? Windows checks the signature itself.
+      # Only then does the release page carry SignPath's credit (and drop the unsigned-app note). Nothing signs
+      # it yet: SignPath comes in step 6, as a step before this one, and SHA256SUMS.txt must then be written
+      # after signing (signing changes the file).
+      - name: Check the signature
+        id: signature
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem tools/raidlink/dist/YNM-Raid-Link-*.exe | Select-Object -First 1
+          $sig = Get-AuthenticodeSignature -FilePath $exe.FullName
+          $by = if ($sig.SignerCertificate) { $sig.SignerCertificate.Subject } else { "nobody" }
+          $signed = ($sig.Status -eq 'Valid') -and ($by -like '*O=SignPath Foundation*')
+          Write-Host "Signature: $($sig.Status), by $by. Release counts it as signed: $signed"
+          "signed=$($signed.ToString().ToLower())" >> $env:GITHUB_OUTPUT
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7
         with:
@@ -79,6 +96,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          SIGNED: ${{ needs.build.outputs.signed }}
         run: |
           cd dist
           sha256sum -c SHA256SUMS.txt
@@ -88,14 +106,20 @@ jobs:
             echo
             echo "Download **YNM-Raid-Link-$v.exe** and open it. It offers to install itself (no admin needed)."
             echo
-            echo "The app isn't code-signed yet, so Windows may show a blue box, \"Windows protected your PC\". Click"
-            echo "**More info**, check the app is **YNM-Raid-Link-$v.exe**, then **Run anyway**. Only download it from this page."
-            echo
+            if [ "$SIGNED" != "true" ]; then
+              echo "The app isn't code-signed yet, so Windows may show a blue box, \"Windows protected your PC\". Click"
+              echo "**More info**, check the app is **YNM-Raid-Link-$v.exe**, then **Run anyway**. Only download it from this page."
+              echo
+            fi
             echo "SHA-256 of the .exe:"
             echo '```'
             cat SHA256SUMS.txt
             echo '```'
             echo "Built by GitHub Actions from this tag's code ([how](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/.github/workflows/raidlink.yml))."
+            if [ "$SIGNED" = "true" ]; then
+              echo
+              echo "Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org)."
+            fi
           } > notes.md
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "YNM Raid Link $v" --notes-file notes.md \
             YNM-Raid-Link-*.exe SHA256SUMS.txt THIRD-PARTY-NOTICES.txt
