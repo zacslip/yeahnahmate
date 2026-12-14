@@ -1,0 +1,86 @@
+# Builds YNM Raid Link's Windows app (tools/raidlink/build.py) and, on a raidlink-X.Y.Z tag, puts it on
+# GitHub Releases.
+# - Tag raidlink-X.Y.Z (X.Y.Z = VERSION in tools/raidlink/raidlink.py) and push it: tests run on Windows,
+#   the .exe is built and opened once (--selftest), then the release is made with the .exe, its SHA-256
+#   and the licences. Tags starting raidlink- never start the addon's CurseForge upload (package.yml: v*).
+# - "Run workflow" by hand (Actions tab): the same build as a dry run; the files are kept on the run page.
+# Actions are pinned to exact commits: the release step can write to the repo.
+name: Raid Link app
+
+on:
+  push:
+    tags: ["raidlink-*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5
+
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1   # v6
+        with:
+          python-version: "3.13"
+
+      - name: Tag matches the app's version
+        if: github.event_name == 'push'
+        shell: python
+        run: |
+          import os, re, sys
+          v = re.search(r'^VERSION = "([0-9.]+)"', open("tools/raidlink/raidlink.py", encoding="utf-8").read(), re.M)[1]
+          tag = os.environ["GITHUB_REF_NAME"]
+          if tag != f"raidlink-{v}":
+              sys.exit(f"Tag {tag} doesn't match VERSION {v} in raidlink.py (expected raidlink-{v}).")
+
+      - name: Tests (on Windows, with the real window)
+        run: |
+          pip install lupa
+          python tools/raidlink/test_raidlink.py
+
+      - name: Build and self test
+        run: |
+          pip install --require-hashes --only-binary=:all: -r tools/raidlink/build-requirements.txt
+          python tools/raidlink/build.py
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7
+        with:
+          name: YNM-Raid-Link
+          path: tools/raidlink/dist/*
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write          # only this job can make the release
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8
+        with:
+          name: YNM-Raid-Link
+          path: dist
+
+      - name: Make the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          v="${TAG#raidlink-}"
+          {
+            echo "YNM Raid Link $v: brings your guild's Raid-Helper raids from Discord into the Yeah Nah Mate addon."
+            echo
+            echo "Download **YNM-Raid-Link-$v.exe** and open it. It offers to install itself (no admin needed)."
+            echo
+            echo "SHA-256 of the .exe:"
+            echo '```'
+            cat SHA256SUMS.txt
+            echo '```'
+            echo "Built by GitHub Actions from this tag's code ([how](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/.github/workflows/raidlink.yml))."
+          } > notes.md
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "YNM Raid Link $v" --notes-file notes.md \
+            YNM-Raid-Link-*.exe SHA256SUMS.txt THIRD-PARTY-NOTICES.txt

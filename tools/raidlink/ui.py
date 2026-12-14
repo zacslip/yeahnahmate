@@ -12,6 +12,7 @@ import tkinter as tk
 import webbrowser
 from tkinter import filedialog, ttk
 
+import appinstall
 import raidlink
 import settings as settings_mod
 import theme
@@ -33,6 +34,7 @@ KEY_STEPS = (
     "Paste it in the box below and click Save key. Then delete the message: the key now lives only on this PC.",
 )
 POLL_MS = 100
+NOTICES = os.path.join(theme.HERE, "THIRD-PARTY-NOTICES.txt")      # put in by build.py: the built app only
 
 
 class Worker:
@@ -126,7 +128,7 @@ def summary(r):
 
 class App:
     def __init__(self, store, keys, moved=None, autostart=True, getter=None, every=None, settings=None,
-                 startup=None, instance=None, background=False):
+                 startup=None, instance=None, background=False, places=None, just_installed=False):
         self.store, self.keys = store, keys
         self.settings = settings or settings_mod.Settings()
         if self.settings.learn(store.load()):
@@ -145,6 +147,7 @@ class App:
         self.tray = None
         self.told_tray = False      # the "still running in the tray" note: once per run
         self.wow_views = []         # (path label, message label, button) on the Set up and Settings pages
+        self.places = places or appinstall.Places()
         try:
             if self.startup.fix_path():
                 log.info("Start with Windows pointed at the app's new place.")
@@ -168,7 +171,9 @@ class App:
         self.show_page("raids" if self.settings.welcomed else "setup")
         self.refresh_cards()
         self.refresh_channels()
-        if moved:
+        if just_installed:
+            self.set_status("Raid Link is installed. You can delete the file you downloaded.", "ok")
+        elif moved:
             self.set_status(moved, "ok")
         elif not self.store.folder:
             self.set_status("Couldn't find WoW Forever. Pick its folder on the Set up or Settings page.", "warn")
@@ -560,6 +565,11 @@ class App:
                       "reads them when you log in or type /reload.")
         self._wow_rows(page)
 
+        self._section(page, "Remove Raid Link",
+                      "Takes Raid Link off this PC: the app, its shortcuts, the API key, its settings and logs. "
+                      "Nothing in Discord or Raid-Helper changes.")
+        ttk.Button(page, text="Remove Raid Link...", command=self.remove_app).pack(anchor="w", pady=(0, SPACE * 6))
+
     # Settings: timing, tray, start with Windows ----------------------------------------------------
 
     def set_every(self, secs):
@@ -727,6 +737,28 @@ class App:
         self._show_setup_key()
         self.key_msg.configure(text="Key removed from this PC.")
 
+    def remove_app(self):
+        has_link = bool(self.store.folder and os.path.isdir(self.store.folder))
+        ok, addon = remove_dialog(self.root, has_link)
+        if not ok:
+            return
+        self.set_status("Removing Raid Link...", "work")
+        end = time.time() + 30
+        while self.worker.busy and time.time() < end:      # let a read in progress finish writing first
+            self.root.update()
+            self._drain()
+            time.sleep(0.05)
+        if self.timer:
+            self.root.after_cancel(self.timer)
+            self.timer = None
+        if self.tray:
+            self.tray.close()
+            self.tray = None
+        left = finish_remove(self.places, self.keys, self.startup, self.store.folder if addon else None)
+        self.store.move(None)
+        notice(self.root, "Raid Link is removed", left)
+        self.quit()
+
     # ------------------------------------------------------------------------------------------
     # About page
 
@@ -743,6 +775,9 @@ class App:
         ttk.Button(row, text="Open log folder", command=self.open_logs).pack(side="left")
         ttk.Button(row, text="Source code on GitHub", command=lambda: webbrowser.open(GITHUB)).pack(
             side="left", padx=(SPACE * 2, 0))
+        if os.path.isfile(NOTICES):
+            ttk.Button(row, text="Licences", command=lambda: show_text(self.root, "Licences", NOTICES)).pack(
+                side="left", padx=(SPACE * 2, 0))
 
     def open_logs(self):
         folder = raidlink.applog.log_folder()
@@ -821,6 +856,11 @@ class App:
                         return
             except queue.Empty:
                 pass
+        self._drain()
+        self.root.after(POLL_MS, self._poll)
+
+    def _drain(self):
+        """Hand every finished worker job to _done."""
         try:
             while True:
                 name, ok, value = self.worker.results.get_nowait()
@@ -828,7 +868,6 @@ class App:
                 self._done(name, ok, value)
         except queue.Empty:
             pass
-        self.root.after(POLL_MS, self._poll)
 
     def _done(self, name, ok, value):
         if self.worker.busy == 0:
@@ -1078,12 +1117,13 @@ class Card(ttk.Frame):
             lb.configure(style=("Hover" + base) if on else base)
 
 
-def confirm(root, title, text, yes="Remove", no="Cancel"):
+def confirm(root, title, text, yes="Remove", no="Cancel", extra=None):
     """A dark yes/no box. Cancel is the safe default (Enter and Esc both cancel unless Remove has focus)."""
     win = tk.Toplevel(root)
     win.withdraw()
     win.title(title)
-    win.transient(root)
+    if root.winfo_viewable():
+        win.transient(root)
     win.resizable(False, False)
     win.configure(background=C["card"])
     answer = [False]
@@ -1099,16 +1139,26 @@ def confirm(root, title, text, yes="Remove", no="Cancel"):
         answer[0] = v
         win.grab_release()
         win.destroy()
-    ok = ttk.Button(row, text=yes, command=lambda: done(True))
-    cancel = ttk.Button(row, text=no, style="Accent.TButton", command=lambda: done(False))
+    if no is None:                      # a notice: one button
+        ok = cancel = ttk.Button(row, text=yes, style="Accent.TButton", command=lambda: done(True))
+    else:
+        ok = ttk.Button(row, text=yes, command=lambda: done(True))
+        cancel = ttk.Button(row, text=no, style="Accent.TButton", command=lambda: done(False))
+    if extra:
+        extra(box, row)
     ok.pack(side="left")
-    cancel.pack(side="left", padx=(SPACE * 2, 0))
+    if cancel is not ok:
+        cancel.pack(side="left", padx=(SPACE * 2, 0))
     win.bind("<Escape>", lambda e: done(False))
     win.bind("<Return>", lambda e: done(win.focus_get() is ok))
     win.protocol("WM_DELETE_WINDOW", lambda: done(False))
     win.update_idletasks()
-    x = root.winfo_rootx() + (root.winfo_width() - win.winfo_reqwidth()) // 2
-    y = root.winfo_rooty() + (root.winfo_height() - win.winfo_reqheight()) // 3
+    if root.winfo_viewable():
+        x = root.winfo_rootx() + (root.winfo_width() - win.winfo_reqwidth()) // 2
+        y = root.winfo_rooty() + (root.winfo_height() - win.winfo_reqheight()) // 3
+    else:                               # no main window (removing from Windows' Installed apps)
+        x = (root.winfo_screenwidth() - win.winfo_reqwidth()) // 2
+        y = (root.winfo_screenheight() - win.winfo_reqheight()) // 3
     win.geometry(f"+{x}+{y}")
     theme.dark_title_bar(win)
     win.deiconify()
@@ -1121,11 +1171,244 @@ def confirm(root, title, text, yes="Remove", no="Cancel"):
 STEP_INDENT = 40
 
 
-def run(store, keys, moved=None, background=False):
-    """Open the window, unless it's already open: then bring that one to the front and stop."""
+def remove_dialog(root, has_link):
+    """Are you sure? (Cancel is the default.) With a tick box for the raids in WoW. Returns (yes, addon too)."""
+    var = tk.BooleanVar(value=True)
+
+    def tick(box, row):
+        if has_link:
+            ttk.Checkbutton(box, text="Also take the raids out of WoW (the YeahNahMateLink addon folder)",
+                            variable=var, style="CardCheck.TCheckbutton").pack(anchor="w", before=row,
+                                                                                 pady=(0, SPACE * 6))
+    yes = confirm(root, "Remove Raid Link?",
+                  "This takes the app off this PC, with its shortcuts, the API key, its settings and logs. "
+                  "Yeah Nah Mate itself stays. You can install Raid Link again any time.",
+                  yes="Remove", extra=tick)
+    addon = bool(var.get()) and has_link
+    return yes, addon
+
+
+def finish_remove(places, keys, startup, link_folder):
+    """Remove everything, then the program after the app closes. Returns the words for the last box."""
+    log.info("Removing Raid Link%s.", " and the raids in WoW" if link_folder else "")
+    left = appinstall.remove(places, keys, startup, link_folder)       # closes the log, then deletes it
+    later = appinstall.remove_program_later(places)
+    text = "Thanks for using it."
+    if left:
+        text = "These couldn't be removed; you can delete them yourself:\n" + "\n".join(left)
+    elif appinstall.frozen() and not later:
+        text = f"You can delete the program file yourself: {sys.executable}"
+    return text
+
+
+def notice(root, title, text):
+    """A dark box with one OK button."""
+    confirm(root, title, text, yes="OK", no=None)
+
+
+def show_text(root, title, path):
+    """A text file in a dark scrolling window (the licences)."""
+    win = tk.Toplevel(root)
+    win.title(title)
+    win.configure(background=C["window"])
+    win.geometry("760x560")
+    t = tk.Text(win, wrap="word", bg=C["input"], fg=C["text2"], insertbackground=C["text"], relief="flat",
+                padx=SPACE * 4, pady=SPACE * 4, font=("Consolas", 10))
+    bar = ttk.Scrollbar(win, command=t.yview)
+    t.configure(yscrollcommand=bar.set)
+    bar.pack(side="right", fill="y")
+    t.pack(fill="both", expand=True)
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            t.insert("1.0", f.read())
+    except OSError as e:
+        t.insert("1.0", str(e))
+    t.configure(state="disabled")
+    theme.dark_title_bar(win)
+
+
+def run(store, keys, moved=None, background=False, just_installed=False):
+    """Open the window, unless it's already open: then bring that one to the front and stop.
+    The built app run from anywhere but its installed place offers to install itself first."""
+    places = appinstall.Places()
+    if appinstall.frozen():
+        if appinstall.is_installed_copy(places):
+            appinstall.tidy_old(places)
+        elif not background and installer_window(places) != "run":
+            return
     instance = winsys.SingleInstance()
     if not instance.first:
         instance.signal()
         instance.close()
         return
-    App(store, keys, moved, instance=instance, background=background).run()
+    App(store, keys, moved, instance=instance, background=background, places=places,
+        just_installed=just_installed).run()
+
+
+def _small_root(title):
+    theme.windows_setup()
+    root = tk.Tk()
+    root.withdraw()
+    root.title(title)
+    root._fonts = theme.setup(root)       # keep the fonts alive: Tk drops them with the last reference
+    theme.icon(root)
+    return root
+
+
+def app_running():
+    """Is Raid Link open already? (Asks without taking the one-copy lock for long.)"""
+    probe = winsys.SingleInstance()
+    first = probe.first
+    probe.close()
+    return not first
+
+
+def installer_window(places):
+    """The downloaded app's first screen: install it, or run this copy as it is.
+    Returns "run" to carry on here; anything else means stop (installed and started, or closed)."""
+    have = appinstall.installed_version(places)
+    root = _small_root("Install YNM Raid Link")
+    result = [None]
+    box = ttk.Frame(root, padding=SPACE * 8)
+    box.pack(fill="both", expand=True)
+    head = ttk.Frame(box)
+    head.pack(fill="x", pady=(0, SPACE * 5))
+    try:
+        root._logo = tk.PhotoImage(file=os.path.join(theme.ASSETS, "crest48.png"))
+        ttk.Label(head, image=root._logo).pack(side="left", padx=(0, SPACE * 4))
+    except tk.TclError:
+        pass
+    names = ttk.Frame(head)
+    names.pack(side="left")
+    ttk.Label(names, text="YNM Raid Link", style="Title.TLabel").pack(anchor="w")
+    ttk.Label(names, text=f"Version {raidlink.VERSION}", style="Hint.TLabel").pack(anchor="w")
+    if have == raidlink.VERSION:
+        text = (f"Raid Link {have} is already installed on this PC. Open it from the Start menu, or install this "
+                "copy again over it.")
+    elif have:
+        text = (f"Raid Link {have} is installed on this PC. Install {raidlink.VERSION} in its place? Your "
+                "settings, API key and raids stay as they are.")
+    else:
+        text = ("Install Raid Link on this PC? It goes in your own programs folder, with a Start menu shortcut. "
+                "No admin needed. You can remove it any time: Settings > Remove Raid Link in the app, or "
+                "Windows' Installed apps.")
+    ttk.Label(box, text=text, style="Muted.TLabel", wraplength=460, justify="left").pack(
+        anchor="w", pady=(0, SPACE * 4))
+    lnk = os.path.join(places.desktop, appinstall.APP_NAME + ".lnk") if places.desktop else None
+    desk = tk.BooleanVar(value=os.path.exists(lnk) if have and lnk else True)
+    if places.desktop:
+        ttk.Checkbutton(box, text="Put a shortcut on my desktop", variable=desk).pack(anchor="w")
+    msg = ttk.Label(box, text="", style="Bad.TLabel", wraplength=460, justify="left")
+    msg.pack(anchor="w", pady=(SPACE * 3, SPACE * 3))
+    row = ttk.Frame(box)
+    row.pack(fill="x")
+
+    def install():
+        if app_running():
+            msg.configure(text="Raid Link is open. Quit it first (right-click the crest by the clock and pick "
+                               "Quit, or close its window), then click Install again.")
+            return
+        msg.configure(text="Installing...", style="Muted.TLabel")
+        root.update()
+        try:
+            exe = appinstall.install(places, raidlink.VERSION, desktop=desk.get())
+        except (OSError, ValueError) as e:
+            log.exception("Install failed.")
+            msg.configure(text=f"Couldn't install: {e}", style="Bad.TLabel")
+            return
+        log.info("Installed %s at %s.", raidlink.VERSION, exe)
+        try:
+            import subprocess
+            subprocess.Popen([exe, appinstall.JUST_INSTALLED], cwd=os.path.dirname(exe), close_fds=True)
+        except OSError as e:
+            msg.configure(text=f"Installed, but it didn't start ({e}). Open it from the Start menu.",
+                          style="Warn.TLabel")
+            return
+        result[0] = "installed"
+        root.destroy()
+
+    def run_here():
+        result[0] = "run"
+        root.destroy()
+    inst = ttk.Button(row, text="Install again" if have == raidlink.VERSION else "Install", style="Accent.TButton",
+                      command=install)
+    inst.pack(side="left")
+    ttk.Button(row, text="Run without installing", command=run_here).pack(side="left", padx=(SPACE * 2, 0))
+    root.bind("<Return>", lambda e: install())
+    root.protocol("WM_DELETE_WINDOW", root.destroy)
+    root.update_idletasks()
+    w, h = max(560, root.winfo_reqwidth()), root.winfo_reqheight()
+    root.geometry(f"{w}x{h}+{(root.winfo_screenwidth() - w) // 2}+{(root.winfo_screenheight() - h) // 3}")
+    root.resizable(False, False)
+    theme.dark_title_bar(root)
+    root.deiconify()
+    inst.focus_set()
+    root.mainloop()
+    return result[0]
+
+
+def uninstall(store, keys):
+    """Remove Raid Link from Windows' Installed apps (it runs the app with --uninstall)."""
+    places = appinstall.Places()
+    root = _small_root("Remove YNM Raid Link")
+    instance = winsys.SingleInstance()
+    try:
+        if not instance.first:
+            instance.signal()
+            notice(root, "Raid Link is open", "Quit it first: right-click the crest by the clock and pick Quit, "
+                   "or close its window. Then remove it again.")
+            return
+        ok, addon = remove_dialog(root, bool(store.folder and os.path.isdir(store.folder)))
+        if ok:
+            notice(root, "Raid Link is removed",
+                   finish_remove(places, keys, winsys.Startup(), store.folder if addon else None))
+    finally:
+        instance.close()
+        root.destroy()
+
+
+def selftest(out):
+    """For the build: open the real window on throwaway folders, add a made-up raid through the worker,
+    check WoW's file was written, close. Writes "ok" or what went wrong to `out`; True if ok."""
+    import shutil
+    import tempfile
+    import traceback
+    tmp = tempfile.mkdtemp(prefix="ynm-selftest-")
+    rid = "1500000000000000001"
+    event = {"id": rid, "title": "Self test", "startTime": int(time.time()) + 86400, "channelId":
+             "700000000000000005", "channelName": "Test", "signUps": []}
+
+    def get(url, **kw):
+        return (200, event) if url.endswith(f"/events/{rid}") else (404, None)
+    ok, text = False, ""
+    try:
+        import secret
+        folder = os.path.join(tmp, "wow", raidlink.FOLDER)
+        places = appinstall.Places(os.path.join(tmp, "prog"), os.path.join(tmp, "menu"), os.path.join(tmp, "desk"),
+                                   r"Software\YNMRaidLinkSelfTest", os.path.join(tmp, "data"))
+        app = App(raidlink.Store(folder), secret.Keys(secret.MemoryVault()), autostart=False, getter=get,
+                  settings=settings_mod.Settings(os.path.join(tmp, "settings.json")),
+                  startup=winsys.Startup(r"Software\YNMRaidLinkSelfTest\Run"), places=places)
+        app.root.withdraw()
+        assert os.path.isfile(os.path.join(theme.ASSETS, "crest.ico")), "assets missing"
+        app.link._in()
+        app.link.insert(0, f"https://raid-helper.xyz/event/{rid}")
+        app.add_raid()
+        end = time.time() + 20
+        while time.time() < end and (app.worker.busy or "Added" not in app.status.cget("text")):
+            app.root.update()
+            time.sleep(0.02)
+        data = os.path.join(folder, "Data.lua")
+        assert os.path.isfile(data) and rid in open(data, encoding="utf-8").read(), "Data.lua not written"
+        for page in list(app.pages):
+            app.show_page(page)
+            app.root.update()
+        app.quit()
+        ok, text = True, "ok"
+    except Exception:
+        text = traceback.format_exc()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    with open(out, "w", encoding="utf-8") as f:
+        f.write(text + "\n")
+    return ok

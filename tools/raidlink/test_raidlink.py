@@ -529,9 +529,13 @@ def main():
             import uuid
             import winsys
             test_key = r"Software\YNMRaidLinkTest" + uuid.uuid4().hex[:8] + r"\Run"
+            import appinstall
+            test_places = appinstall.Places(os.path.join(tmp, "p", "prog"), os.path.join(tmp, "p", "menu"),
+                                            os.path.join(tmp, "p", "desk"), test_key.rsplit("\\", 1)[0] + r"\Un",
+                                            os.path.join(tmp, "p", "data"))
             app = ui.App(raidlink.Store(folder), mem, autostart=False, getter=getter(CEVENT, COMP),
                          settings=settings_mod.Settings(os.path.join(tmp, "ui", "settings.json")),
-                         startup=winsys.Startup(test_key))
+                         startup=winsys.Startup(test_key), places=test_places)
             app.root.withdraw()
 
             def texts(w):
@@ -643,7 +647,7 @@ def main():
             open(os.path.join(game, ".flavor.info"), "w").write("Product Flavor!STRING:0\nwowf\n")
             st5 = settings_mod.Settings(os.path.join(wt, "settings.json"))
             app = ui.App(raidlink.Store(None), mem, autostart=False, getter=getter(CEVENT, COMP), settings=st5,
-                         startup=winsys.Startup(test_key))
+                         startup=winsys.Startup(test_key), places=test_places)
             app.root.withdraw()
             check(app.page == "setup" and "setup" in app.nav, "first run: the Set up page shows first")
             check(any("Couldn't find WoW Forever" in t for t in texts(app.pages["setup"])),
@@ -669,7 +673,31 @@ def main():
             check(st5.welcomed and "setup" not in app.nav and app.page == "raids",
                   "first run: Finish goes to the raids, Set up is gone")
             check(settings_mod.Settings(st5.path).welcomed is True, "first run: finished is remembered")
-            app.quit()
+            # Step 5: Remove Raid Link from Settings (the dialog answered Remove, with the raids in WoW too).
+            mem.save(KEY)
+            app.set_startup(True)
+            os.makedirs(test_places.data_dir)
+            open(os.path.join(test_places.data_dir, "settings.json"), "w").close()
+            asked = []
+            real_dialog, real_notice = ui.remove_dialog, ui.notice
+            ui.remove_dialog = lambda root, has_link: (asked.append(has_link), (True, True))[1]
+            ui.notice = lambda root, title, text: asked.append(title)
+            try:
+                app.remove_app()
+            finally:
+                ui.remove_dialog, ui.notice = real_dialog, real_notice
+            applog.setup(os.path.join(tmp, "logs"))      # remove closed the log; the tests carry on logging
+            check(asked == [True, "Raid Link is removed"] and app.closed, "remove: asked, done, said so, closed")
+            check(mem.load() is None and not winsys.Startup(test_key).is_on(), "remove: key and start entry gone")
+            check(not os.path.exists(moved_to) and not os.path.exists(test_places.data_dir),
+                  "remove: the raids in WoW and the settings gone")
+            check(os.path.isdir(os.path.join(game, "Interface", "AddOns", "YeahNahMate")),
+                  "remove: Yeah Nah Mate itself stays")
+            for k in (test_key, test_key.rsplit("\\", 1)[0]):
+                try:
+                    winreg.DeleteKey(winreg.HKEY_CURRENT_USER, k)
+                except OSError:
+                    pass
         else:
             print("SKIP the window (not Windows)")
 
@@ -742,6 +770,89 @@ def main():
         st6.save()
         b = settings_mod.Settings(st6.path)
         check(b.wow == fv and b.welcomed, "settings: WoW folder and finished set up kept")
+
+        # Step 5: install and remove (appinstall.py), on throwaway folders and a test registry key.
+        import appinstall
+        if sys.platform == "win32":
+            import uuid
+            import winreg
+            import winsys
+            ukey = r"Software\YNMRaidLinkTest" + uuid.uuid4().hex[:8]
+            pl = appinstall.Places(os.path.join(tmp, "i", "prog"), os.path.join(tmp, "i", "menu"),
+                                   os.path.join(tmp, "i", "desk"), ukey + r"\Un", os.path.join(tmp, "i", "data"))
+            src = os.path.join(tmp, "i", "Downloads", "YNM-Raid-Link-9.9.9.exe")
+            os.makedirs(os.path.dirname(src))
+            open(src, "wb").write(os.urandom(70000))
+            try:
+                check(appinstall.installed_version(pl) is None, "install: nothing installed at first")
+                exe = appinstall.install(pl, "9.9.9", source=src, desktop=True)
+                check(exe == pl.exe and appinstall.sha256(exe) == appinstall.sha256(src), "install: exact copy in place")
+                check(all(appinstall.same_file(appinstall.read_shortcut(l), exe) for l in pl.shortcuts()),
+                      "install: Start menu and desktop shortcuts point at it")
+                check(appinstall.installed_version(pl) == "9.9.9" and appinstall.is_installed_copy(pl, exe)
+                      and not appinstall.is_installed_copy(pl, src), "install: in Installed apps, knows its copy")
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, ukey + r"\Un") as k:
+                    un = winreg.QueryValueEx(k, "UninstallString")[0]
+                check(un == f'"{exe}" --uninstall', "install: Installed apps removes it with --uninstall")
+                try:
+                    appinstall.install(pl, "9.9.9", source=exe)
+                    check(False, "install: the installed copy can't install over itself")
+                except ValueError:
+                    check(True, "install: the installed copy can't install over itself")
+                # Installing while the old one runs: it can't be overwritten, so it's moved aside.
+                open(src, "wb").write(os.urandom(50000))
+                real_replace, calls = os.replace, []
+
+                def busy_replace(a, b):
+                    calls.append((a, b))
+                    if len(calls) == 1:
+                        raise PermissionError("in use")
+                    real_replace(a, b)
+                os.replace = busy_replace
+                try:
+                    appinstall.install(pl, "9.9.10", source=src, desktop=False)
+                finally:
+                    os.replace = real_replace
+                check(appinstall.sha256(pl.exe) == appinstall.sha256(src) and os.path.isfile(pl.exe + ".old"),
+                      "install over a running copy: new one in place, old one moved aside")
+                check(not os.path.exists(os.path.join(pl.desktop, "YNM Raid Link.lnk"))
+                      and appinstall.installed_version(pl) == "9.9.10", "install: desktop shortcut off -> taken away")
+                appinstall.tidy_old(pl)
+                check(not os.path.exists(pl.exe + ".old"), "install: the old copy is deleted next start")
+                # Remove: only what the app made.
+                keys5 = secret.Keys(secret.MemoryVault())
+                keys5.save(KEY)
+                su = winsys.Startup(ukey + r"\Run")
+                su.set(True, f'"{pl.exe}" --background')
+                logs = os.path.join(pl.data_dir, "logs")
+                os.makedirs(logs)
+                for n in ("raidlink.log", "raidlink.log.2026-12-13"):
+                    open(os.path.join(logs, n), "w").close()
+                open(os.path.join(pl.data_dir, "settings.json"), "w").close()
+                open(os.path.join(pl.data_dir, "mine.txt"), "w").close()
+                lf = os.path.join(tmp, "i", "AddOns", raidlink.FOLDER)
+                raidlink.Store(lf).save([raidlink.raid_from(EVENT, COMP)])
+                open(os.path.join(lf, "notes.txt"), "w").close()
+                left = appinstall.remove(pl, keys5, su, lf)
+                applog.setup(os.path.join(tmp, "logs"))
+                check(keys5.load() is None and not su.is_on() and appinstall.installed_version(pl) is None,
+                      "remove: key, start entry and Installed apps entry gone")
+                check(not any(os.path.exists(l) for l in pl.shortcuts()), "remove: shortcuts gone")
+                check(not os.path.exists(logs) and os.listdir(pl.data_dir) == ["mine.txt"],
+                      "remove: our settings and logs gone, anything else left alone")
+                check(os.listdir(lf) == ["notes.txt"] and left == [lf],
+                      "remove: the raids in WoW gone, a file we didn't make left and named")
+                check(appinstall.remove_link_folder(os.path.join(tmp, "i", "AddOns")) == [os.path.join(tmp, "i", "AddOns")]
+                      and os.path.isdir(lf), "remove: never a folder that isn't YeahNahMateLink")
+                check(not appinstall.remove_program_later(pl), "remove: the program folder is left when not the built app")
+            finally:
+                for k in (ukey + r"\Un", ukey + r"\Run", ukey):
+                    try:
+                        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, k)
+                    except OSError:
+                        pass
+        else:
+            print("SKIP install (not Windows)")
 
         # Windows parts (winsys.py): the start command, the Run value, one copy at a time.
         import winsys

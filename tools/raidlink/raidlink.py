@@ -59,7 +59,6 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
-sys.path.insert(0, os.path.join(ROOT, "tools"))
 sys.path.insert(0, HERE)
 
 import applog  # noqa: E402
@@ -703,8 +702,13 @@ def key_command(argv, keys):
 
 
 def main(argv):
+    if argv[:1] == ["--selftest"] and len(argv) == 2:     # the build's check (build.py): no real files
+        import ui
+        sys.exit(0 if ui.selftest(argv[1]) else 1)
     background = "--background" in argv          # started by Windows at sign-in (winsys.BACKGROUND)
-    argv = [a for a in argv if a != "--background"]
+    just_installed = "--installed" in argv       # appinstall.JUST_INSTALLED: started by the installer
+    uninstall = "--uninstall" in argv            # appinstall.UNINSTALL: from Windows' Installed apps
+    argv = [a for a in argv if a not in ("--background", "--installed", "--uninstall")]
     applog.setup()
     keys, moved = make_keys()
     if moved:
@@ -726,6 +730,10 @@ def main(argv):
             log.warning("Couldn't save the WoW folder in settings: %s", e)
     store = Store(link_folder(game) if game else None, s.skip(), s.raids_off)
     cmd = argv[0] if argv else ""
+    if uninstall:
+        import ui
+        ui.uninstall(store, keys)
+        return
     if cmd and not game:
         sys.exit(NO_WOW)
     try:
@@ -752,7 +760,7 @@ def main(argv):
             print("Removed." if remove(store, argv[1]) else "Not saved.")
         elif cmd == "":
             import ui
-            ui.run(store, keys, moved, background)
+            ui.run(store, keys, moved, background, just_installed)
         else:
             print(__doc__)
     except ValueError as e:

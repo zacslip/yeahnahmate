@@ -7,3 +7,6 @@ screenshots/
 tools/wow_path.txt
 # A maintainer's private notes, kept in their own repository inside this folder
 private/
+# Raid Link's build output (tools/raidlink/build.py)
+tools/raidlink/build/
+tools/raidlink/dist/
