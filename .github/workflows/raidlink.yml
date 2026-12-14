@@ -4,7 +4,9 @@
 #   the .exe is built and opened once (--selftest), then the release is made with the .exe, its SHA-256
 #   and the licences. Tags starting raidlink- never start the addon's CurseForge upload (package.yml: v*).
 # - "Run workflow" by hand (Actions tab): the same build as a dry run; the files are kept on the run page.
-# Actions are pinned to exact commits: the release step can write to the repo.
+# Actions are pinned to exact commits: the release step can write to the repo. The tests run in their own
+# job, so the test tools (lupa, unpinned) never go into the Python that builds the .exe: that one only
+# gets the hash-pinned build tools.
 name: Raid Link app
 
 on:
@@ -16,7 +18,22 @@ permissions:
   contents: read
 
 jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5
+
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1   # v6
+        with:
+          python-version: "3.13"
+
+      - name: Tests (on Windows, with the real window)
+        run: |
+          pip install lupa
+          python tools/raidlink/test_raidlink.py
+
   build:
+    needs: test
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09   # v5
@@ -34,11 +51,6 @@ jobs:
           tag = os.environ["GITHUB_REF_NAME"]
           if tag != f"raidlink-{v}":
               sys.exit(f"Tag {tag} doesn't match VERSION {v} in raidlink.py (expected raidlink-{v}).")
-
-      - name: Tests (on Windows, with the real window)
-        run: |
-          pip install lupa
-          python tools/raidlink/test_raidlink.py
 
       - name: Build and self test
         run: |
@@ -75,6 +87,9 @@ jobs:
             echo "YNM Raid Link $v: brings your guild's Raid-Helper raids from Discord into the Yeah Nah Mate addon."
             echo
             echo "Download **YNM-Raid-Link-$v.exe** and open it. It offers to install itself (no admin needed)."
+            echo
+            echo "The app isn't code-signed yet, so Windows may show a blue box, \"Windows protected your PC\". Click"
+            echo "**More info**, check the app is **YNM-Raid-Link-$v.exe**, then **Run anyway**. Only download it from this page."
             echo
             echo "SHA-256 of the .exe:"
             echo '```'

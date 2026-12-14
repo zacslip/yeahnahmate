@@ -130,6 +130,62 @@ def main():
         lua.execute(open(os.path.join(store.folder, "Data.lua"), encoding="utf-8").read())
         check(len(list(lua.globals().YeahNahMateLinkData.raids)) == 0, "an empty Data.lua still loads")
 
+        # Review fixes (14 Dec).
+        fresh = raidlink.Store(os.path.join(tmp, "fresh", raidlink.FOLDER))
+        check(fresh.save([]) == [] and not os.path.exists(fresh.folder) and not fresh.is_installed(),
+              "no raids yet: WoW's folder isn't touched (so the first raid still says restart WoW)")
+        raidlink.refresh(fresh, getter(EVENT, COMP))
+        check(not os.path.exists(fresh.folder), "no raids yet: a read writes nothing either")
+        raidlink.add(fresh, RID, getter(EVENT, COMP))
+        check(fresh.is_installed(), "the first raid puts the addon in")
+        no_id = {k: v for k, v in EVENT.items() if k != "id"}
+        check(raidlink.add(fresh, RID, getter(no_id, None))["id"] == RID and fresh.load()[0]["id"] == RID,
+              "an answer without the raid's number is saved under the number asked for")
+        os.makedirs(os.path.join(fresh.folder, "Data.lua.tmp"))     # Data.lua can't be written now
+        try:
+            fresh.save(fresh.load())
+            check(False, "can't write to WoW's folder: a WriteError")
+        except raidlink.WriteError as e:
+            check("Couldn't save the raids into WoW's folder" in str(e) and "Errno" not in str(e)
+                  and fresh.folder in str(e), "can't write to WoW's folder: plain words, with the folder")
+        try:
+            raidlink.timed_read(fresh, None, getter(EVENT, COMP))
+            check(False, "a timed read that can't write says so (not 'no answer')")
+        except raidlink.WriteError:
+            check(True, "a timed read that can't write says so (not 'no answer')")
+        try:
+            raidlink.read_all(fresh, "SomeKey123SomeKey123SomeKey123", getter(EVENT, COMP))
+            check(False, "with a key too, a write problem isn't hidden behind 'Find all raids'")
+        except raidlink.WriteError:
+            check(True, "with a key too, a write problem isn't hidden behind 'Find all raids'")
+        os.rmdir(os.path.join(fresh.folder, "Data.lua.tmp"))
+        fresh.move(None)
+        try:
+            fresh.save([raidlink.raid_from(EVENT, COMP)])
+            check(False, "after move(None) nothing is written")
+        except ValueError:
+            check(True, "after move(None) nothing is written")
+
+        class Big:
+            status = 200
+
+            def __init__(self, n):
+                self.n = n
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self, n=-1):
+                return b"[" + b" " * (min(n, self.n) - 2) + b"]"
+        check(raidlink.get_json(f"{raidlink.API}/events/{RID}", opener=lambda req, timeout: Big(100)) == (200, []),
+              "an answer of normal size is read")
+        check(raidlink.get_json(f"{raidlink.API}/events/{RID}",
+                                opener=lambda req, timeout: Big(raidlink.MAX_BODY + 50)) == (200, None),
+              "an answer far too big is refused")
+
         # The API key: only on this PC, never in the addon's files, only ever sent to Raid-Helper.
         KEY = "TestKeyAbc123TestKeyAbc123wxyz"
         keys, moved = raidlink.make_keys(secret.MemoryVault(), os.path.join(tmp, "nofile", "key.txt"))
@@ -566,6 +622,12 @@ def main():
                   "window: Add raid reads on the worker and says what to do in WoW")
             check(app.add_btn.instate(["!disabled"]) and len(raidlink.Store(folder).load()) == 1,
                   "window: buttons back on, raid saved")
+            check("Restart WoW fully" in app.status.cget("text"), "window: the first raid says restart WoW")
+            n1 = len(app.root.tk.splitlist(app.root.tk.call("after", "info")))
+            app._schedule(100)
+            app._schedule(200)
+            check(len(app.root.tk.splitlist(app.root.tk.call("after", "info"))) == n1 + 1,
+                  "window: asking for two reads leaves one timer")
             app.getter = offline
             for _ in range(3):
                 app.read_now()
@@ -624,6 +686,11 @@ def main():
             check(winsys.Startup(test_key).get() is None, "window: and takes it away")
             app.set_tray(True)
             check(app.tray is not None and app.tray.ok and app.settings.tray, "window: the tray icon is made")
+            first_tray = app.tray._thread
+            app.set_tray(False)
+            check(not first_tray.is_alive(), "window: tray off takes the icon away and ends its thread")
+            app.set_tray(True)
+            check(app.tray is not None and app.tray.ok, "window: tray off then on again works")
             app.root.deiconify()
             app.close()
             app.root.update()
@@ -652,6 +719,8 @@ def main():
             check(app.page == "setup" and "setup" in app.nav, "first run: the Set up page shows first")
             check(any("Couldn't find WoW Forever" in t for t in texts(app.pages["setup"])),
                   "first run: says WoW wasn't found")
+            check(any("add one raid by its link" in t for t in texts(app.pages["setup"])),
+                  "first run: the key step says one raid link is needed first")
             app.read_now()
             check(app.worker.busy == 0 and "WoW Forever" in app.status.cget("text"),
                   "first run: no reading until WoW is found")
@@ -693,6 +762,31 @@ def main():
                   "remove: the raids in WoW and the settings gone")
             check(os.path.isdir(os.path.join(game, "Interface", "AddOns", "YeahNahMate")),
                   "remove: Yeah Nah Mate itself stays")
+            # Can't write to WoW's folder: said plainly, not blamed on Raid-Helper, no quick retries.
+            wf = os.path.join(tmp, "wf", raidlink.FOLDER)
+            raidlink.add(raidlink.Store(wf), RID, getter(CEVENT, COMP))
+            os.makedirs(os.path.join(wf, "Data.lua.tmp"))
+            app = ui.App(raidlink.Store(wf), mem, autostart=False, getter=getter(CEVENT, COMP),
+                         settings=settings_mod.Settings(os.path.join(tmp, "wf", "settings.json")),
+                         startup=winsys.Startup(test_key), places=test_places)
+            app.root.withdraw()
+            app.read_now()
+            pump(lambda: app.worker.busy == 0 and "Couldn't save" in app.status.cget("text"))
+            check("Couldn't save the raids into WoW's folder" in app.banner_text.cget("text")
+                  and app.banner.winfo_manager() == "pack" and app.retry.fails == 0
+                  and "isn't answering" not in app.status.cget("text"),
+                  "window: can't write to WoW -> says so in the banner, not 'Raid-Helper isn't answering'")
+            check(abs(app.next_at - (_time.time() + app.every)) < 5, "window: and tries again at the normal time")
+            os.rmdir(os.path.join(wf, "Data.lua.tmp"))
+            app.read_now()
+            pump(lambda: app.worker.busy == 0)
+            check(app.banner.winfo_manager() == "", "window: fixed -> the banner goes")
+            app.quit()
+            for k in (test_key, test_key.rsplit("\\", 1)[0]):
+                try:
+                    winreg.DeleteKey(winreg.HKEY_CURRENT_USER, k)
+                except OSError:
+                    pass
             for k in (test_key, test_key.rsplit("\\", 1)[0]):
                 try:
                     winreg.DeleteKey(winreg.HKEY_CURRENT_USER, k)
@@ -879,6 +973,15 @@ def main():
                 check(su.is_on() and su.fix_path('"C:\\new\\pythonw.exe" "x.py" --background')
                       and "new" in su.get(), "Run value: on, and moved to the app's new place")
                 check(not su.fix_path(su.get()), "Run value: left alone when it's right")
+                here = f'"{sys.executable}" "{os.path.abspath(__file__)}" --background'
+                su.set(True, here)
+                check(not su.fix_path('"C:\\Users\\x\\Downloads\\YNM.exe" --background') and su.get() == here,
+                      "Run value: another copy (Downloads, a dev copy) doesn't take it over")
+                check(su.fix_path('"C:\\inst\\YNM.exe" --background', owner=True) and "inst" in su.get(),
+                      "Run value: the installed app takes it back")
+                check(winsys.command_files(here) == [sys.executable, os.path.abspath(__file__)]
+                      and winsys.command_files("C:\\a\\b.exe --background") == ["C:\\a\\b.exe"],
+                      "Run value: the files it starts")
                 su.set(False)
                 check(not su.is_on() and not su.fix_path(), "Run value: off, and fix_path doesn't turn it on")
             finally:

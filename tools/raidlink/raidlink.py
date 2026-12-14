@@ -52,6 +52,7 @@ import re
 import socket
 import ssl
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -139,6 +140,9 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _OPENER = urllib.request.build_opener(_NoRedirect, urllib.request.HTTPSHandler(context=ssl.create_default_context()))
 
 
+MAX_BODY = 8 * 1024 * 1024    # the most of one answer read: a raid is a few KB, a server's list far less than this
+
+
 class NetError(ValueError):
     """Raid-Helper couldn't be reached, or said it's busy or broken: a plain message, and a sign for
     the timer to try again sooner."""
@@ -166,13 +170,15 @@ def get_json(url, opener=None, key=None, extra=None):
     req = request(url, key, extra)
     try:
         with (opener or _OPENER.open)(req, timeout=20) as r:
-            body = r.read()
+            body = r.read(MAX_BODY + 1)
             status = r.status
     except urllib.error.HTTPError as e:
         e.close()
         return e.code, None
     except (OSError, http.client.HTTPException) as e:      # URLError, timeouts, dropped connections
         raise NetError(plain(e)) from None
+    if len(body) > MAX_BODY:
+        return status, None             # far too big to be a real answer: treated like one that isn't JSON
     try:
         return status, json.loads(body.decode("utf-8"))
     except ValueError:
@@ -193,6 +199,7 @@ def fetch(rid, getter=get_json):
     status, comp = getter(f"{API}/comps/{rid}")
     if status != 200 or not isinstance(comp, dict):
         comp = None
+    event = dict(event, id=rid)         # saved under the number asked for, whatever the answer says
     return event, comp
 
 
@@ -400,14 +407,17 @@ class Store:
 
     def __init__(self, folder, skip=None, skip_raids=None):
         self.folder = self.path = None
+        self._lock = threading.Lock()     # a save and a move never overlap (the worker saves, Remove moves)
         self.move(folder)
         self.skip = set(skip or ())               # channel ids unticked in Settings
         self.skip_raids = set(skip_raids or ())   # raid ids switched off on their cards
 
     def move(self, folder):
-        """Use this addon folder from now on (None = WoW not found yet: nothing is read or written)."""
-        self.folder = folder
-        self.path = os.path.join(folder, "raids.json") if folder else None
+        """Use this addon folder from now on (None = WoW not found yet, or Raid Link being removed: nothing
+        is read or written). Waits for a save in progress, so once it returns nothing more goes to the old one."""
+        with self._lock:
+            self.folder = folder
+            self.path = os.path.join(folder, "raids.json") if folder else None
 
     def load(self):
         if not self.path:
@@ -423,7 +433,7 @@ class Store:
         """Make the folder and its .toc (first run). True if it was new: WoW needs a full restart."""
         if not self.folder:
             raise ValueError(NO_WOW)
-        new = not os.path.isfile(os.path.join(self.folder, f"{FOLDER}.toc"))
+        new = not self.is_installed()
         os.makedirs(self.folder, exist_ok=True)
         _write(os.path.join(self.folder, f"{FOLDER}.toc"), TOC)
         return new
@@ -436,11 +446,37 @@ class Store:
         return raid.get("chan") not in self.skip and raid.get("id") not in self.skip_raids
 
     def save(self, raids, now=None):
+        """Write raids.json and Data.lua. With no raids and no addon folder yet, nothing is written: the
+        folder is made with the first raid, so the app can tell WoW needs a restart then (not before).
+        WriteError if WoW's folder can't be written to."""
         raids = pick(raids, MAX_KEPT, now)
-        self.install()
-        _write(self.path, json.dumps(raids, ensure_ascii=False, indent=1))
-        _write(os.path.join(self.folder, "Data.lua"), data_lua(self.for_wow(raids, now), now))
+        with self._lock:
+            if not self.folder:
+                raise ValueError(NO_WOW)
+            if not raids and not self.is_installed():
+                return raids
+            try:
+                self.install()
+                _write(self.path, json.dumps(raids, ensure_ascii=False, indent=1))
+                _write(os.path.join(self.folder, "Data.lua"), data_lua(self.for_wow(raids, now), now))
+            except OSError as e:
+                log.warning("Couldn't write to %s: %s", self.folder, e)
+                raise WriteError(self.folder, e) from None
         return raids
+
+    def is_installed(self):
+        """Is our addon (its .toc) in WoW's folder yet?"""
+        return bool(self.folder) and os.path.isfile(os.path.join(self.folder, f"{FOLDER}.toc"))
+
+
+class WriteError(ValueError):
+    """WoW's AddOns folder couldn't be written to: not a Raid-Helper problem, and trying again soon won't help."""
+
+    def __init__(self, folder, err):
+        why = getattr(err, "strerror", None) or str(err)
+        super().__init__(
+            f"Couldn't save the raids into WoW's folder ({why}). Check that this folder isn't read-only and that "
+            f"your antivirus isn't blocking Raid Link: {folder}")
 
 
 def _write(path, text):
@@ -628,6 +664,8 @@ def read_all(store, key, getter=get_json, now=None):
     if key:
         try:
             return find_raids(store, key, getter, now)
+        except WriteError:
+            raise
         except (ValueError, OSError) as e:
             raids, problems = refresh(store, getter, now)
             return raids, [f"Find all raids: {e}"] + problems
@@ -710,6 +748,12 @@ def main(argv):
     uninstall = "--uninstall" in argv            # appinstall.UNINSTALL: from Windows' Installed apps
     argv = [a for a in argv if a not in ("--background", "--installed", "--uninstall")]
     applog.setup()
+    if argv and getattr(sys, "frozen", False):
+        # The built app has no console, so commands and help would print to nowhere and it would just
+        # close (a file dropped on it, an odd shortcut): open the window instead.
+        log.info("Ignored what the app was started with (%d words): the built app only opens its window.",
+                 len(argv))
+        argv = []
     keys, moved = make_keys()
     if moved:
         print(moved)

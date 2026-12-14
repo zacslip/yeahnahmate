@@ -6,9 +6,11 @@
 
 Everything does nothing (and says so) off Windows, so the tests run anywhere.
 """
+import itertools
 import ntpath
 import os
 import queue
+import re
 import sys
 import threading
 
@@ -70,14 +72,25 @@ class Startup:
                 except FileNotFoundError:
                     pass
 
-    def fix_path(self, command=None):
-        """If it's on but points at an old place (the app moved), point it here. True if changed."""
+    def fix_path(self, command=None, owner=False):
+        """If it's on but points at another place, point it here: always for the owner (the installed app),
+        else only when what it points at is gone (the app moved). So a copy run from Downloads, or a
+        developer's copy, never takes it over from the installed one. True if changed."""
         want = command or start_command()
         have = self.get()
-        if have is not None and have != want:
-            self.set(True, want)
-            return True
-        return False
+        if have is None or have == want:
+            return False
+        if not owner and all(os.path.isfile(p) for p in command_files(have)):
+            return False
+        self.set(True, want)
+        return True
+
+
+def command_files(command):
+    """The files a Run command starts: its quoted paths (start_command quotes every one). None quoted: the
+    whole command up to the first space."""
+    quoted = re.findall(r'"([^"]+)"', command)
+    return quoted or [command.split(" ", 1)[0]]
 
 
 ###################################################################################################
@@ -141,6 +154,8 @@ class Tray:
     WM_COMMAND, WM_CLOSE, WM_DESTROY = 0x0111, 0x0010, 0x0002
     MENU = ((1, "Open Raid Link", "open"), (2, "Read now", "read"), (None, None, None), (3, "Quit", "quit"))
 
+    _count = itertools.count(1)         # each icon gets its own window class: off then on again works
+
     def __init__(self, icon_path, tip="YNM Raid Link"):
         self.events = queue.Queue()
         self.icon_path, self.tip = icon_path, tip
@@ -149,7 +164,8 @@ class Tray:
         self._lock = threading.Lock()       # the icon's data is shared by the tray and window threads
         if not WINDOWS:
             return
-        threading.Thread(target=self._run, daemon=True, name="raidlink-tray").start()
+        self._thread = threading.Thread(target=self._run, daemon=True, name="raidlink-tray")
+        self._thread.start()
         self._ready.wait(5)
 
     # Everything Windows below runs on the tray's own thread (its window, its messages).
@@ -191,6 +207,7 @@ class Tray:
         u32.DefWindowProcW.restype = LRESULT
         u32.RegisterClassW.argtypes = [c.POINTER(WNDCLASSW)]
         u32.RegisterClassW.restype = wintypes.ATOM
+        u32.UnregisterClassW.argtypes = [wintypes.LPCWSTR, wintypes.HINSTANCE]
         u32.CreateWindowExW.argtypes = [wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
                                         c.c_int, c.c_int, c.c_int, c.c_int, wintypes.HWND, wintypes.HMENU,
                                         wintypes.HINSTANCE, c.c_void_p]
@@ -268,11 +285,17 @@ class Tray:
         wc = WNDCLASSW()
         wc.lpfnWndProc = self._proc
         wc.hInstance = hinst
-        wc.lpszClassName = f"YNMRaidLinkTray{os.getpid()}"
+        wc.lpszClassName = f"YNMRaidLinkTray{os.getpid()}.{next(self._count)}"
         if not u32.RegisterClassW(c.byref(wc)):
             self._ready.set()
             return
-        hwnd = u32.CreateWindowExW(0, wc.lpszClassName, "YNM Raid Link tray", 0, 0, 0, 0, 0,
+        try:
+            self._loop(c, wintypes, u32, s32, hinst, wc.lpszClassName, NOTIFYICONDATAW, MSG)
+        finally:
+            u32.UnregisterClassW(wc.lpszClassName, hinst)
+
+    def _loop(self, c, wintypes, u32, s32, hinst, cls, NOTIFYICONDATAW, MSG):
+        hwnd = u32.CreateWindowExW(0, cls, "YNM Raid Link tray", 0, 0, 0, 0, 0,
                                    wintypes.HWND(-3), None, hinst, None)     # HWND_MESSAGE: never shown
         if not hwnd:
             self._ready.set()
@@ -288,6 +311,8 @@ class Tray:
         nid.szTip = self.tip[:127]
         self._nid, self._hwnd, self._s32, self._u32, self._c = nid, hwnd, s32, u32, c
         self.ok = bool(s32.Shell_NotifyIconW(self.NIM_ADD, c.byref(nid)))
+        if not self.ok:
+            u32.DestroyWindow(hwnd)     # no icon: end this thread too (its window posts the quit)
         self._ready.set()
         m = MSG()
         while u32.GetMessageW(c.byref(m), None, 0, 0) > 0:
@@ -316,8 +341,11 @@ class Tray:
                 self._s32.Shell_NotifyIconW(self.NIM_MODIFY, self._c.byref(self._nid))
                 self._nid.szInfo = ""
 
-    def close(self):
-        """Take the icon away (and end the tray's thread)."""
+    def close(self, wait=2):
+        """Take the icon away and end the tray's thread. Waits (a moment at most) for the icon to be gone, so
+        quitting never leaves a dead icon by the clock."""
         if self.ok:
-            self._u32.PostMessageW(self._hwnd, self.WM_CLOSE, 0, 0)
             self.ok = False
+            self._u32.PostMessageW(self._hwnd, self.WM_CLOSE, 0, 0)
+            if threading.current_thread() is not self._thread:
+                self._thread.join(wait)

@@ -38,7 +38,8 @@ NOTICES = os.path.join(theme.HERE, "THIRD-PARTY-NOTICES.txt")      # put in by b
 
 
 class Worker:
-    """One background thread running jobs in order. Each result comes back through `results`."""
+    """One background thread running jobs in order. Each result comes back through `results`: (name, True,
+    what it returned) or (name, False, the error: a ValueError or OSError with a plain message)."""
 
     def __init__(self):
         self.jobs = queue.Queue()
@@ -56,10 +57,11 @@ class Worker:
             try:
                 self.results.put((name, True, fn(*args)))
             except (ValueError, OSError) as e:          # plain messages from raidlink
-                self.results.put((name, False, str(e)))
+                self.results.put((name, False, e))
             except Exception:                           # never let the worker die
                 log.exception("Job %s failed.", name)
-                self.results.put((name, False, "Something went wrong. It's in the log (About > Open log folder)."))
+                self.results.put((name, False, RuntimeError(
+                    "Something went wrong. It's in the log (About > Open log folder).")))
 
 
 def when(start):
@@ -149,8 +151,9 @@ class App:
         self.wow_views = []         # (path label, message label, button) on the Set up and Settings pages
         self.places = places or appinstall.Places()
         try:
-            if self.startup.fix_path():
-                log.info("Start with Windows pointed at the app's new place.")
+            owner = appinstall.frozen() and appinstall.is_installed_copy(self.places)
+            if self.startup.fix_path(owner=owner):
+                log.info("Start with Windows pointed at this copy of the app.")
         except OSError:
             pass
 
@@ -379,7 +382,8 @@ class App:
         body.pack(fill="x", padx=(STEP_INDENT, 0))
         ttk.Label(body, style="Muted.TLabel", wraplength=600, justify="left",
                   text="Did someone who runs your Discord server give you a Raid-Helper API key? Paste it here. "
-                       "The app then finds every raid on your Discord server by itself.").pack(
+                       "Then add one raid by its link on the Raids page, so the app knows your Discord server. "
+                       "After that it finds every raid on it by itself.").pack(
             anchor="w", pady=(0, SPACE * 2))
         ttk.Label(body, style="Hint.TLabel", wraplength=600, justify="left",
                   text="Is it safe? The key is kept locked in Windows Credential Manager on this PC, never in a "
@@ -508,8 +512,8 @@ class App:
         page = scroller.inner
         self._heading(page, "Settings", "Saved on this PC only.")
         self._section(page, "Raid-Helper API key",
-                      "Optional. With the key, the app finds every coming raid on your Discord server by itself, "
-                      "so nobody has to paste links.")
+                      "Optional. With the key, and one raid added by its link (so the app knows your Discord "
+                      "server), the app finds every coming raid on the server by itself. No more links to paste.")
         for n, text in enumerate(KEY_STEPS, 1):
             ttk.Label(page, text=f"{n}.  {text}", style="Muted.TLabel", wraplength=620, justify="left").pack(
                 anchor="w", pady=(0, SPACE))
@@ -586,6 +590,8 @@ class App:
         self.set_status(f"The app reads Discord {text}.", "ok")
 
     def _schedule(self, wait):
+        if self.timer:
+            self.root.after_cancel(self.timer)      # one timer only, however many reads were asked for
         self.next_at = time.time() + wait
         self.timer = self.root.after(int(wait * 1000), self.read_now)
         self.when_label.configure(text=(f"Last read {raidlink.clock(self.last)} \u00b7 " if self.last else "")
@@ -743,6 +749,8 @@ class App:
         if not ok:
             return
         self.set_status("Removing Raid Link...", "work")
+        link = self.store.folder if addon else None
+        self.store.move(None)           # first: from here on no read can write into WoW again
         end = time.time() + 30
         while self.worker.busy and time.time() < end:      # let a read in progress finish writing first
             self.root.update()
@@ -754,8 +762,7 @@ class App:
         if self.tray:
             self.tray.close()
             self.tray = None
-        left = finish_remove(self.places, self.keys, self.startup, self.store.folder if addon else None)
-        self.store.move(None)
+        left = finish_remove(self.places, self.keys, self.startup, link)
         notice(self.root, "Raid Link is removed", left)
         self.quit()
 
@@ -810,7 +817,7 @@ class App:
                                     if text else "Paste a raid's Web View link first.")
             self.link.focus_set()
             return
-        first = not os.path.isfile(os.path.join(self.store.folder, f"{raidlink.FOLDER}.toc"))
+        first = not self.store.is_installed()
         self.busy(True)
         self.set_status("Reading the raid from Raid-Helper...", "work")
         self.worker.submit("add", self._add_job, text, first)
@@ -870,6 +877,9 @@ class App:
             pass
 
     def _done(self, name, ok, value):
+        err = None
+        if not ok:
+            err, value = value, str(value)
         if self.worker.busy == 0:
             self.busy(False)
         if name == "add":
@@ -917,6 +927,9 @@ class App:
             self.set_status("Raid removed. In WoW, type /reload." if ok and value else
                             (value if not ok else "That raid was already gone."), "ok" if ok else "bad")
         elif name == "read":
+            if isinstance(err, raidlink.WriteError):
+                self._write_failed(value)
+                return
             if ok:
                 raids, problems, reached = value
             else:
@@ -941,6 +954,13 @@ class App:
                 self.tray.notify("Raid-Helper isn't answering", "The raids in WoW may be out of date. "
                                  "The app keeps trying.")
             self._schedule(wait)
+
+    def _write_failed(self, text):
+        """Raid-Helper answered but WoW's folder couldn't be written to (permissions, antivirus, a full disk).
+        Not a network problem: say so, keep the banner up, and try again at the normal time, not sooner."""
+        self.set_status("Couldn't save the raids into WoW. See the message above the raids.", "bad")
+        self.show_banner(text)
+        self._schedule(self.every)
 
     def set_status(self, text, kind="idle"):
         colour = {"ok": C["ok"], "warn": C["warn"], "bad": C["bad"], "work": C["gold"]}.get(kind, C["text3"])
