@@ -168,7 +168,7 @@ def setup(root):
         "Subtitle.TLabel": ("window", "text", "subtitle"), "Semi.TLabel": ("window", "text", "semi"),
         "Muted.TLabel": ("window", "text2", "body"), "Hint.TLabel": ("window", "text3", "small"),
         "Good.TLabel": ("window", "ok", "body"), "Warn.TLabel": ("window", "warn", "body"),
-        "Bad.TLabel": ("window", "bad", "body"),
+        "Bad.TLabel": ("window", "bad", "body"), "Gold.TLabel": ("window", "gold", "semi"),
         "StepNum.TLabel": ("card", "gold", "semi"),
         "Side.TLabel": ("sidebar", "text", "semi"), "SideHint.TLabel": ("sidebar", "text3", "small"),
         "CardTitle.TLabel": ("card", "text", "card"), "Card.TLabel": ("card", "text2", "body"),
@@ -210,6 +210,10 @@ def setup(root):
                 lightcolor=C["card"], darkcolor=C["card"], anchor="w",
                 padding=(SPACE * 4, SPACE * 2 + 2), font=f["semi"])
     s.map("NavOn.TButton", bordercolor=[("focus", C["gold"])])
+
+    # The moving bar while the app reads Raid-Helper: gold on a dark track, thin.
+    s.configure("Gold.Horizontal.TProgressbar", troughcolor=C["card"], background=C["gold"], bordercolor=C["card"],
+                lightcolor=C["gold"], darkcolor=C["gold"], thickness=6)
 
     # Text boxes.
     s.configure("TEntry", fieldbackground=C["input"], foreground=C["text"], bordercolor=C["border"],

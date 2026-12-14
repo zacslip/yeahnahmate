@@ -296,6 +296,14 @@ class App:
         self.link_msg = ttk.Label(page, text="", style="Bad.TLabel")
         self.link_msg.pack(anchor="w", pady=(SPACE, SPACE * 3))
 
+        # While a read or an add is under way (Zacslip 14 Dec: the status line alone wasn't obvious): words
+        # in gold and a moving bar, above the list. Shown by busy().
+        self.loading = ttk.Frame(page)
+        self.loading_text = ttk.Label(self.loading, text="", style="Gold.TLabel")
+        self.loading_text.pack(anchor="w", pady=(0, SPACE * 2))
+        self.loading_bar = ttk.Progressbar(self.loading, mode="indeterminate", style="Gold.Horizontal.TProgressbar")
+        self.loading_bar.pack(fill="x")
+
         # A banner for a problem that lasts (Raid-Helper not answering), above the list.
         self.banner = tk.Frame(page, bg=C["card"])
         tk.Frame(self.banner, width=4, bg=C["bad"]).pack(side="left", fill="y")
@@ -796,9 +804,20 @@ class App:
     # ------------------------------------------------------------------------------------------
     # Actions (all reads and writes go through the worker)
 
-    def busy(self, on):
+    def busy(self, on, doing="Reading your raids from Raid-Helper..."):
+        """Buttons off and the loading bar shown while the worker reads; all back when it's done."""
         for b in (self.read_btn, self.add_btn):
             b.state(["disabled"] if on else ["!disabled"])
+        self.read_btn.configure(text="Reading..." if on else "Read now")
+        if on:
+            self.loading_text.configure(text=doing)
+            if not self.loading.winfo_manager():
+                first = self.banner if self.banner.winfo_manager() else self.list
+                self.loading.pack(fill="x", pady=(0, SPACE * 4), before=first)
+            self.loading_bar.start(15)
+        else:
+            self.loading_bar.stop()
+            self.loading.pack_forget()
 
     def no_wow(self):
         """Nothing can be read or written until WoW Forever's folder is known."""
@@ -819,7 +838,7 @@ class App:
             self.link.focus_set()
             return
         first = not self.store.is_installed()
-        self.busy(True)
+        self.busy(True, "Reading the raid from Raid-Helper...")
         self.set_status("Reading the raid from Raid-Helper...", "work")
         self.worker.submit("add", self._add_job, text, first)
 

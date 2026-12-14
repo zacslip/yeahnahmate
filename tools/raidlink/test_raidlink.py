@@ -673,7 +673,11 @@ def main():
             # Step 3 (Zacslip 14 Dec): how often to read, the tray, start with Windows.
             check(app.every == 1800 and app.every_var.get() == 1800, "window: reads every 30 minutes at first")
             app.read_now()
+            check(app.loading.winfo_manager() == "pack" and app.read_btn.cget("text") == "Reading..."
+                  and "Raid-Helper" in app.loading_text.cget("text"), "window: reading shows the moving bar")
             pump(lambda: app.worker.busy == 0)
+            check(app.loading.winfo_manager() == "" and app.read_btn.cget("text") == "Read now",
+                  "window: done -> the bar goes, Read now is back")
             app.set_every(3600)
             check(app.settings.every == 3600 and settings_mod.Settings(app.settings.path).every == 3600,
                   "window: Every hour is saved")
