@@ -369,8 +369,10 @@ end
 function UI.RaidTeamsRefresh(p)
     local v = p.teams
     local list = T().Raids()
+    local problem = T().LinkProblem()
     if #list == 0 then
-        ShowEmpty(v, T().HasApp() and L.RTEAMS_EMPTY_NO_RAIDS or L.RTEAMS_EMPTY_NO_APP)
+        ShowEmpty(v, problem == "addon" and L.RTEAMS_LINK_ADDON_OLD or problem == "app" and L.RTEAMS_LINK_APP_OLD
+            or T().HasApp() and L.RTEAMS_EMPTY_NO_RAIDS or L.RTEAMS_EMPTY_NO_APP)
         return
     end
     v.empty:Hide()

@@ -227,4 +227,16 @@ check(v.empty:GetText() == L.RTEAMS_EMPTY_NO_APP, "no app: says how teams get he
 YeahNahMateLinkData = "nonsense"
 T.Load(); UI.Dirty(); Tick(1)
 check(v.empty:GetText() == L.RTEAMS_EMPTY_NO_APP, "bad data: same as no app")
+-- The app's data version (Data.lua v): newer than this addon reads -> update Yeah Nah Mate; older -> update the app.
+local good = { id = "77", title = "Other", start = NOW + 86400, signups = {}, slots = {} }
+YeahNahMateLinkData = { v = 2, at = NOW, raids = { good } }
+T.Load(); UI.Dirty(); Tick(1)
+check(#T.Raids() == 0 and v.empty:GetText() == L.RTEAMS_LINK_ADDON_OLD and T.Share() == false,
+    "newer app data: not read, not shared, says update Yeah Nah Mate")
+YeahNahMateLinkData = { at = NOW, raids = { good } }
+T.Load(); UI.Dirty(); Tick(1)
+check(#T.Raids() == 0 and v.empty:GetText() == L.RTEAMS_LINK_APP_OLD, "no version: says update the app")
+YeahNahMateLinkData = { v = 1, at = NOW, raids = { good } }
+T.Load(); UI.Dirty(); Tick(1)
+check(#T.Raids() == 1 and T.LinkProblem() == nil, "version 1: read as before")
 check(#ERRORS == 0, "no errors (" .. (ERRORS[1] or "none") .. ")")

@@ -25,6 +25,10 @@ T.ON = true
 function T.On() return T.ON == true end
 
 local MAX_RAIDS, MAX_PEOPLE, MAX_TEXT = 12, 80, 80
+-- The Raid Link app's data versions this addon reads (Data.lua's v, raidlink.py DATA_VERSION). A newer
+-- one needs a newer Yeah Nah Mate, an older one a newer app: either way it's left unread and unshared,
+-- and the Teams page says which to update.
+local LINK_MIN, LINK_MAX = 1, 1
 local INVITE_GAP = 60                    -- seconds before the same person can be invited again
 local AWAY = { absence = true, Absence = true }
 
@@ -118,10 +122,20 @@ end
 
 -- Read (again): the app's data on this PC, or the guild's shared copy if that's newer (or there's no
 -- app here). The tests call this after changing the global.
+-- "addon" (this Yeah Nah Mate is too old for the app's data), "app" (the app is too old), or nil.
+function T.LinkProblem()
+    local d = _G.YeahNahMateLinkData
+    if type(d) ~= "table" then return nil end
+    local v = tonumber(d.v) or 0
+    if v > LINK_MAX then return "addon" end
+    if v < LINK_MIN then return "app" end
+    return nil
+end
+
 function T.Load()
     raids, readAt, rawList, remembered, extra = {}, nil, nil, false, nil
     local d = _G.YeahNahMateLinkData
-    if type(d) ~= "table" or type(d.raids) ~= "table" then d = nil end
+    if type(d) ~= "table" or type(d.raids) ~= "table" or T.LinkProblem() then d = nil end
     local b = BoardStore()
     local shared = b and type(b.rdc) == "table" and type(b.rdc.r) == "table" and b.rdc or nil
     if shared and (not d or Num(shared.ev) > Num(d.at)) then
@@ -634,7 +648,9 @@ end
 function T.Share()
     local d = _G.YeahNahMateLinkData
     local b = BoardStore()
-    if type(d) ~= "table" or type(d.raids) ~= "table" or not b or not IsInGuild() then return false end
+    if type(d) ~= "table" or type(d.raids) ~= "table" or not b or not IsInGuild() or T.LinkProblem() then
+        return false
+    end
     local at = Num(d.at)
     if at == 0 or ns.Future(at, false) or (type(b.rdc) == "table" and Num(b.rdc.ev) >= at) then return false end
     local list = {}
