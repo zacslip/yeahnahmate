@@ -10,12 +10,13 @@ import threading
 import time
 import tkinter as tk
 import webbrowser
-from tkinter import ttk
+from tkinter import filedialog, ttk
 
 import raidlink
 import settings as settings_mod
 import theme
 import winsys
+import wowfind
 from theme import C, SPACE
 
 log = raidlink.log
@@ -143,6 +144,7 @@ class App:
         self.instance = instance    # winsys.SingleInstance: a second copy asks this one to show itself
         self.tray = None
         self.told_tray = False      # the "still running in the tray" note: once per run
+        self.wow_views = []         # (path label, message label, button) on the Set up and Settings pages
         try:
             if self.startup.fix_path():
                 log.info("Start with Windows pointed at the app's new place.")
@@ -163,15 +165,17 @@ class App:
         root.protocol("WM_DELETE_WINDOW", self.close)
 
         self._build()
-        self.show_page("raids")
+        self.show_page("raids" if self.settings.welcomed else "setup")
         self.refresh_cards()
         self.refresh_channels()
         if moved:
             self.set_status(moved, "ok")
+        elif not self.store.folder:
+            self.set_status("Couldn't find WoW Forever. Pick its folder on the Set up or Settings page.", "warn")
         else:
             self.set_status("Ready.", "idle")
         root.after(POLL_MS, self._poll)
-        if autostart:
+        if autostart and self.store.folder:
             root.after(800, self.read_now)
         theme.dark_title_bar(root)
         if self.settings.tray:
@@ -202,7 +206,10 @@ class App:
         ttk.Label(names, text="Yeah Nah Mate", style="SideHint.TLabel").pack(anchor="w")
 
         self.nav = {}
-        for key, text in (("raids", "Raids"), ("settings", "Settings"), ("about", "About")):
+        pages = (("raids", "Raids"), ("settings", "Settings"), ("about", "About"))
+        if not self.settings.welcomed:
+            pages = (("setup", "Set up"),) + pages
+        for key, text in pages:
             b = ttk.Button(side, text=text, style="Nav.TButton", command=lambda k=key: self.show_page(k),
                            takefocus=True)
             b.pack(fill="x", padx=SPACE * 2, pady=1)
@@ -229,8 +236,10 @@ class App:
         self.pages = {}
         holder = ttk.Frame(main)
         holder.pack(fill="both", expand=True, padx=SPACE * 6, pady=(SPACE * 5, SPACE * 3))
-        for key, build in (("raids", self._raids_page), ("settings", self._settings_page),
-                           ("about", self._about_page)):
+        builds = {"setup": self._setup_page, "raids": self._raids_page, "settings": self._settings_page,
+                  "about": self._about_page}
+        for key in self.nav:
+            build = builds[key]
             page = ttk.Frame(holder)
             build(page)
             self.pages[key] = page
@@ -349,7 +358,144 @@ class App:
                            "Raid-Helper API key and put it in Settings.").pack(anchor="w", pady=(SPACE * 2, 0))
 
     # ------------------------------------------------------------------------------------------
-    # Settings page
+    # Set up page (first run)
+
+    def _setup_page(self, outer):
+        scroller = Scroller(outer)
+        scroller.pack(fill="both", expand=True)
+        page = scroller.inner
+        self._heading(page, "Set up Raid Link", "Three quick steps. You only do this once.")
+
+        self._step(page, 1, "Find WoW Forever")
+        self._wow_rows(page, indent=True)
+
+        self._step(page, 2, "Bring in your raids")
+        body = ttk.Frame(page)
+        body.pack(fill="x", padx=(STEP_INDENT, 0))
+        ttk.Label(body, style="Muted.TLabel", wraplength=600, justify="left",
+                  text="Did someone who runs your Discord server give you a Raid-Helper API key? Paste it here. "
+                       "The app then finds every raid on your Discord server by itself.").pack(
+            anchor="w", pady=(0, SPACE * 2))
+        ttk.Label(body, style="Hint.TLabel", wraplength=600, justify="left",
+                  text="Is it safe? The key is kept locked in Windows Credential Manager on this PC, never in a "
+                       "file, and only ever sent to Raid-Helper. The app uses it to read raids, never to change "
+                       "them. Don't share it with anyone.").pack(anchor="w", pady=(0, SPACE * 2))
+        ttk.Label(body, style="Hint.TLabel", wraplength=600, justify="left",
+                  text="No key? That's fine: skip this, and paste raid links on the Raids page instead.").pack(
+            anchor="w", pady=(0, SPACE * 3))
+        row = ttk.Frame(body)
+        row.pack(fill="x")
+        self.setup_key = ttk.Entry(row, show="•", width=48)
+        self.setup_key.pack(side="left")
+        self.setup_key.bind("<Return>", lambda e: self.save_key(self.setup_key, self.setup_key_msg))
+        ttk.Button(row, text="Save key", command=lambda: self.save_key(self.setup_key, self.setup_key_msg)).pack(
+            side="left", padx=(SPACE * 2, 0))
+        self.setup_key_msg = ttk.Label(body, text="", style="Muted.TLabel", wraplength=600, justify="left")
+        self.setup_key_msg.pack(anchor="w", pady=(SPACE * 2, 0))
+
+        self._step(page, 3, "Restart WoW once")
+        ttk.Label(page, style="Muted.TLabel", wraplength=600, justify="left",
+                  text="WoW only notices a new addon when it starts. Once the first raids are in, quit WoW fully "
+                       "and start it again. After that, new raids show up whenever you log in or type /reload.").pack(
+            anchor="w", padx=(STEP_INDENT, 0))
+
+        end = ttk.Frame(page)
+        end.pack(fill="x", pady=(SPACE * 8, SPACE * 4))
+        self.finish_btn = ttk.Button(end, text="Finish", style="Accent.TButton", command=self.finish_setup)
+        self.finish_btn.pack(side="left")
+        self.finish_msg = ttk.Label(end, text="", style="Hint.TLabel")
+        self.finish_msg.pack(side="left", padx=(SPACE * 3, 0))
+        self._show_setup_key()
+
+    def _step(self, page, n, title):
+        row = ttk.Frame(page)
+        row.pack(fill="x", pady=(SPACE * 4, SPACE * 2))
+        ttk.Label(row, text=f"{n}", style="StepNum.TLabel", width=2, anchor="center").pack(side="left")
+        ttk.Label(row, text=title, style="Subtitle.TLabel").pack(side="left", padx=(SPACE * 3, 0))
+
+    def _show_setup_key(self):
+        if not hasattr(self, "setup_key_msg"):
+            return
+        k = self.keys.load()
+        self.setup_key_msg.configure(text=self.keys.describe() if k else "",
+                                     style="Good.TLabel" if k else "Muted.TLabel")
+
+    def finish_setup(self):
+        if not self.store.folder:
+            self.finish_msg.configure(text="Find WoW Forever first (step 1).", style="Warn.TLabel")
+            return
+        self.settings.welcomed = True
+        self._save_settings()
+        log.info("Set up finished.")
+        self.nav.pop("setup").destroy()
+        self.pages.pop("setup").destroy()
+        self.show_page("raids")
+        self.read_now()
+
+    # WoW Forever's folder (on the Set up and Settings pages) -----------------------------------------
+
+    def _wow_rows(self, page, indent=False):
+        box = ttk.Frame(page)
+        box.pack(fill="x", padx=(STEP_INDENT if indent else 0, 0), pady=(0, SPACE * 6 if not indent else 0))
+        path = ttk.Label(box, text="", style="Muted.TLabel", wraplength=600, justify="left")
+        path.pack(anchor="w")
+        msg = ttk.Label(box, text="", style="Hint.TLabel", wraplength=600, justify="left")
+        msg.pack(anchor="w", pady=(SPACE, SPACE * 2))
+        btn = ttk.Button(box, text="Change folder...", command=self.choose_wow)
+        btn.pack(anchor="w")
+        self.wow_views.append((path, msg, btn))
+        self._show_wow()
+
+    def game(self):
+        """WoW Forever's game folder now in use, or None."""
+        f = self.store.folder
+        return os.path.dirname(os.path.dirname(os.path.dirname(f))) if f else None
+
+    def _show_wow(self, problem=None):
+        game = self.game()
+        for path, msg, btn in self.wow_views:
+            if game:
+                path.configure(text="✓  " + game, style="Good.TLabel")
+                if wowfind.has_addon(game):
+                    note, style = "", "Hint.TLabel"
+                else:
+                    note, style = ("Yeah Nah Mate isn't installed in this WoW yet. Install it (CurseForge app or "
+                                   "curseforge.com), then come back."), "Warn.TLabel"
+                btn.configure(text="Change folder...")
+            else:
+                path.configure(text="Couldn't find WoW Forever on this PC.", style="Warn.TLabel")
+                note, style = ("Click Choose folder and pick the _forever_ folder inside your World of Warcraft "
+                               "folder (often C:\\Program Files (x86)\\World of Warcraft)."), "Hint.TLabel"
+                btn.configure(text="Choose folder...")
+            if problem:
+                note, style = problem, "Bad.TLabel"
+            msg.configure(text=note, style=style)
+            msg.pack_configure(pady=(SPACE, SPACE * 2) if note else (0, SPACE * 2))
+
+    def choose_wow(self):
+        start = self.game() or next((p for p in wowfind.from_registry() if os.path.isdir(p)), None)
+        picked = filedialog.askdirectory(parent=self.root, mustexist=True, initialdir=start or None,
+                                         title="Pick the _forever_ folder inside World of Warcraft")
+        if not picked:
+            return
+        game, problem = wowfind.check(picked)
+        if not game:
+            self._show_wow(problem)
+            return
+        if self.game() and os.path.normcase(game) == os.path.normcase(self.game()):
+            self._show_wow()
+            return
+        self.worker.submit("wow", self._wow_job, game)
+
+    def _wow_job(self, game):
+        """Point the store at the new game folder; bring the saved raids along if it has none yet."""
+        new = raidlink.Store(raidlink.link_folder(game), self.store.skip, self.store.skip_raids)
+        raids = self.store.load()
+        if raids and not new.load():
+            new.save(raids)             # a failure here leaves the app on the old folder, as it was
+        self.store.move(new.folder)
+        return game
+
 
     def _settings_page(self, outer):
         scroller = Scroller(outer)
@@ -409,10 +555,10 @@ class App:
         self.start_hint.pack(anchor="w", padx=(28, 0), pady=(0, SPACE * 6))
         self._show_start_hint()
 
-        self._section(page, "Where the raids go",
-                      "The app writes them into this WoW addon folder. Yeah Nah Mate reads them when you log in "
-                      "or type /reload.")
-        ttk.Label(page, text=self.store.folder, style="Hint.TLabel", wraplength=640, justify="left").pack(anchor="w")
+        self._section(page, "WoW Forever folder",
+                      "The app puts the raids in a small addon (YeahNahMateLink) in this game folder. Yeah Nah Mate "
+                      "reads them when you log in or type /reload.")
+        self._wow_rows(page)
 
     # Settings: timing, tray, start with Windows ----------------------------------------------------
 
@@ -552,17 +698,20 @@ class App:
         self.key_msg.configure(text=self.keys.describe(), style="Good.TLabel" if k else "Muted.TLabel")
         self.key_remove.state(["!disabled"] if k else ["disabled"])
 
-    def save_key(self):
+    def save_key(self, entry=None, msg=None):
+        entry, msg = entry or self.key_entry, msg or self.key_msg
         try:
-            self.keys.save(self.key_entry.get())
+            self.keys.save(entry.get())
         except (ValueError, OSError) as e:
-            self.key_msg.configure(text=str(e), style="Bad.TLabel")
+            msg.configure(text=str(e), style="Bad.TLabel")
             return
-        self.key_entry.delete(0, "end")
+        entry.delete(0, "end")
         log.info("API key saved.")
         self._show_key()
-        self.key_msg.configure(text=self.keys.describe() + " You can delete the message it came in now.")
-        self.read_now()
+        self._show_setup_key()
+        msg.configure(text=self.keys.describe() + " You can delete the message it came in now.", style="Good.TLabel")
+        if self.store.folder:
+            self.read_now()
 
     def remove_key(self):
         if not confirm(self.root, "Remove the API key?",
@@ -575,6 +724,7 @@ class App:
             return
         log.info("API key deleted.")
         self._show_key()
+        self._show_setup_key()
         self.key_msg.configure(text="Key removed from this PC.")
 
     # ------------------------------------------------------------------------------------------
@@ -607,9 +757,19 @@ class App:
         for b in (self.read_btn, self.add_btn):
             b.state(["disabled"] if on else ["!disabled"])
 
+    def no_wow(self):
+        """Nothing can be read or written until WoW Forever's folder is known."""
+        if self.store.folder:
+            return False
+        self.set_status("Find WoW Forever's folder first: Settings, WoW Forever folder.", "warn")
+        return True
+
     def add_raid(self):
         text = self.link.value()
         self.link_msg.configure(text="")
+        if self.no_wow():
+            self.link_msg.configure(text="Find WoW Forever's folder first (Settings).")
+            return
         if not raidlink.raid_id(text):
             self.link_msg.configure(text="That isn't a Raid-Helper link. Use the Web View link from the raid's post."
                                     if text else "Paste a raid's Web View link first.")
@@ -637,6 +797,8 @@ class App:
         if self.timer:
             self.root.after_cancel(self.timer)
             self.timer = None
+        if self.no_wow():
+            return
         self.busy(True)
         self.set_status("Reading Raid-Helper...", "work")
         self.worker.submit("read", raidlink.timed_read, self.store, self.keys.load(), self.getter)
@@ -693,6 +855,19 @@ class App:
                 self.link_msg.configure(text=value)
                 self.set_status("Couldn't add that raid.", "bad")
             self.refresh_cards()
+        elif name == "wow":
+            if ok:
+                self.settings.wow = value
+                self._save_settings()
+                log.info("WoW Forever folder set to %s.", value)
+                self._show_wow()
+                self.refresh_cards()
+                self._learn()
+                self.set_status("WoW Forever folder saved.", "ok")
+                if self.settings.welcomed:
+                    self.read_now()
+            else:
+                self._show_wow(value)
         elif name == "rewrite":
             if ok:
                 self.refresh_cards()
@@ -761,6 +936,8 @@ class App:
             self.tray.close()
         if self.instance:
             self.instance.close()
+        for job in self.root.tk.splitlist(self.root.tk.call("after", "info")):
+            self.root.after_cancel(job)         # no timer may fire into a closed window
         self.root.destroy()
 
     def run(self):
@@ -939,6 +1116,9 @@ def confirm(root, title, text, yes="Remove", no="Cancel"):
     cancel.focus_set()
     root.wait_window(win)
     return answer[0]
+
+
+STEP_INDENT = 40
 
 
 def run(store, keys, moved=None, background=False):

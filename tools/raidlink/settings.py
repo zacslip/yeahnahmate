@@ -11,6 +11,9 @@ trusted beyond the plain values below. Written whole to a temp file and swapped 
                   WoW only if its channel is ticked AND it isn't switched off.
     every         seconds between reads: 1800, 3600 or 7200 (Zacslip 14 Dec: 30 min, 1 hour, 2 hours)
     tray          true = closing the window keeps the app running in the system tray (off by default)
+    wow           WoW Forever's game folder (the _forever_ folder), found by wowfind or picked by the user;
+                  only a hint: it's checked again (wowfind.check) every time it's used
+    welcomed      true once the first-run setup page has been finished
 Start with Windows isn't kept here: Windows' own Run list is the truth (winsys.Startup).
 """
 import json
@@ -22,6 +25,7 @@ SNOWFLAKE = re.compile(r"\d{15,22}")
 MAX_CHANNELS = 200
 MAX_RAIDS_OFF = 200
 MAX_NAME = 100
+MAX_PATH = 400
 EVERY_CHOICES = (1800, 3600, 7200)
 EVERY_DEFAULT = 1800
 
@@ -39,6 +43,8 @@ class Settings:
         self.raids_off = set()
         self.every = EVERY_DEFAULT
         self.tray = False
+        self.wow = ""
+        self.welcomed = False
         self.load()
 
     def load(self):
@@ -60,13 +66,18 @@ class Settings:
             if isinstance(off, list) else set()
         self.every = data.get("every") if data.get("every") in EVERY_CHOICES else EVERY_DEFAULT
         self.tray = data.get("tray") is True
+        self.welcomed = data.get("welcomed") is True
+        wow = data.get("wow")
+        self.wow = wow if isinstance(wow, str) and 0 < len(wow) <= MAX_PATH and os.path.isabs(wow) \
+            and "\0" not in wow else ""
         roff = data.get("raids_off")
         self.raids_off = {r for r in roff[:MAX_RAIDS_OFF] if isinstance(r, str) and SNOWFLAKE.fullmatch(r)} \
             if isinstance(roff, list) else set()
 
     def save(self):
         data = {"v": VERSION, "channels": self.channels, "channels_off": sorted(self.channels_off),
-                "raids_off": sorted(self.raids_off), "every": self.every, "tray": self.tray}
+                "raids_off": sorted(self.raids_off), "every": self.every, "tray": self.tray, "wow": self.wow,
+                "welcomed": self.welcomed}
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
         tmp = self.path + ".tmp"
         with open(tmp, "w", encoding="utf-8", newline="\n") as f:

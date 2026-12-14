@@ -169,6 +169,7 @@ def setup(root):
         "Muted.TLabel": ("window", "text2", "body"), "Hint.TLabel": ("window", "text3", "small"),
         "Good.TLabel": ("window", "ok", "body"), "Warn.TLabel": ("window", "warn", "body"),
         "Bad.TLabel": ("window", "bad", "body"),
+        "StepNum.TLabel": ("card", "gold", "semi"),
         "Side.TLabel": ("sidebar", "text", "semi"), "SideHint.TLabel": ("sidebar", "text3", "small"),
         "CardTitle.TLabel": ("card", "text", "card"), "Card.TLabel": ("card", "text2", "body"),
         "CardHint.TLabel": ("card", "text3", "small"), "CardGood.TLabel": ("card", "ok", "small"),

@@ -357,9 +357,30 @@ def data_lua(raids, now=None):
 # The addon folder
 
 
-def addons_folder():
-    from install import wow_folder
-    return os.path.join(wow_folder(), "Interface", "AddOns")
+NO_WOW = ("Couldn't find WoW Forever on this PC. Open Raid Link and pick its _forever_ folder on the Settings "
+          "page.")
+
+
+def link_folder(game):
+    """Our addon folder (YeahNahMateLink) inside WoW Forever's game folder."""
+    return os.path.join(game, "Interface", "AddOns", FOLDER)
+
+
+def wow_game(s, find=None):
+    """WoW Forever's game folder: the one in settings if it's still good, then WOW_FOREVER (for
+    developers), then the one wowfind finds by itself (kept in settings for next time). None if none:
+    the window then asks for it. `s` is a settings.Settings."""
+    import wowfind
+    for place in (s.wow, os.environ.get("WOW_FOREVER", "")):
+        if place:
+            game, _ = wowfind.check(place)
+            if game:
+                return game
+    game = (find or wowfind.best)()
+    if game:
+        s.wow = game
+        log.info("Found WoW Forever at %s.", game)
+    return game
 
 
 def pick(raids, limit, now=None):
@@ -379,12 +400,19 @@ class Store:
     (the user's unticked channels), so ticking one back on brings its raids straight back."""
 
     def __init__(self, folder, skip=None, skip_raids=None):
-        self.folder = folder
-        self.path = os.path.join(folder, "raids.json")
+        self.folder = self.path = None
+        self.move(folder)
         self.skip = set(skip or ())               # channel ids unticked in Settings
         self.skip_raids = set(skip_raids or ())   # raid ids switched off on their cards
 
+    def move(self, folder):
+        """Use this addon folder from now on (None = WoW not found yet: nothing is read or written)."""
+        self.folder = folder
+        self.path = os.path.join(folder, "raids.json") if folder else None
+
     def load(self):
+        if not self.path:
+            return []
         try:
             with open(self.path, encoding="utf-8") as f:
                 raids = json.load(f)
@@ -394,6 +422,8 @@ class Store:
 
     def install(self):
         """Make the folder and its .toc (first run). True if it was new: WoW needs a full restart."""
+        if not self.folder:
+            raise ValueError(NO_WOW)
         new = not os.path.isfile(os.path.join(self.folder, f"{FOLDER}.toc"))
         os.makedirs(self.folder, exist_ok=True)
         _write(os.path.join(self.folder, f"{FOLDER}.toc"), TOC)
@@ -687,11 +717,17 @@ def main(argv):
         return
     import settings
     s = settings.Settings()
-    store = Store(os.path.join(addons_folder(), FOLDER), s.skip(), s.raids_off)
-    if not os.path.isdir(os.path.dirname(store.folder)):
-        sys.exit(f"WoW Forever's AddOns folder isn't at {os.path.dirname(store.folder)}.\n"
-                 "Set WOW_FOREVER or tools/wow_path.txt (see tools/install.py).")
+    known = s.wow
+    game = wow_game(s)
+    if game and game != known:
+        try:
+            s.save()
+        except OSError as e:
+            log.warning("Couldn't save the WoW folder in settings: %s", e)
+    store = Store(link_folder(game) if game else None, s.skip(), s.raids_off)
     cmd = argv[0] if argv else ""
+    if cmd and not game:
+        sys.exit(NO_WOW)
     try:
         if cmd == "add" and len(argv) > 1:
             print("Got: " + describe(add(store, argv[1])))

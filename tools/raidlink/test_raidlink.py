@@ -636,8 +636,111 @@ def main():
                 winreg.DeleteKey(winreg.HKEY_CURRENT_USER, test_key.rsplit("\\", 1)[0])
             except OSError:
                 pass
+            # Step 4: no WoW found -> the Set up page asks for it, nothing is read; picking it works.
+            wt = os.path.join(tmp, "wt")
+            game = os.path.join(wt, "World of Warcraft", "_forever_")
+            os.makedirs(os.path.join(game, "Interface", "AddOns", "YeahNahMate"))
+            open(os.path.join(game, ".flavor.info"), "w").write("Product Flavor!STRING:0\nwowf\n")
+            st5 = settings_mod.Settings(os.path.join(wt, "settings.json"))
+            app = ui.App(raidlink.Store(None), mem, autostart=False, getter=getter(CEVENT, COMP), settings=st5,
+                         startup=winsys.Startup(test_key))
+            app.root.withdraw()
+            check(app.page == "setup" and "setup" in app.nav, "first run: the Set up page shows first")
+            check(any("Couldn't find WoW Forever" in t for t in texts(app.pages["setup"])),
+                  "first run: says WoW wasn't found")
+            app.read_now()
+            check(app.worker.busy == 0 and "WoW Forever" in app.status.cget("text"),
+                  "first run: no reading until WoW is found")
+            app.finish_setup()
+            check("setup" in app.nav and not st5.welcomed, "first run: can't finish without WoW")
+            old = raidlink.Store(os.path.join(tmp, "ui", raidlink.FOLDER)).load()
+            app.store.move(os.path.join(tmp, "ui", raidlink.FOLDER))      # as if it had raids somewhere else
+            app.worker.submit("wow", app._wow_job, game)
+            pump(lambda: app.worker.busy == 0)
+            app.root.update()
+            moved_to = raidlink.link_folder(game)
+            check(app.store.folder == moved_to and st5.wow == game
+                  and settings_mod.Settings(st5.path).wow == game, "first run: the picked folder is used and saved")
+            check(len(raidlink.Store(moved_to).load()) == len(old) > 0
+                  and os.path.isfile(os.path.join(moved_to, "Data.lua")), "first run: saved raids come along")
+            check(any(game in t for t in texts(app.pages["setup"])), "first run: shows the folder found")
+            app.finish_setup()
+            pump(lambda: app.worker.busy == 0)
+            check(st5.welcomed and "setup" not in app.nav and app.page == "raids",
+                  "first run: Finish goes to the raids, Set up is gone")
+            check(settings_mod.Settings(st5.path).welcomed is True, "first run: finished is remembered")
+            app.quit()
         else:
             print("SKIP the window (not Windows)")
+
+        # Step 4: finding WoW Forever (wowfind.py).
+        import wowfind
+        wroot = os.path.join(tmp, "find", "World of Warcraft")
+        fv, era, odd = (os.path.join(wroot, n) for n in ("_forever_", "_classic_era_", "_old_"))
+        for g, fl in ((fv, "wowf"), (era, "wow_classic_era")):
+            os.makedirs(os.path.join(g, "Interface", "AddOns"))
+            open(os.path.join(g, ".flavor.info"), "w").write(f"Product Flavor!STRING:0\n{fl}\n")
+        os.makedirs(odd)
+        check(wowfind.flavor(fv) == "wowf" and wowfind.flavor(odd) is None, "wowfind: reads .flavor.info")
+        check(wowfind.find([wroot]) == [fv], "wowfind: finds _forever_ in a World of Warcraft folder, not Era")
+        check(wowfind.find([wroot, fv, wroot]) == [fv], "wowfind: each folder once")
+        check(wowfind.find([os.path.join(tmp, "nope")]) == [], "wowfind: a missing place is skipped")
+        for picked in (fv, wroot, os.path.join(fv, "Interface"), os.path.join(fv, "Interface", "AddOns")):
+            check(wowfind.check(picked) == (fv, None), f"wowfind: picking {os.path.relpath(picked, tmp)} leads to "
+                  "_forever_")
+        g, why = wowfind.check(era)
+        check(g is None and "Classic Era" in why and "_forever_" in why, "wowfind: Era's folder is refused, saying why")
+        g, why = wowfind.check(odd)
+        check(g is None and "_forever_" in why, "wowfind: any other folder is refused")
+        check(wowfind.check(os.path.join(tmp, "nope"))[0] is None and wowfind.check("")[0] is None,
+              "wowfind: a missing folder is refused")
+        # No .flavor.info: a _forever_ folder with the game in it still counts; an empty one doesn't.
+        bare = os.path.join(tmp, "find2", "_forever_")
+        os.makedirs(bare)
+        check(not wowfind.is_forever(bare), "wowfind: an empty _forever_ folder isn't the game")
+        open(os.path.join(bare, "Wow.exe"), "wb").close()
+        check(wowfind.is_forever(bare), "wowfind: _forever_ with Wow.exe and no .flavor.info counts")
+        # Two installs: the one with Yeah Nah Mate wins; two without it -> ask.
+        check(wowfind.best([wroot, os.path.dirname(bare)]) is None, "wowfind: two installs, neither has the addon: ask")
+        os.makedirs(os.path.join(fv, "Interface", "AddOns", "YeahNahMate"))
+        open(os.path.join(fv, "Interface", "AddOns", "YeahNahMate", "YeahNahMate.toc"), "w").close()
+        check(wowfind.find([os.path.dirname(bare), wroot])[0] == fv and wowfind.best([os.path.dirname(bare), wroot])
+              == fv, "wowfind: the install with Yeah Nah Mate comes first and is picked")
+        db = os.path.join(tmp, "find", "product.db")
+        open(db, "wb").write(b"\x0a\x1e" + wroot.encode() + b"\x12\x04wowf\x22\x08C:/x/y z\x00")
+        check(wroot in wowfind.from_product_db(db), "wowfind: reads install paths from Battle.net's list")
+        check(wowfind.from_product_db(os.path.join(tmp, "none.db")) == [], "wowfind: no Battle.net list: nothing")
+        check(wowfind.usual_places(["C"])[0] == r"C:\Program Files (x86)\World of Warcraft",
+              "wowfind: the usual Battle.net place first")
+        # raidlink.wow_game: settings first, then finding it (and remembering it).
+        st6 = settings_mod.Settings(os.path.join(tmp, "set6", "settings.json"))
+        saved_env = os.environ.pop("WOW_FOREVER", None)
+        try:
+            check(raidlink.wow_game(st6, find=lambda: None) is None, "wow_game: nothing found -> None (window asks)")
+            check(raidlink.wow_game(st6, find=lambda: fv) == fv and st6.wow == fv, "wow_game: found and remembered")
+            check(raidlink.wow_game(st6, find=lambda: None) == fv, "wow_game: the remembered folder is used")
+            st6.wow = era
+            check(raidlink.wow_game(st6, find=lambda: fv) == fv, "wow_game: a remembered folder gone bad: found again")
+        finally:
+            if saved_env is not None:
+                os.environ["WOW_FOREVER"] = saved_env
+        none = raidlink.Store(None)
+        check(none.load() == [], "store with no WoW: nothing saved")
+        try:
+            none.save([raidlink.raid_from(EVENT, COMP)])
+            check(False, "store with no WoW: can't write")
+        except ValueError as e:
+            check("_forever_" in str(e), "store with no WoW: can't write, says what to do")
+        for bad in ('{"wow": "relative\\path"}', '{"wow": 5}', '{"wow": "C:\\' + "x" * 500 + '"}',
+                    '{"welcomed": "yes"}'):
+            open(st6.path, "w", encoding="utf-8").write(bad) if os.path.isdir(os.path.dirname(st6.path)) else (
+                os.makedirs(os.path.dirname(st6.path)), open(st6.path, "w", encoding="utf-8").write(bad))
+            b = settings_mod.Settings(st6.path)
+            check(b.wow == "" and b.welcomed is False, f"settings: odd WoW folder values ignored ({bad[:30]})")
+        st6.wow, st6.welcomed = fv, True
+        st6.save()
+        b = settings_mod.Settings(st6.path)
+        check(b.wow == fv and b.welcomed, "settings: WoW folder and finished set up kept")
 
         # Windows parts (winsys.py): the start command, the Run value, one copy at a time.
         import winsys
