@@ -1042,6 +1042,205 @@ def main():
                 secret.WindowsVault().delete(target)
         else:
             print("SKIP Credential Manager (not Windows)")
+
+        # Step 7: the app's own updates (appupdate.py), from this project's GitHub Releases only.
+        import hashlib
+        import json as _json
+        import appupdate
+        import appinstall
+        check(appupdate.version("raidlink-0.10.2") == (0, 10, 2) and appupdate.version("0.2.1") == (0, 2, 1)
+              and appupdate.version("v0.2.1") is None and appupdate.version("raidlink-1.2") is None,
+              "update: reads versions, refuses anything else")
+        check(appupdate.allowed("https://github.com/x") and appupdate.allowed("https://api.github.com/x")
+              and appupdate.allowed("https://release-assets.githubusercontent.com/x")
+              and not appupdate.allowed("http://github.com/x") and not appupdate.allowed("https://github.com.evil.io/x")
+              and not appupdate.allowed("https://evilgithubusercontent.com/x"), "update: GitHub's own addresses only")
+        try:
+            appupdate._GitHubOnly().redirect_request(None, None, 302, "", {}, "https://evil.example/x.exe")
+            check(False, "update: a redirect away from GitHub is refused")
+        except appupdate.UpdateError:
+            check(True, "update: a redirect away from GitHub is refused")
+        try:
+            appupdate.fetch("https://evil.example/x", 10)
+            check(False, "update: never fetches from anywhere else")
+        except appupdate.UpdateError:
+            check(True, "update: never fetches from anywhere else")
+        EXE_BYTES = b"MZ" + b"\0" * 5000
+
+        def release(v, draft=False, pre=False, assets=True, url=None):
+            tag = f"raidlink-{v}"
+            base = f"https://github.com/{appupdate.REPO}/releases/download/{tag}/"
+            names = [f"YNM-Raid-Link-{v}.exe", "SHA256SUMS.txt"] if assets else []
+            return {"tag_name": tag, "draft": draft, "prerelease": pre,
+                    "html_url": f"https://github.com/{appupdate.REPO}/releases/tag/{tag}",
+                    "assets": [{"name": n, "browser_download_url": (url or base) + n} for n in names]}
+
+        def gh(rels, exe=EXE_BYTES, sums=None):
+            def get(url, limit):
+                if url == appupdate.RELEASES_API:
+                    return _json.dumps(rels).encode()
+                if url.endswith("SHA256SUMS.txt"):
+                    name = url.rsplit("/", 2)[-2].replace("raidlink-", "YNM-Raid-Link-") + ".exe"
+                    return (sums if sums is not None else f"{hashlib.sha256(exe).hexdigest()}  {name}\n").encode()
+                return exe
+            return get
+        rels = [release("0.2.1"), release("0.9.0", draft=True), release("0.8.0", pre=True), release("0.4.0"),
+                release("0.5.0", assets=False), release("0.6.0", url="https://github.com/someone/else/releases/download/raidlink-0.6.0/"),
+                {"tag_name": "v0.38.0", "assets": []}, "junk", release("0.3.0")]
+        u = appupdate.check("0.2.1", gh(rels))
+        check(u is not None and u.text == "0.4.0", "update: the newest complete release (not drafts, pre-releases, "
+              "the addon's tags, half releases or another repo's files)")
+        check(appupdate.check("0.4.0", gh(rels)) is None and appupdate.check("1.0.0", gh(rels)) is None,
+              "update: nothing newer -> none")
+        try:
+            appupdate.check("0.2.1", lambda url, limit: b"<html>")
+            check(False, "update: a broken answer is a plain error")
+        except appupdate.UpdateError:
+            check(True, "update: a broken answer is a plain error")
+        uf = os.path.join(tmp, "upd", "update")
+        none = lambda path: ("none", None)              # noqa: E731
+        path = appupdate.download(u, uf, gh(rels), signer_of=none, mine=("none", None))
+        check(open(path, "rb").read() == EXE_BYTES and os.path.basename(path) == "YNM-Raid-Link-0.4.0.exe",
+              "update: downloaded and checked")
+        for what, getter_, sig, mine, bad in (
+                ("a download that doesn't match its SHA-256", gh(rels, sums=("0" * 64) + "  YNM-Raid-Link-0.4.0.exe"), none, ("none", None), "fingerprint"),
+                ("no SHA-256 for it", gh(rels, sums="nothing here"), none, ("none", None), "fingerprint"),
+                ("not a Windows program", gh(rels, exe=b"#!/bin/sh"), none, ("none", None), "Windows program"),
+                ("a broken signature", gh(rels), lambda p: ("bad", None), ("none", None), "signature"),
+                ("unsigned when this copy is signed", gh(rels), none, ("valid", "SignPath Foundation"), "isn't"),
+                ("signed by someone else", gh(rels), lambda p: ("valid", "Someone Else"), ("valid", "SignPath Foundation"), "someone else")):
+            os.remove(path) if os.path.exists(path) else None
+            try:
+                appupdate.download(u, uf, getter_, signer_of=sig, mine=mine)
+                check(False, f"update: refused: {what}")
+            except appupdate.UpdateError as e:
+                check(bad in str(e) and not os.listdir(uf), f"update: refused, nothing kept: {what}")
+        p2 = appupdate.download(u, uf, gh(rels), signer_of=lambda p: ("valid", "signpath foundation"),
+                                mine=("valid", "SignPath Foundation"))
+        check(os.path.isfile(p2), "update: signed by the same signer -> accepted")
+        check(appupdate.signing_problem(("none", None), ("valid", "SignPath Foundation")) is None,
+              "update: an unsigned copy can move to a signed one")
+
+        class Huge:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self, n):
+                return b"x" * n
+        try:
+            appupdate.fetch(appupdate.RELEASES_API, 100, opener=lambda req, timeout: Huge())
+            check(False, "update: an answer over its size limit is stopped")
+        except appupdate.UpdateError:
+            check(True, "update: an answer over its size limit is stopped")
+        if sys.platform == "win32":
+            check(appupdate.signer(sys.executable)[0] == "valid", "update: Windows checks a signed program")
+            bad = os.path.join(tmp, "upd", "damaged.exe")
+            data = bytearray(open(sys.executable, "rb").read())
+            data[len(data) // 3] ^= 0xFF
+            open(bad, "wb").write(bytes(data))
+            check(appupdate.signer(bad) == ("bad", None), "update: a damaged signed program is caught")
+            check(appupdate.signer(p2)[0] != "valid", "update: a file that isn't really a program never counts as signed")
+            ping = os.path.join(tmp, "upd", "ping-copy.exe")
+            shutil.copy(os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "ping.exe"), ping)
+            check(appupdate.signer(ping) == ("none", None), "update: an unsigned program is 'none'")
+            # The swap: the downloaded copy installs itself in the old one's place, keeping the desktop shortcut.
+            import uuid
+            import winreg
+            ukey = r"Software\YNMRaidLinkTest" + uuid.uuid4().hex[:8]
+            up = appinstall.Places(os.path.join(tmp, "upd", "prog"), os.path.join(tmp, "upd", "menu"),
+                                   os.path.join(tmp, "upd", "desk"), ukey + r"\Un", os.path.join(tmp, "upd"))
+            try:
+                appinstall.install(up, "0.2.1", source=sys.executable, desktop=False)
+                waits = []
+                exe = appupdate.apply(up, "0.4.0", running=lambda: len(waits) < 3, sleep=waits.append, source=ping)
+                check(len(waits) == 3 and open(exe, "rb").read() == open(ping, "rb").read()
+                      and appinstall.installed_version(up) == "0.4.0"
+                      and not os.path.exists(os.path.join(up.desktop, appinstall.APP_NAME + ".lnk")),
+                      "update: waits for the old app, swaps in, Installed apps says the new version, no new desktop icon")
+                try:
+                    appupdate.apply(up, "0.4.0", running=lambda: True, wait=0, sleep=lambda s: None, source=ping)
+                    check(False, "update: the old app never closing is a plain error")
+                except appupdate.UpdateError:
+                    check(True, "update: the old app never closing is a plain error")
+                appupdate.tidy(up)
+                check(not os.path.exists(uf), "update: used downloads are deleted")
+                os.makedirs(uf)
+                open(os.path.join(uf, "YNM-Raid-Link-0.4.0.exe"), "w").close()
+                open(os.path.join(uf, "mine.txt"), "w").close()
+                appupdate.tidy(up)
+                check(os.listdir(uf) == ["mine.txt"], "update: only our own downloads are deleted")
+            finally:
+                for k in (ukey + r"\Un", ukey):
+                    try:
+                        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, k)
+                    except OSError:
+                        pass
+        import settings as settings_mod
+        sp = os.path.join(tmp, "upd", "s.json")
+        st = settings_mod.Settings(sp)
+        check(st.updates == 86400 and st.update_checked == 0, "update settings: daily, never checked, at first")
+        for bad_value in ('{"updates": 60}', '{"updates": false}', '{"updates": "86400"}', '{"update_checked": 99999999999}',
+                          '{"update_checked": -5}', '{"update_checked": true}'):
+            open(sp, "w", encoding="utf-8").write(bad_value)
+            b = settings_mod.Settings(sp)
+            check(b.updates == 86400 and b.update_checked == 0, f"update settings: odd values ignored ({bad_value})")
+        st.updates, st.update_checked = 0, 1000
+        st.save()
+        check(settings_mod.Settings(sp).updates == 0 and settings_mod.Settings(sp).update_checked == 1000,
+              "update settings: saved")
+        if sys.platform == "win32":
+            import ui
+            import time as _time
+            import winsys
+            skey = r"Software\YNMRaidLinkTest" + uuid.uuid4().hex[:8]
+            app = ui.App(raidlink.Store(None), secret.Keys(secret.MemoryVault()), autostart=False,
+                         settings=settings_mod.Settings(os.path.join(tmp, "upd", "ui.json")),
+                         startup=winsys.Startup(skey + r"\Run"), places=up, update_get=gh(rels))
+            app.root.withdraw()
+
+            def pump(until, secs=5):
+                end = _time.time() + secs
+                while _time.time() < end and not until():
+                    app.root.update()
+                    _time.sleep(0.02)
+                return until()
+            app.check_updates(manual=True)
+            pump(lambda: app.worker.busy == 0 and app.update is not None)
+            app.root.update()
+            check(app.update_bar.winfo_manager() == "pack" and "0.4.0 is out" in app.update_text.cget("text")
+                  and app.update_btn.cget("text") == "Download" and "0.4.0 is out" in app.update_msg.cget("text"),
+                  "update window: Check now finds it, the bar says so (Download: this copy isn't installed)")
+            check(app.settings.update_checked > 0, "update window: when it checked is kept")
+            app.update_not_now()
+            check(app.update_bar.winfo_manager() == "", "update window: Later hides the bar")
+            app.update_get = gh([release(raidlink.VERSION)])
+            app.check_updates(manual=True)
+            pump(lambda: app.worker.busy == 0 and "newest" in app.update_msg.cget("text"))
+            check("newest version" in app.update_msg.cget("text") and app.update is None,
+                  "update window: nothing newer -> says it's the newest")
+            app.update_get = lambda url, limit: (_ for _ in ()).throw(appupdate.UpdateError("Couldn't reach GitHub."))
+            app.check_updates(manual=True)
+            pump(lambda: app.worker.busy == 0 and "reach GitHub" in app.update_msg.cget("text"))
+            check("reach GitHub" in app.update_msg.cget("text"), "update window: no internet -> says so plainly")
+            app.settings.update_checked = int(_time.time())
+            calls = []
+            app.check_updates = lambda manual=False: calls.append(manual)
+            app._update_tick()
+            app.settings.update_checked = 0
+            app._update_tick()
+            check(calls == [False], "update window: checks only when a day has passed")
+            app.settings.updates = 0
+            app._update_tick()
+            check(calls == [False], "update window: Don't check -> never checks by itself")
+            app.quit()
+            try:
+                winreg.DeleteKey(winreg.HKEY_CURRENT_USER, skey + r"\Run")
+                winreg.DeleteKey(winreg.HKEY_CURRENT_USER, skey)
+            except OSError:
+                pass
     finally:
         applog.close()
         shutil.rmtree(tmp)

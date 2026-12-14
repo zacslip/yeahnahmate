@@ -14,11 +14,14 @@ trusted beyond the plain values below. Written whole to a temp file and swapped 
     wow           WoW Forever's game folder (the _forever_ folder), found by wowfind or picked by the user;
                   only a hint: it's checked again (wowfind.check) every time it's used
     welcomed      true once the first-run setup page has been finished
+    updates       seconds between checks for a new Raid Link: 86400 (daily, default), 604800 (weekly), 0 (never)
+    update_checked when it last checked (Unix time), so a daily check doesn't run on every start
 Start with Windows isn't kept here: Windows' own Run list is the truth (winsys.Startup).
 """
 import json
 import os
 import re
+import time
 
 VERSION = 1
 SNOWFLAKE = re.compile(r"\d{15,22}")
@@ -28,6 +31,8 @@ MAX_NAME = 100
 MAX_PATH = 400
 EVERY_CHOICES = (1800, 3600, 7200)
 EVERY_DEFAULT = 1800
+UPDATES_CHOICES = (86400, 604800, 0)        # appupdate.EVERY_CHOICES
+UPDATES_DEFAULT = 86400
 
 
 def folder():
@@ -45,6 +50,8 @@ class Settings:
         self.tray = False
         self.wow = ""
         self.welcomed = False
+        self.updates = UPDATES_DEFAULT
+        self.update_checked = 0
         self.load()
 
     def load(self):
@@ -67,6 +74,12 @@ class Settings:
         self.every = data.get("every") if data.get("every") in EVERY_CHOICES else EVERY_DEFAULT
         self.tray = data.get("tray") is True
         self.welcomed = data.get("welcomed") is True
+        up = data.get("updates")
+        self.updates = up if isinstance(up, int) and not isinstance(up, bool) and up in UPDATES_CHOICES \
+            else UPDATES_DEFAULT
+        at = data.get("update_checked")
+        self.update_checked = at if isinstance(at, int) and not isinstance(at, bool) \
+            and 0 <= at <= time.time() + 86400 else 0
         wow = data.get("wow")
         self.wow = wow if isinstance(wow, str) and 0 < len(wow) <= MAX_PATH and os.path.isabs(wow) \
             and "\0" not in wow else ""
@@ -77,7 +90,7 @@ class Settings:
     def save(self):
         data = {"v": VERSION, "channels": self.channels, "channels_off": sorted(self.channels_off),
                 "raids_off": sorted(self.raids_off), "every": self.every, "tray": self.tray, "wow": self.wow,
-                "welcomed": self.welcomed}
+                "welcomed": self.welcomed, "updates": self.updates, "update_checked": self.update_checked}
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
         tmp = self.path + ".tmp"
         with open(tmp, "w", encoding="utf-8", newline="\n") as f:

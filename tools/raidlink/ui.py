@@ -13,6 +13,7 @@ import webbrowser
 from tkinter import filedialog, ttk
 
 import appinstall
+import appupdate
 import raidlink
 import settings as settings_mod
 import theme
@@ -22,6 +23,7 @@ from theme import C, SPACE
 
 log = raidlink.log
 GITHUB = "https://github.com/zacslip/yeahnahmate"
+GUIDE = GITHUB + "/blob/main/tools/raidlink/README.md"          # how to use it, with pictures
 GETTING_STARTED = (
     "In Discord, find one of your guild's raid posts made by Raid-Helper.",
     "Click Web View on the post. The raid opens in your web browser.",
@@ -130,7 +132,8 @@ def summary(r):
 
 class App:
     def __init__(self, store, keys, moved=None, autostart=True, getter=None, every=None, settings=None,
-                 startup=None, instance=None, background=False, places=None, just_installed=False):
+                 startup=None, instance=None, background=False, places=None, just_installed=False,
+                 updated=False, update_get=None):
         self.store, self.keys = store, keys
         self.settings = settings or settings_mod.Settings()
         if self.settings.learn(store.load()):
@@ -150,6 +153,10 @@ class App:
         self.told_tray = False      # the "still running in the tray" note: once per run
         self.wow_views = []         # (path label, message label, button) on the Set up and Settings pages
         self.places = places or appinstall.Places()
+        self.update_get = update_get or appupdate.fetch
+        self.update = None          # a newer Raid Link found on GitHub (appupdate.Update)
+        self.update_later = False   # Later was clicked: no bar until the next start
+        self.update_manual = False  # the check under way was Check now (say the answer on the status line)
         try:
             owner = appinstall.frozen() and appinstall.is_installed_copy(self.places)
             if self.startup.fix_path(owner=owner):
@@ -174,7 +181,9 @@ class App:
         self.show_page("raids" if self.settings.welcomed else "setup")
         self.refresh_cards()
         self.refresh_channels()
-        if just_installed:
+        if updated:
+            self.set_status(f"Raid Link is updated to {raidlink.VERSION}.", "ok")
+        elif just_installed:
             self.set_status("Raid Link is installed. You can delete the file you downloaded.", "ok")
         elif moved:
             self.set_status(moved, "ok")
@@ -185,6 +194,8 @@ class App:
         root.after(POLL_MS, self._poll)
         if autostart and self.store.folder:
             root.after(800, self.read_now)
+        if autostart:
+            root.after(15000, self._update_tick)
         theme.dark_title_bar(root)
         if self.settings.tray:
             self.start_tray()
@@ -276,6 +287,7 @@ class App:
     def _raids_page(self, page):
         top = ttk.Frame(page)
         top.pack(fill="x")
+        self.raids_top = top
         head = ttk.Frame(top)
         head.pack(side="left", fill="x", expand=True)
         ttk.Label(head, text="Raids", style="Title.TLabel").pack(anchor="w")
@@ -295,6 +307,20 @@ class App:
         self.add_btn.pack(side="left", padx=(SPACE * 2, 0))
         self.link_msg = ttk.Label(page, text="", style="Bad.TLabel")
         self.link_msg.pack(anchor="w", pady=(SPACE, SPACE * 3))
+
+        # A newer Raid Link on GitHub: a gold bar under the heading, with Install now / What's new / Later.
+        self.update_bar = tk.Frame(page, bg=C["card"])
+        tk.Frame(self.update_bar, width=4, bg=C["gold"]).pack(side="left", fill="y")
+        ubody = ttk.Frame(self.update_bar, style="Card.TFrame")
+        ubody.pack(side="left", fill="x", expand=True, padx=SPACE * 4, pady=SPACE * 3)
+        self.update_text = ttk.Label(ubody, text="", style="CardTitle.TLabel", justify="left")
+        self.update_text.pack(side="left", fill="x", expand=True)
+        self.update_btn = ttk.Button(ubody, text="Install now", style="Accent.TButton", command=self.install_update)
+        ttk.Button(ubody, text="Later", style="Small.TButton", command=self.update_not_now).pack(side="right")
+        ttk.Button(ubody, text="What's new", style="Small.TButton",
+                   command=lambda: self.update and webbrowser.open(self.update.page)).pack(
+            side="right", padx=(SPACE * 2, SPACE * 2))
+        self.update_btn.pack(side="right")
 
         # While a read or an add is under way (Zacslip 14 Dec: the status line alone wasn't obvious): words
         # in gold and a moving bar, above the list. Shown by busy().
@@ -577,6 +603,22 @@ class App:
                       "reads them when you log in or type /reload.")
         self._wow_rows(page)
 
+        self._section(page, "Updates",
+                      "Raid Link looks on GitHub for a new version and tells you on the Raids page. It never "
+                      "installs one without your click.")
+        self.updates_var = tk.IntVar(value=self.settings.updates)
+        for secs, text in ((86400, "Check every day"), (604800, "Check every week"), (0, "Don't check")):
+            ttk.Radiobutton(page, text=text, value=secs, variable=self.updates_var,
+                            command=lambda: self.set_updates(self.updates_var.get())).pack(anchor="w")
+        row = ttk.Frame(page)
+        row.pack(fill="x", pady=(SPACE * 3, 0))
+        self.check_btn = ttk.Button(row, text="Check now", command=lambda: self.check_updates(manual=True))
+        self.check_btn.pack(side="left")
+        self.update_msg = ttk.Label(row, text=f"This is version {raidlink.VERSION}.", style="Hint.TLabel",
+                                    wraplength=480, justify="left")
+        self.update_msg.pack(side="left", padx=(SPACE * 3, 0))
+        ttk.Frame(page, height=SPACE * 6).pack()
+
         self._section(page, "Remove Raid Link",
                       "Takes Raid Link off this PC: the app, its shortcuts, the API key, its settings and logs. "
                       "Nothing in Discord or Raid-Helper changes.")
@@ -776,6 +818,100 @@ class App:
         appinstall.remove_program_later(self.places)       # last: after the box, once the window is gone
 
     # ------------------------------------------------------------------------------------------
+    # Updates (appupdate.py): checked on the worker, installed only on the user's click
+
+    def set_updates(self, secs):
+        if secs not in settings_mod.UPDATES_CHOICES:
+            return
+        self.settings.updates = secs
+        self._save_settings()
+        self.set_status({86400: "Raid Link checks for a new version every day.",
+                         604800: "Raid Link checks for a new version every week.",
+                         0: "Raid Link won't check for new versions. Check now still works."}[secs], "ok")
+
+    def _update_tick(self):
+        """Every hour: is a check due (daily or weekly, from the last one)?"""
+        if self.closed:
+            return
+        every = self.settings.updates
+        if every and time.time() - self.settings.update_checked >= every:
+            self.check_updates()
+        self.root.after(3600 * 1000, self._update_tick)
+
+    def check_updates(self, manual=False):
+        self.update_manual = manual
+        if manual:
+            self.check_btn.state(["disabled"])
+            self.update_msg.configure(text="Checking GitHub...", style="Hint.TLabel")
+        self.worker.submit("update-check", appupdate.check, raidlink.VERSION, self.update_get)
+
+    def show_update(self):
+        u = self.update
+        if not u or self.update_later:
+            self.update_bar.pack_forget()
+            return
+        here = appinstall.frozen() and appinstall.is_installed_copy(self.places)
+        self.update_text.configure(text=f"Raid Link {u.text} is out. You have {raidlink.VERSION}.")
+        self.update_btn.configure(text="Install now" if here else "Download")
+        if not self.update_bar.winfo_manager():
+            self.update_bar.pack(fill="x", pady=(SPACE * 4, 0), after=self.raids_top)
+
+    def update_not_now(self):
+        self.update_later = True
+        self.show_update()
+
+    def install_update(self):
+        u = self.update
+        if not u:
+            return
+        if not (appinstall.frozen() and appinstall.is_installed_copy(self.places)):
+            webbrowser.open(u.page)         # a copy that isn't installed (or running from source): the page
+            return
+        self.busy(True, f"Downloading Raid Link {u.text} from GitHub...")
+        self.update_btn.state(["disabled"])
+        self.set_status(f"Downloading Raid Link {u.text}...", "work")
+        self.worker.submit("update-get", appupdate.download, u, appupdate.update_folder(self.places),
+                           self.update_get)
+
+    def _update_done(self, name, ok, value):
+        if name == "update-check":
+            self.check_btn.state(["!disabled"])
+            self.settings.update_checked = int(time.time())
+            self._save_settings()
+            if not ok:
+                log.info("Update check: %s", value)
+                if self.update_manual:
+                    self.update_msg.configure(text=value, style="Warn.TLabel")
+                return
+            self.update = value
+            now = raidlink.clock(time.time())
+            if value:
+                log.info("Raid Link %s is out.", value.text)
+                self.update_msg.configure(text=f"Raid Link {value.text} is out: see the Raids page.",
+                                          style="Good.TLabel")
+                if self.update_manual:
+                    self.update_later = False
+                if self.tray and self.tray.ok and not self.root.winfo_viewable() and not self.update_manual:
+                    self.tray.notify(f"Raid Link {value.text} is out", "Open Raid Link to install it.")
+            else:
+                self.update_msg.configure(text=f"You have the newest version ({raidlink.VERSION}). Checked {now}.",
+                                          style="Hint.TLabel")
+            self.show_update()
+        elif name == "update-get":
+            self.update_btn.state(["!disabled"])
+            if not ok:
+                log.warning("Update not installed: %s", value)
+                self.set_status(value, "bad")
+                return
+            log.info("Update downloaded and checked: %s", value)
+            try:
+                appupdate.start_update(value)
+            except OSError as e:
+                self.set_status(f"The update couldn't start ({e}). Download it from GitHub instead.", "bad")
+                return
+            self.quit()
+
+    # ------------------------------------------------------------------------------------------
     # About page
 
     def _about_page(self, page):
@@ -902,7 +1038,9 @@ class App:
             err, value = value, str(value)
         if self.worker.busy == 0:
             self.busy(False)
-        if name == "add":
+        if name.startswith("update-"):
+            self._update_done(name, ok, value)
+        elif name == "add":
             if ok:
                 raid, first = value
                 self.link.clear()
@@ -1267,13 +1405,14 @@ def show_text(root, title, path):
     theme.dark_title_bar(win)
 
 
-def run(store, keys, moved=None, background=False, just_installed=False):
+def run(store, keys, moved=None, background=False, just_installed=False, updated=False):
     """Open the window, unless it's already open: then bring that one to the front and stop.
     The built app run from anywhere but its installed place offers to install itself first."""
     places = appinstall.Places()
     if appinstall.frozen():
         if appinstall.is_installed_copy(places):
             appinstall.tidy_old(places)
+            appupdate.tidy(places)
         elif not background and installer_window(places) != "run":
             return
     instance = winsys.SingleInstance()
@@ -1282,7 +1421,7 @@ def run(store, keys, moved=None, background=False, just_installed=False):
         instance.close()
         return
     App(store, keys, moved, instance=instance, background=background, places=places,
-        just_installed=just_installed).run()
+        just_installed=just_installed, updated=updated).run()
 
 
 def _small_root(title):
@@ -1405,6 +1544,23 @@ def uninstall(store, keys):
             appinstall.remove_program_later(places)        # after the box: the app closes straight after
     finally:
         instance.close()
+        root.destroy()
+
+
+def finish_update():
+    """The downloaded update (started with --update by the old copy): install over the old one once it has
+    closed, then start the installed copy. Says what went wrong if it can't."""
+    places = appinstall.Places()
+    try:
+        exe = appupdate.apply(places, raidlink.VERSION)
+        log.info("Updated to %s.", raidlink.VERSION)
+        import subprocess
+        subprocess.Popen([exe, appupdate.UPDATED], cwd=os.path.dirname(exe), close_fds=True)
+    except (OSError, ValueError) as e:
+        log.warning("Update failed: %s", e)
+        root = _small_root("YNM Raid Link")
+        notice(root, "Raid Link couldn't update", f"{e}\n\nYou can download the new version from "
+               f"{appupdate.RELEASES_PAGE} and install it from there.")
         root.destroy()
 
 

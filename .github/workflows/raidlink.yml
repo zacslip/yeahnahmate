@@ -125,10 +125,12 @@ jobs:
             echo "   your browser. In Raid Link, paste it on the **Raids** page and click **Add raid**."
             echo "6. Quit WoW fully and start it again (the first time only). The raids show in Yeah Nah Mate on the **Raids** tab."
             echo
+            echo "Full guide with pictures: [How to use Raid Link](https://github.com/${GITHUB_REPOSITORY}/blob/main/tools/raidlink/README.md)."
+            echo
             echo "### Update"
-            echo "Quit Raid Link first: right-click its crest by the clock and pick **Quit** (no crest there? just close its"
-            echo "window). Download the new version from this page, open it and click **Install**. Your key, settings and"
-            echo "raids stay."
+            echo "From 0.3.0 the app tells you on its Raids page when there's a new version: click **Install now**. Older"
+            echo "copies: quit Raid Link (right-click its crest by the clock and pick **Quit**, or close its window), download"
+            echo "the new version from this page, open it and click **Install**. Your key, settings and raids stay."
             echo
             echo "### Remove"
             echo "In Raid Link: **Settings**, **Remove Raid Link**. Or in Windows: **Settings**, **Apps**, **Installed apps**."

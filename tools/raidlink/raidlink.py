@@ -67,7 +67,7 @@ import secret  # noqa: E402
 
 log = applog.get()
 
-VERSION = "0.2.1"            # the app's own version (not the addon's)
+VERSION = "0.3.0"            # the app's own version (not the addon's)
 API = "https://raid-helper.xyz/api/v4"
 USER_AGENT = "YeahNahMate-RaidLink/1"
 FOLDER = "YeahNahMateLink"
@@ -746,8 +746,14 @@ def main(argv):
     background = "--background" in argv          # started by Windows at sign-in (winsys.BACKGROUND)
     just_installed = "--installed" in argv       # appinstall.JUST_INSTALLED: started by the installer
     uninstall = "--uninstall" in argv            # appinstall.UNINSTALL: from Windows' Installed apps
-    argv = [a for a in argv if a not in ("--background", "--installed", "--uninstall")]
+    update = "--update" in argv                  # appupdate.UPDATE: a checked download, install yourself
+    updated = "--updated" in argv                # appupdate.UPDATED: the installed copy, just updated
+    argv = [a for a in argv if a not in ("--background", "--installed", "--uninstall", "--update", "--updated")]
     applog.setup()
+    if update and getattr(sys, "frozen", False):
+        import ui
+        ui.finish_update()
+        return
     if argv and getattr(sys, "frozen", False):
         # The built app has no console, so commands and help would print to nowhere and it would just
         # close (a file dropped on it, an odd shortcut): open the window instead.
@@ -804,7 +810,7 @@ def main(argv):
             print("Removed." if remove(store, argv[1]) else "Not saved.")
         elif cmd == "":
             import ui
-            ui.run(store, keys, moved, background, just_installed)
+            ui.run(store, keys, moved, background, just_installed, updated)
         else:
             print(__doc__)
     except ValueError as e:

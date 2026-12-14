@@ -22,6 +22,9 @@ professions are shared, and can turn it off any time.
 - **Ask**: questions to the guild with quest, item and dungeon links; the most helpful answerer is the Lore Master.
 - **Legends, Streamers, Info**: guild titles, guildies' Twitch cards, the officers' message and Discord invite.
 - **GM tab**: managers, which ranks moderate each tab, and milestone shout-outs in guild chat.
+- **Raids from Discord**: if your guild organises raids with Raid-Helper on Discord, the free
+  [YNM Raid Link](tools/raidlink/README.md) app (Windows, on one person's PC) brings them into the
+  Raids tab, teams and all, for the whole guild.
 
 ![The Dungeons tab](docs/images/dungeons.jpg)
 

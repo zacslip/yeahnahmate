@@ -337,6 +337,11 @@ def remove(places, keys=None, startup=None, link_folder=None):
         for n in names:
             if match(n) and not _remove_file(os.path.join(folder, n)):
                 left.append(os.path.join(folder, n))
+    try:
+        import appupdate
+        appupdate.tidy(places)                  # a downloaded update, if one is waiting
+    except ImportError:
+        pass
     for folder in (logs, data):
         try:
             os.rmdir(folder)
