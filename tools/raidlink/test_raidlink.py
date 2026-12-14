@@ -707,8 +707,9 @@ def main():
         check(wowfind.find([os.path.dirname(bare), wroot])[0] == fv and wowfind.best([os.path.dirname(bare), wroot])
               == fv, "wowfind: the install with Yeah Nah Mate comes first and is picked")
         db = os.path.join(tmp, "find", "product.db")
-        open(db, "wb").write(b"\x0a\x1e" + wroot.encode() + b"\x12\x04wowf\x22\x08C:/x/y z\x00")
-        check(wroot in wowfind.from_product_db(db), "wowfind: reads install paths from Battle.net's list")
+        open(db, "wb").write(b"\x0a\x1eE:/Games/World of Warcraft\x12\x04wowf\x22\x08C:/x/y z\x00")
+        check(os.path.normpath("E:/Games/World of Warcraft") in wowfind.from_product_db(db),
+              "wowfind: reads install paths from Battle.net's list")
         check(wowfind.from_product_db(os.path.join(tmp, "none.db")) == [], "wowfind: no Battle.net list: nothing")
         check(wowfind.usual_places(["C"])[0] == r"C:\Program Files (x86)\World of Warcraft",
               "wowfind: the usual Battle.net place first")
