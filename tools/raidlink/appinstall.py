@@ -366,18 +366,31 @@ def remove_link_folder(folder):
     return left
 
 
-def remove_program_later(places, wait=5):
-    """The program can't delete itself while it runs: a hidden Command Prompt waits a few seconds after
-    the app closes, deletes our exe (and a left-over .old), then the folder if it's empty. Only for the
-    built app running from its installed place. True if it was started."""
-    if not (WINDOWS and frozen() and is_installed_copy(places)):
+def can_remove_program_later(places):
+    """Can the program be deleted for the user once it closes? Only the built app in its installed place,
+    and only a folder cmd can name safely."""
+    return (WINDOWS and frozen() and is_installed_copy(places)
+            and not any(c in places.program_dir for c in '%!^"'))    # cmd would read these as its own
+
+
+def removal_script(exe, folder, tries=600):
+    """The hidden Command Prompt's job: about once a second, try to delete our exe until it's gone (it
+    can't be deleted while the app, or anything else, still has it open), giving up after `tries`; then the
+    left-over .old and the folder if it's empty. It stops trying the moment the exe is gone, so a new
+    install made straight after is never touched."""
+    return (f'set g=0& for /l %i in (1,1,{tries}) do @if !g!==0 (if exist "{exe}" '
+            f'(ping -n 2 127.0.0.1 >nul & del /f /q "{exe}" >nul 2>&1) else (set g=1))'
+            f' & del /f /q "{exe}.old" >nul 2>&1 & rmdir "{folder}" >nul 2>&1')
+
+
+def remove_program_later(places):
+    """The program can't delete itself while it runs: a hidden Command Prompt deletes it once the app has
+    closed (removal_script). Call it last, just before the app quits. True if it was started."""
+    if not can_remove_program_later(places):
         return False
     folder, exe = places.program_dir, places.exe
-    if any(c in folder for c in '%!^"'):         # cmd would read these as its own; leave the folder be
-        return False
-    script = (f'ping -n {wait + 1} 127.0.0.1 >nul & del /f /q "{exe}" & del /f /q "{exe}.old" '
-              f'& rmdir "{folder}"')
-    subprocess.Popen(f'cmd.exe /d /s /c "{script}"', cwd=os.environ.get("TEMP") or os.path.dirname(folder),
+    script = removal_script(exe, folder)
+    subprocess.Popen(f'cmd.exe /d /v:on /s /c "{script}"', cwd=os.environ.get("TEMP") or os.path.dirname(folder),
                      creationflags=0x08000000 | 0x00000008,   # CREATE_NO_WINDOW | DETACHED_PROCESS
                      close_fds=True)
     return True

@@ -939,6 +939,24 @@ def main():
                 check(appinstall.remove_link_folder(os.path.join(tmp, "i", "AddOns")) == [os.path.join(tmp, "i", "AddOns")]
                       and os.path.isdir(lf), "remove: never a folder that isn't YeahNahMateLink")
                 check(not appinstall.remove_program_later(pl), "remove: the program folder is left when not the built app")
+                # The program is deleted only once it has closed, however long the last box stays open.
+                import subprocess
+                import time as _t
+                rf = os.path.join(tmp, "i", "rm (it's) here")
+                os.makedirs(rf)
+                rexe = os.path.join(rf, "YNM Raid Link.exe")
+                shutil.copy(os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "ping.exe"), rexe)
+                busy = subprocess.Popen([rexe, "-n", "4", "127.0.0.1"], stdout=subprocess.DEVNULL)
+                _t.sleep(0.3)
+                subprocess.Popen(f'cmd.exe /d /v:on /s /c "{appinstall.removal_script(rexe, rf, tries=30)}"',
+                                 creationflags=0x08000000)
+                _t.sleep(1.5)
+                still = os.path.exists(rexe)
+                busy.wait()
+                end = _t.time() + 10
+                while os.path.exists(rf) and _t.time() < end:
+                    _t.sleep(0.2)
+                check(still and not os.path.exists(rf), "remove: the program goes once it has closed, then its folder")
             finally:
                 for k in (ukey + r"\Un", ukey + r"\Run", ukey):
                     try:

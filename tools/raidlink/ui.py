@@ -765,6 +765,7 @@ class App:
         left = finish_remove(self.places, self.keys, self.startup, link)
         notice(self.root, "Raid Link is removed", left)
         self.quit()
+        appinstall.remove_program_later(self.places)       # last: after the box, once the window is gone
 
     # ------------------------------------------------------------------------------------------
     # About page
@@ -1212,7 +1213,7 @@ def finish_remove(places, keys, startup, link_folder):
     """Remove everything, then the program after the app closes. Returns the words for the last box."""
     log.info("Removing Raid Link%s.", " and the raids in WoW" if link_folder else "")
     left = appinstall.remove(places, keys, startup, link_folder)       # closes the log, then deletes it
-    later = appinstall.remove_program_later(places)
+    later = appinstall.can_remove_program_later(places)
     text = "Thanks for using it."
     if left:
         text = "These couldn't be removed; you can delete them yourself:\n" + "\n".join(left)
@@ -1382,6 +1383,7 @@ def uninstall(store, keys):
         if ok:
             notice(root, "Raid Link is removed",
                    finish_remove(places, keys, winsys.Startup(), store.folder if addon else None))
+            appinstall.remove_program_later(places)        # after the box: the app closes straight after
     finally:
         instance.close()
         root.destroy()
