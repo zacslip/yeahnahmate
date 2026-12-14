@@ -118,7 +118,7 @@ jobs:
             echo "Built by GitHub Actions from this tag's code ([how](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/.github/workflows/raidlink.yml))."
             if [ "$SIGNED" = "true" ]; then
               echo
-              echo "Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org)."
+              echo "Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)."
             fi
           } > notes.md
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "YNM Raid Link $v" --notes-file notes.md \
