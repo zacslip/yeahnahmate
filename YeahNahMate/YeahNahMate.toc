@@ -102,4 +102,5 @@ UI\Recruit.lua
 UI\GuildButton.lua
 UI\ProfTab.lua
 UI\LFGTab.lua
+UI\LFGMarks.lua
 UI\Minimap.lua

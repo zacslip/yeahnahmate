@@ -138,6 +138,8 @@ local function FinderList()
     return list
 end
 
+LT.FinderList = FinderList
+
 -- { count, groups = { ours at my level, not mine }, finder = { the finder's at my level }, others }
 function LT.Counts()
     local D = ns.Dungeons
@@ -173,6 +175,7 @@ local function Wanted(g)
     end
     return #parts > 0 and table.concat(parts, ", ") or L.LFGTAB_FULL
 end
+LT.Wanted = Wanted
 
 ---------------------------------------------------------------------------------------------------
 -- The tab
