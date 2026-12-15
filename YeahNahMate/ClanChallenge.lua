@@ -163,7 +163,7 @@ local function Take(from, msg, direct)
         -- A result: from (or relayed for) someone who may settle on MY roster.
         -- A copy can't prove who wrote it: a result passed on counts only from someone who may settle
         -- too (reported 15 Dec).
-        if not sb or not X.CanSettle(sb) or (direct and sb ~= from) or (not direct and not X.CanSettle(from)) then
+        if not sb or not X.CanSettle(sb) or (direct and sb ~= from) or (not direct and not (X.CanSettle(from) and ns.ChecksCopies(from))) then
             ns.Log("dropped: a challenge result from " .. tostring(sb or from) .. ", who can't settle challenges")
             return false
         end

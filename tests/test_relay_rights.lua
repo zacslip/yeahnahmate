@@ -19,7 +19,10 @@ local function Msg(t) return Ser:Serialize(t) end
 local B, Cal, MS, R = ns.Board, ns.Calendar, ns.Milestones, ns.Requests
 ns.settings.sharePosition, ns.settings.shareProfessions = false, false
 -- Bingo (an ordinary member) is the only one online: whoever I ask for copies, it's Bingo.
-for _, w in ipairs({ "HI" }) do INJECT("YNM", Msg({ v = 1, t = w, ver = "0.39.0" }), "GUILD", "Bingo Heeler") end
+INJECT("YNM", Msg({ v = 1, t = "HI", ver = "0.39.1" }), "GUILD", "Bingo Heeler")
+-- Bluey (an officer) has the addon too, on a version that checks its copies (heard while offline: a
+-- hello from an alt-tab, say); a relayer's rights only count from such a version.
+INJECT("YNM", Msg({ v = 1, t = "HI", ver = "0.39.1" }), "GUILD", "Bluey Heeler")
 Tick(70)
 B.Ask("Bingo Heeler")
 Tick(1)
@@ -170,7 +173,7 @@ check(R.EarnedByMe(), "the posters' own done requests do")
 -- kinds that carry a right (rt): the rest stays spread over everyone.
 FAKE.roster[3][9] = true
 FireEvent("GUILD_ROSTER_UPDATE")
-INJECT("YNM", Msg({ v = 1, t = "HI", ver = "0.39.0" }), "GUILD", "Bluey Heeler")
+INJECT("YNM", Msg({ v = 1, t = "HI", ver = "0.39.1" }), "GUILD", "Bluey Heeler")
 Tick(2)
 local before = #SENT
 B.Ask("Bingo Heeler")
@@ -262,3 +265,23 @@ Tick(1)
 INJECT("YNM", Msg({ v = 1, t = "BRD", k = "strm", tw = "old_card", ev = now + 5 }), "GUILD", "Chilli Heeler")
 Tick(1)
 check(B.Store().streamers["Chilli Heeler"].x == true, "a moderator's removal from a moderator's copy stands against the owner's old card")
+
+-- 10. Fourth review (15 Dec).
+-- A moderator on a version that doesn't check its copies isn't trusted to pass on Important flags.
+INJECT("YNM", Msg({ v = 1, t = "HI", ver = "0.39.0" }), "GUILD", "Bluey Heeler")
+Tick(1)
+check(not ns.ChecksCopies("Bluey Heeler") and ns.ChecksCopies("Bingo Heeler"), "who checks their copies, by the version in their hello")
+INJECT("YNM", Msg({ v = 1, t = "EVT", o = "Chilli Heeler", id = 14, ti = "Old mod's copy", at = at, k = "o", im = 1, ev = now }),
+    "WHISPER", "Bluey Heeler")
+Tick(1)
+local e14 = store["Chilli Heeler:14"]
+check(e14 and e14.imCopy and not Cal.IsImportant(e14), "a moderator on an older version: their copy's flags stay unconfirmed")
+check(not B.CanRelay("mgr", "Bluey Heeler"), "and a manager on an older version can't pass on the managers list")
+INJECT("YNM", Msg({ v = 1, t = "HI", ver = "0.39.1" }), "GUILD", "Bluey Heeler")
+Tick(1)
+-- A raid's lineup in a member's copy isn't taken (the lineup is the leader's).
+INJECT("YNM", Msg({ v = 1, t = "EVT", o = "Boss Hogg", id = 15, ti = "Raid", at = at, k = "r", ln = { "Bingo Heeler" }, lv = now + 100,
+    ev = now }), "WHISPER", "Bingo Heeler")
+Tick(1)
+local e15 = store["Boss Hogg:15"]
+check(e15 and not (e15.lv and e15.lv >= now + 100), "a member's copy can't set a raid's lineup")

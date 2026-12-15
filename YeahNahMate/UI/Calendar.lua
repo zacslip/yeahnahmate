@@ -488,7 +488,7 @@ local function BuildForm(p)
         local at = time({ year = d.year, month = d.month, day = d.day, hour = hour24, min = f.minute, sec = 0 })
         local fields = { title = f.title:GetText() or "", at = at, k = f.kind,
             nt = f.need.t, nh = f.need.h, nd = f.need.d, note = f.note:GetText() or "", w = f.weekly, mute = not f.notify }
-        if f.canImp then fields.im, fields.an = f.im, f.an end
+        if f.canImp and not (f.imFrom and f.imFrom[1] == f.im and f.imFrom[2] == f.an) then fields.im, fields.an = f.im, f.an end
         fields.pl = f.place:GetText() or ""
         if f.spot then fields.pm, fields.px, fields.py = f.spot[1], f.spot[2], f.spot[3] else fields.pm = 0 end
         local key, why = ns.Calendar.Save(p.editKey, fields)
@@ -530,8 +530,10 @@ local function LoadForm(p)
         f.need = { t = e.nt > 0 and e.nt or 1, h = e.nh > 0 and e.nh or 1, d = e.nd > 0 and e.nd or 3 }
         f.weekly = e.w and true or false
         f.notify = not e.mute
-        -- Flags from a member's copy (unconfirmed) aren't offered: saving would send them as a moderator's.
-        if e.imCopy then f.im, f.an = 0, false else f.im, f.an = e.im or 0, e.an and true or false end
+        f.im, f.an = e.im or 0, e.an and true or false
+        -- Flags from a member's copy (unconfirmed): shown as they are, but only sent if the moderator
+        -- changes them (else saving would vouch for a copy's flags, or wipe real ones).
+        f.imFrom = e.imCopy and { f.im, f.an } or nil
         f.title:SetText(e.title)
         f.note:SetText(e.note or "")
         local pl, pm = ns.Calendar.Place(e)
@@ -540,7 +542,7 @@ local function LoadForm(p)
     else
         f.hour, f.minute, f.pm, f.kind, f.weekly = 7, 30, true, "s", false
         f.notify = false
-        f.im, f.an = 0, false
+        f.im, f.an, f.imFrom = 0, false, nil
         f.need = { t = 1, h = 1, d = 3 }
         f.title:SetText("")
         f.note:SetText("")

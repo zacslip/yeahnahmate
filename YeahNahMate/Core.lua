@@ -286,6 +286,15 @@ function ns.ClassName(class)
     return (class and LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[class]) or class or "?"
 end
 
+-- Does this guildie's addon check the copies it takes (0.39.1 on)? An older one may hold, and pass on,
+-- something a forged copy gave it, so a copy it relays isn't trusted with a right whoever they are
+-- (reported 15 Dec). Their version comes from their hello.
+ns.CHECKS_COPIES = "0.39.1"
+function ns.ChecksCopies(name)
+    local u = name and ns.Comm and ns.Comm.users[name]
+    return u ~= nil and type(u.ver) == "string" and ns.CompareVersions(u.ver, ns.CHECKS_COPIES) >= 0
+end
+
 -- "0.1.10" > "0.1.9": compare dotted version numbers. Returns -1, 0 or 1.
 function ns.CompareVersions(a, b)
     local pa, pb = {}, {}

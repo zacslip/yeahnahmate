@@ -475,6 +475,7 @@ end
 Board.OPEN = { strm = true, rdc = true, rdl = true }
 function Board.CanRelay(k, relayer)
     if Board.OPEN[k] then return true end
+    if not ns.ChecksCopies(relayer) then return false end
     if k == "info" then return Board.IsEditor(relayer) end
     return Board.IsManager(relayer)
 end
@@ -531,7 +532,7 @@ local function Take(author, msg, direct, relayer)
         -- from a moderator carries who changed it (mb) and is kept as the moderator's own word (as
         -- TakeModStreamer does), so it stands against the owner's old card too.
         local held = b.streamers[author]
-        local modCopy = not direct and Board.CanModerate(relayer, "strm")
+        local modCopy = not direct and Board.CanModerate(relayer, "strm") and ns.ChecksCopies(relayer)
         if not direct and held and held.mb and not modCopy then return false end
         local mbName = type(msg.mb) == "string" and ns.Key(msg.mb) or nil
         local mb = modCopy and mbName and Board.CanModerate(mbName, "strm") and mbName or nil
@@ -702,7 +703,9 @@ local function OnlineManager()
     local list = {}
     for name, u in pairs(ns.Comm.users) do
         local m = ns.Guild.Get(name)
-        if name ~= ns.me and not u.sim and m and m.online and Board.IsManager(name) then list[#list + 1] = name end
+        if name ~= ns.me and not u.sim and m and m.online and Board.IsManager(name) and ns.ChecksCopies(name) then
+            list[#list + 1] = name
+        end
     end
     return #list > 0 and list[math.random(#list)] or nil
 end

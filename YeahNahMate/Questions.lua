@@ -419,10 +419,14 @@ local function Board()
 end
 
 -- Records saved before 0.39.1 have no fhHp: take the helpers of done questions heard from their asker.
+-- Once per guild, as Requests.
 ns.Listen("LOGIN", function()
+    local g = ns.GuildData()
+    if not g or g.fhMigratedQ then return end
     for _, q in pairs(Q.Store() or {}) do
         if q.fhHp == nil and q.direct and q.x == "done" and q.hp then q.fhHp, q.fhAt = q.hp, q.endAt or q.ev end
     end
+    g.fhMigratedQ = true
 end)
 ns.Listen("QUESTIONS", function() board = nil end)
 ns.Listen("ROSTER", function() board = nil end)
@@ -843,8 +847,8 @@ ns.Comm.On("QM", function(msg, from, channel, isSelf)
     asked[from] = GetTime()
     -- A copy can't prove who wrote it: an officer's removal counts in a copy only from someone who
     -- moderates Ask too (reported 15 Dec).
-    if not ns.Board.CanModerate(from, "ask") then
-        ns.Log("dropped: a removal copy from " .. from .. ", who doesn't moderate Ask")
+    if not ns.Board.CanModerate(from, "ask") or not ns.ChecksCopies(from) then
+        ns.Log("dropped: a removal copy from " .. from .. ", who doesn't moderate Ask (or checks no copies)")
         return
     end
     local by = type(msg.by) == "string" and ns.Key(msg.by) or nil

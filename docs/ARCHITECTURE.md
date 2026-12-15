@@ -113,11 +113,16 @@ pop-up or a guild chat post:
 - The Lore Master and Crafty Bugger title cards (which can post in guild chat) fire only if I'd hold
   the title on records and alt links heard first-hand.
 
+A relayer's right only counts when their addon checks its own copies (0.39.1 on, from the version in
+their hello, `ns.ChecksCopies`): an older one may hold something a forged copy gave it.
+
 What's left: a modified addon can still pass on a made-up copy of an ordinary guildie's own things (an
 event, including a cancel or a move, a request, a question, a streamer card, alt links, a recruiter
 claim) in that guildie's name. The author's own message always beats a copy, so it lasts until they're
 next online; it carries no rights and sets off no pop-ups or chat posts. Copies are only taken by
-whisper from a guildie we asked.
+whisper from a guildie we asked. One edge: records I only heard by copy can be made to vanish, which
+in a narrow case could make my client post the managers' own title card text about me when I don't
+really hold the title (the text is still theirs, never the forger's).
 
 ### Known limit: new event fields and older versions
 

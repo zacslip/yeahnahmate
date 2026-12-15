@@ -298,10 +298,13 @@ function Cal.Save(key, fields)
         TakePlace(e, fields)
         if e.k == "r" then ns.Raids.Take(e, fields, true) end
         e.v, e.direct, e.md = math.max(now, (e.v or 0) + 1), true, ns.me
-        e.imCopy, e.ldCopy = nil, nil              -- a moderator's own edit: what's set now is theirs
+        -- A moderator's own edit: what they set is theirs; what they didn't set keeps its marker.
+        if fields.im ~= nil or fields.an ~= nil then e.imCopy = nil end
+        if fields.ld ~= nil then e.ldCopy = nil end
         if RealMod() then
             local m = FullMessage(e)
             m.t, m.o = "EVM", e.owner
+            m.ic, m.lc = e.imCopy or nil, e.ldCopy or nil
             ns.Comm.Send(m, "GUILD")
         end
         Changed()
@@ -429,7 +432,7 @@ local function TakeEvent(owner, msg, direct, relayer)
     -- The owner's own message always wins; a copy wins when it's newer (a move or cancel the owner
     -- made while we were offline).
     local newer = not old or ns.Newer(old.v, old.direct, msg.ev, direct)
-    local modCopy = not direct and ns.Board.CanModerate(relayer, "cal")
+    local modCopy = not direct and ns.Board.CanModerate(relayer, "cal") and ns.ChecksCopies(relayer)
     local trustIm = (direct and ns.Board.CanModerate(owner, "cal")) or (modCopy and msg.ic ~= true)
     local trustLd = direct or (modCopy and msg.lc ~= true)
     -- The same version from someone trusted, after a member's copy: take it whole (not just its flags:
@@ -473,16 +476,23 @@ local function TakeEvent(owner, msg, direct, relayer)
             e.direct = direct or nil
             -- Important: missing = keep (older versions); an owner who doesn't moderate the calendar
             -- can't change it (only a moderator's edit can have set it).
-            if trustIm or not direct then
+            local hasFlags = msg.im ~= nil or msg.an ~= nil
+            if trustIm and hasFlags then
                 if msg.im ~= nil then e.im = CleanIm(msg.im) or e.im end
                 if msg.an ~= nil then e.an = msg.an == true or nil end
-                e.imCopy = (not trustIm and ((e.im or 0) > 0 or e.an)) and true or nil
+                e.imCopy = nil
+            elseif not direct and not trustIm then
+                if msg.im ~= nil then e.im = CleanIm(msg.im) or e.im end
+                if msg.an ~= nil then e.an = msg.an == true or nil end
+                e.imCopy = ((e.im or 0) > 0 or e.an) and true or nil
             end
+            -- (trusted but no flags, an older version: missing = keep, the marker too)
             e.im = e.im or 0
             TakePlace(e, msg)
             if e.k == "r" then
                 local ldBefore = e.ld
-                ns.Raids.Take(e, msg, true)
+                -- The lineup is the leader's: from a copy only when its leader is trusted.
+                ns.Raids.Take(e, trustLd and msg or { rd = msg.rd, ld = msg.ld }, true)
                 if trustLd then e.ldCopy = nil elseif e.ld ~= ldBefore then e.ldCopy = e.ld and true or nil end
             end
             store[key] = e
@@ -594,7 +604,8 @@ ns.Comm.On("EVM", function(msg, from, channel, isSelf)
     TakePlace(e, msg)
     if e.k == "r" then ns.Raids.Take(e, msg, true) end
     e.v, e.direct, e.md, e.x = msg.ev, true, from, nil
-    e.imCopy, e.ldCopy = nil, nil                  -- a moderator's own edit confirms what it sets
+    -- A moderator's own edit confirms what it sets; what it only passed on keeps its marker (ic, lc).
+    e.imCopy, e.ldCopy = msg.ic == true or nil, msg.lc == true or nil
     store[key] = e
     if owner == ns.me then ns.Print(string.format(L.CAL_EDITED_MINE, from, title)) end
     Changed()
@@ -629,7 +640,7 @@ ns.Comm.On("REQ", function(msg, from, channel, isSelf)
     local list = {}
     for _, e in pairs(store) do
         if e.owner ~= from and ns.Guild.IsMember(e.owner)
-            and (not rt or (not e.x and Cal.IsImportant(e))) then list[#list + 1] = e end
+            and (not rt or (not e.x and (Cal.IsImportant(e) or (e.k == "r" and e.ld and not e.ldCopy)))) then list[#list + 1] = e end
     end
     -- Live events first (newest first), then cancel markers with what room is left: kept 30 days,
     -- the markers would otherwise push long-running weekly events out of the limit.
@@ -714,14 +725,16 @@ local function AskCalendar()
 end
 
 -- Ask an online calendar moderator for the Important events (their flags confirm mine).
-local askedMod = 0
+local askedMod = -math.huge
 function Cal.AskModerator(mod)
     if GetTime() - askedMod < 600 then return end
     if not mod then
         local mods = {}
         for name, u in pairs(ns.Comm.users) do
             local m = ns.Guild.Get(name)
-            if name ~= ns.me and not u.sim and m and m.online and ns.Board.CanModerate(name, "cal") then mods[#mods + 1] = name end
+            if name ~= ns.me and not u.sim and m and m.online and ns.Board.CanModerate(name, "cal") and ns.ChecksCopies(name) then
+                mods[#mods + 1] = name
+            end
         end
         mod = #mods > 0 and mods[math.random(#mods)] or nil
     end
@@ -733,9 +746,9 @@ end
 
 -- A moderator comes online while I hold flags from a copy: ask them to confirm.
 ns.Listen("HI_IN", function(_, from)
-    if (ns.Sim and ns.Sim.IsFake(from)) or not ns.Board.CanModerate(from, "cal") then return end
+    if (ns.Sim and ns.Sim.IsFake(from)) or not ns.Board.CanModerate(from, "cal") or not ns.ChecksCopies(from) then return end
     for _, e in pairs(Cal.Store() or {}) do
-        if e.imCopy and not e.x then
+        if (e.imCopy or e.ldCopy) and not e.x then
             C_Timer.After(5 + math.random() * 5, function() ns.Safe(Cal.AskModerator, from) end)
             return
         end

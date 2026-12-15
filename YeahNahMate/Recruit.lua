@@ -413,7 +413,7 @@ local function Handler(take)
             if not author then return end
             -- A copy can't prove who wrote it: a manager's hide counts in a copy only from a manager
             -- (reported 15 Dec).
-            if take == TakeHide and not R.CanHide(from) then
+            if take == TakeHide and not (R.CanHide(from) and ns.ChecksCopies(from)) then
                 ns.Log("dropped: a hidden recruiter claim passed on by " .. from .. ", who isn't a manager")
                 return
             end

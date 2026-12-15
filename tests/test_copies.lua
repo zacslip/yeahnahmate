@@ -11,7 +11,8 @@ local Ser = LibStub("AceSerializer-3.0")
 local function Msg(t) return Ser:Serialize(t) end
 local C, B, R, G = ns.Calendar, ns.Board, ns.Requests, ns.Gather
 ns.settings.sharePosition, ns.settings.shareProfessions = false, false
-INJECT("YNM", Msg({ v = 1, t = "HI", ver = "0.8.6" }), "GUILD", "Bluey Heeler")
+-- (15 Dec: a relayer's copies of the guild info only count from a version that checks its own copies.)
+INJECT("YNM", Msg({ v = 1, t = "HI", ver = "0.39.1" }), "GUILD", "Bluey Heeler")
 Tick(15)
 local now = GetServerTime()
 local function LastReq(w)

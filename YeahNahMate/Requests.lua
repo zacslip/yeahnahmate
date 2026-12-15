@@ -240,7 +240,7 @@ local function Tally(now, firstHand)
         local mk, e
         if not firstHand or r.owner == ns.me then
             if r.x == "done" and r.mk then mk, e = r.mk, R.EndTime(r, now) or 0 end
-        elseif r.fhMk then
+        elseif r.fhMk and not r.rm then           -- not one a moderator removed
             mk, e = r.fhMk, r.fhAt or 0
         end
         if mk and (r.owner == ns.me or ns.Guild.IsMember(r.owner)) then
@@ -285,10 +285,14 @@ local function Board()
 end
 
 -- Records saved before 0.39.1 have no fhMk: take the makers of done requests heard from their poster.
+-- Once per guild (afterwards a copy can fill in makers on a first-hand record, which mustn't count).
 ns.Listen("LOGIN", function()
+    local g = ns.GuildData()
+    if not g or g.fhMigrated then return end
     for _, r in pairs(R.Store() or {}) do
         if r.fhMk == nil and r.direct and r.x == "done" and r.mk then r.fhMk, r.fhAt = r.mk, r.endAt or r.ev end
     end
+    g.fhMigrated = true
 end)
 ns.Listen("REQUESTS", function() board = nil end)
 ns.Listen("ROSTER", function() board = nil end)
@@ -495,7 +499,9 @@ local function Take(owner, msg, direct, relayer)
         -- (the title cards count only these; reported 15 Dec).
         if direct then r.fhMk, r.fhAt = r.mk, r.mk and r.endAt or nil end
         local rm = msg.x == "cancel" and type(msg.rm) == "string" and ns.Key(msg.rm) or nil
-        if rm and ns.Board.CanModerate(rm, "prof") and (direct or ns.Board.CanModerate(relayer, "prof")) then r.rm = rm end
+        if rm and ns.Board.CanModerate(rm, "prof") and (direct or (ns.Board.CanModerate(relayer, "prof") and ns.ChecksCopies(relayer))) then
+            r.rm = rm
+        end
         store[key] = r
         return true
     end
