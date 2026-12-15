@@ -116,9 +116,24 @@ function RN.IsGuild(n)
 end
 -- Did anything happen in it: a pull or loot?
 function RN.HasNews(n) return #(n.e or {}) > 0 or #(n.l or {}) > 0 end
+-- How much a copy says about its pulls: pulls with player rows, then pulls with meter numbers.
+local function Detail(n)
+    local rows, meter = 0, 0
+    for _, e in ipairs(n.e) do
+        if type(e.pm) == "string" and e.pm ~= "" then rows = rows + 1 end
+        if e.dd then meter = meter + 1 end
+    end
+    return rows, meter
+end
+-- 15 Dec: copies of one raid usually tie on pulls and loot; the newest used to win, so a raider on an
+-- older version (no player rows) logging in later hid the copy that had them. Detail first, then newest.
 local function Fuller(a, b)
     local x, y = #a.e + #a.l, #b.e + #b.l
     if x ~= y then return x > y end
+    local ar, am = Detail(a)
+    local br, bm = Detail(b)
+    if ar ~= br then return ar > br end
+    if am ~= bm then return am > bm end
     return (a.nv or 0) > (b.nv or 0)
 end
 

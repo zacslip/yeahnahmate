@@ -62,6 +62,7 @@ Probe.lua
 ClanProbe.lua
 IdeaProbe.lua
 ProfProbe.lua
+LFGProbe.lua
 RollProbe.lua
 VoiceCleanup.lua
 UI\Widgets.lua

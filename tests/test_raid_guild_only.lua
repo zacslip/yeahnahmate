@@ -97,6 +97,33 @@ local all = 0
 for _, n in ipairs(RN.List(nil, nil, nil, true)) do if n.p == "d:11" then all = all + 1 end end
 check(all == 2, "both are still kept")
 
+-- Copies that tie on pulls and loot: the one with player rows, then meter numbers, beats a newer bare one.
+do
+    local fake = {}
+    local function Copy(k, nv, pm, dd)
+        local n = { k = k, p = "d:77/1", r = "on", at = GetServerTime() - 600, nv = nv, l = {}, m = {}, x = {},
+            e = { { i = 1084, n = "Onyxia", s = GetServerTime() - 500, f = GetServerTime() - 400, o = 1, pm = pm, dd = dd } } }
+        fake[k] = n
+        return n
+    end
+    Copy("rows@1", 100, "1:5:5:0:0", 5000)
+    Copy("bare@1", 300, nil, 5000)
+    Copy("empty@1", 400, nil, nil)
+    local pick
+    for _, n in ipairs(RN.List(nil, nil, fake)) do if n.p == "d:77/1" then pick = n.k end end
+    check(#RN.List(nil, nil, fake) == 3, "given nights are all listed (no picking)")
+    local real = RN.Nights
+    RN.Nights = function() return fake end
+    pick = nil
+    for _, n in ipairs(RN.List()) do if n.p == "d:77/1" then pick = n.k end end
+    check(pick == "rows@1", "the copy with player rows wins over newer bare ones (" .. tostring(pick) .. ")")
+    fake["rows@1"] = nil
+    pick = nil
+    for _, n in ipairs(RN.List()) do if n.p == "d:77/1" then pick = n.k end end
+    check(pick == "bare@1", "then the one with meter numbers (" .. tostring(pick) .. ")")
+    RN.Nights = real
+end
+
 ---------------------------------------------------------------------------------------------------
 -- 3. A pug (no Discord raid): recorded for me, never sent, not synced, not in the guild list.
 INST = { "Onyxia's Lair", "raid" }

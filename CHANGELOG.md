@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Raid stats: when several raiders recorded the same raid, the stats now show the copy with the most in it (player numbers first), not just the newest. Before, a raider on an older version logging in later could hide everyone's names on a fight.
+
 ## 0.38.1
 
 - Raids from Discord: Yeah Nah Mate now checks which version of the YNM Raid Link app wrote the raids. If they ever need a newer Yeah Nah Mate (or a newer Raid Link), the Teams page says which one to update, instead of showing something wrong. Nothing changes today.
