@@ -39,6 +39,7 @@ end
 local function Num(f, method) return ns.Public(Call(f, method), "number") end
 local function FirstName(name) return (name or ""):match("^%S+") or name end
 
+-- Settings > "Guild marks in LFG lists" (step 4, 15 Dec); read every redraw, so it takes effect at once.
 function LM.On() return ns.settings.lfgMarks ~= false end
 
 ---------------------------------------------------------------------------------------------------
@@ -113,7 +114,10 @@ local function Tip(self)
     for _, line in ipairs(LM.GroupsFor(self.key)) do
         GameTooltip:AddDoubleLine(line[1], line[2], 1, 0.82, 0, 0.85, 0.85, 0.85)
     end
-    GameTooltip:AddLine(L.LFGMARK_TIP, 0.62, 0.62, 0.62, true)
+    -- "Click our crest tab" only while our tab is there (Settings can take it off).
+    if not (ns.LFGTab and ns.LFGTab.Enabled) or ns.LFGTab.Enabled() then
+        GameTooltip:AddLine(L.LFGMARK_TIP, 0.62, 0.62, 0.62, true)
+    end
     GameTooltip:Show()
 end
 

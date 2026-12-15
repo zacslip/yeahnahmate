@@ -104,6 +104,12 @@ if mark then
     mark:GetScript("OnEnter")(mark)
     local lines = table.concat(tip, " | ")
     check(lines:find("Shadowfang Keep", 1, true) and lines:find("Chilli = 1 healer, 2 dps", 1, true), "hover: the group and who they want (" .. lines .. ")")
+    check(lines:find("crest tab", 1, true), "hover points to our tab")
+    ns.settings.lfgTab = false
+    tip = {}
+    mark:GetScript("OnEnter")(mark)
+    check(not table.concat(tip, " | "):find("crest tab", 1, true), "with our tab switched off, it doesn't point to it")
+    ns.settings.lfgTab = nil
 end
 
 -- Off with the switch; off while our page covers theirs.

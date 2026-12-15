@@ -134,11 +134,14 @@ check(P.Count() == 0, "off: new nameplates get none")
 page.plates:SetChecked(true); page.plates:Click(); Tick(1)
 check(P.Count() == 3, "on again: back on the guildies showing")
 
--- Settings has two tabs; the nameplate switches and the bracket fit live on Nameplates.
+-- Settings has three tabs (General, Pop-ups, Nameplates); the nameplate switches and the bracket fit live on Nameplates.
 check(page.general:IsShown() and not page.platesTab:IsShown(), "Settings opens on General")
 check(page.plates:GetParent() == page.platesTab, "the nameplate switch is on the Nameplates tab")
+page.tabButtons[3]:Click(); Tick(1)
+check(page.platesTab:IsShown() and not page.general:IsShown() and not page.popsTab:IsShown(), "Nameplates tab")
 page.tabButtons[2]:Click(); Tick(1)
-check(page.platesTab:IsShown() and not page.general:IsShown(), "Nameplates tab")
+check(page.popsTab:IsShown() and not page.general:IsShown() and page.pops.group:GetParent() == page.popsTab, "Pop-ups tab")
+page.tabButtons[3]:Click(); Tick(1)
 check(#page.fitRows == 5, "five numbers: width, left/right, up/down, top gap, bottom gap")
 page.pickKind(1); Tick(1)
 check(page.fitKind == "game" and page.fitRows[1].val:GetText() == tostring(P.FIT.x), "game numbers shown")

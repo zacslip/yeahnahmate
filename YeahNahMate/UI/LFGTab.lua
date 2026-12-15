@@ -129,7 +129,10 @@ local function FinderList()
     for _, g in ipairs(ns.Dungeons.Groups()) do if g.owner then posted[g.owner] = true end end
     local list = {}
     for _, r in ipairs(finder.list) do
-        if not (r.leader and posted[r.leader]) then list[#list + 1] = r end
+        if not (r.leader and posted[r.leader]) then
+            r.at = ns.Dungeons.AtMyLevel(r.d)   -- again each time: I may have levelled since (review, 15 Dec)
+            list[#list + 1] = r
+        end
     end
     return list
 end
@@ -340,7 +343,8 @@ local function MakeTab(win)
     local since = 0
     tab:SetScript("OnUpdate", function(_, elapsed)
         since = since + elapsed
-        if since >= 1 then since = 0; Place() end
+        -- The badge too: finder listings drop out after 10 minutes with nothing else to redraw it.
+        if since >= 1 then since = 0; Place(); Badge() end
     end)
     Place()
     Badge()
@@ -958,7 +962,12 @@ function LT.Panel() return panel end
 ---------------------------------------------------------------------------------------------------
 -- Made once their window exists (it loads on demand), never in a fight.
 
+-- Settings > "Our tab on the LFG window" (step 4, 15 Dec): off takes our tab off their window, and with it
+-- the badge and our page (both are ours, shown only through the tab).
+function LT.Enabled() return ns.settings.lfgTab ~= false end
+
 local function Make()
+    if not LT.Enabled() then return false end
     if tab then return true end
     local win = Win()
     if not win then return false end
@@ -969,6 +978,20 @@ local function Make()
 end
 LT.Make = Make
 function LT.Tab() return tab end
+
+-- After the switch changes: off hides ours, on makes it (if their window has loaded) and shows it.
+function LT.Apply()
+    if not LT.Enabled() then
+        if panel then panel:Hide() end
+        if tab then tab:Hide() end
+        return
+    end
+    if Make() then
+        tab:Show()
+        Place()
+        Badge()
+    end
+end
 
 ns.OnEvent("ADDON_LOADED", function(name) if name == "Blizzard_GroupFinder_VanillaStyle" then Make() end end)
 ns.Listen("LOGIN", function() Make() end)

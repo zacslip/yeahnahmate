@@ -71,48 +71,44 @@ local function BuildGeneral(p, g)
     end)
     Tip(p.share, L.SET_SHARE, L.SET_SHARE_TIP)
     p.notAsked = Text(g, "", "GameFontDisableSmall", 248, -31, 120)
-    -- World map and minimap side by side, to make room for the ring colour.
-    p.world = UI.Check(g, L.SET_SHOW_WORLD, 0, -54, s.showWorld, function(on) s.showWorld = on; Changed() end)
-    p.mini = UI.Check(g, L.SET_SHOW_MINI, 190, -54, s.showMinimap, function(on) s.showMinimap = on; Changed() end)
+    -- One switch per row everywhere (15 Dec: side by side, the labels ran into each other in game).
+    p.world = UI.Check(g, L.SET_SHOW_WORLD, 0, -48, s.showWorld, function(on) s.showWorld = on; Changed() end)
+    p.mini = UI.Check(g, L.SET_SHOW_MINI, 0, -70, s.showMinimap, function(on) s.showMinimap = on; Changed() end)
     Tip(p.world, L.SET_SHOW_WORLD, L.SET_SHOW_WORLD_TIP)
     Tip(p.mini, L.SET_SHOW_MINI, L.SET_SHOW_MINI_TIP)
-    Text(g, L.SET_DOT, "GameFontHighlight", 4, -90)
-    local pickDot, dotButtons = UI.Choice(g, { L.DOT_SMALL, L.DOT_MEDIUM, L.DOT_LARGE }, 80, -86, 80, function(i)
+    Text(g, L.SET_DOT, "GameFontHighlight", 4, -104)
+    local pickDot, dotButtons = UI.Choice(g, { L.DOT_SMALL, L.DOT_MEDIUM, L.DOT_LARGE }, 80, -100, 80, function(i)
         if s.dotSize ~= i then s.dotSize = i; Changed() end
     end)
     pickDot(s.dotSize or 2)
     TipAll(dotButtons, L.SET_DOT, L.SET_DOT_TIP)
     -- Ring round the dots: red, blue or gold, gold by default.
-    Text(g, L.SET_RING, "GameFontHighlight", 4, -122)
-    p.pickRing, p.ringButtons = UI.Choice(g, { L.RING_RED, L.RING_BLUE, L.RING_GOLD }, 80, -118, 80, function(i)
+    Text(g, L.SET_RING, "GameFontHighlight", 4, -132)
+    p.pickRing, p.ringButtons = UI.Choice(g, { L.RING_RED, L.RING_BLUE, L.RING_GOLD }, 80, -128, 80, function(i)
         if s.dotRing ~= i then s.dotRing = i; Changed() end
     end)
     p.pickRing(s.dotRing or 3)
     TipAll(p.ringButtons, L.SET_RING, L.SET_RING_TIP)
 
     -- Minimap button (left, under the map)
-    Header(g, L.SET_BUTTON, 0, -156, 350)
-    p.minimap = Tip(UI.Check(g, L.SET_MINIMAP, 0, -178, s.minimap, function(on) s.minimap = on; Changed() end),
+    Header(g, L.SET_BUTTON, 0, -162, 350)
+    p.minimap = Tip(UI.Check(g, L.SET_MINIMAP, 0, -184, s.minimap, function(on) s.minimap = on; Changed() end),
         L.SET_MINIMAP, L.SET_MINIMAP_TIP)
     -- Our owl in front of guildies' lines in public channels (ChatMark.lua), beside the minimap switch.
-    p.chatMark = Tip(UI.Check(g, L.SET_CHAT_MARK, 190, -178, s.chatMark ~= false, function(on) s.chatMark = on; Changed() end),
+    p.chatMark = Tip(UI.Check(g, L.SET_CHAT_MARK, 0, -206, s.chatMark ~= false, function(on) s.chatMark = on; Changed() end),
         L.SET_CHAT_MARK, L.SET_CHAT_MARK_TIP)
-    -- How much memory the addon uses (a guildie asked). Only our own addon, only when Settings opens.
-    p.memory = Text(g, "", "GameFontHighlightSmall", 4, -206, 168)
-    p:HookScript("OnShow", function() ns.Safe(ShowMemory, p) end)
-    ShowMemory(p)
 
     -- Your characters: linked automatically (Alts.lua), so titles and points go to you.
-    Header(g, L.SET_ALTS, 0, -226, 350)
-    p.linkAlts = UI.Check(g, L.SET_LINK_ALTS, 0, -246, ns.Alts.Linking(), function(on)
+    Header(g, L.SET_ALTS, 0, -240, 350)
+    p.linkAlts = UI.Check(g, L.SET_LINK_ALTS, 0, -262, ns.Alts.Linking(), function(on)
         ns.Alts.SetLinking(on)
         Changed()
     end)
     Tip(p.linkAlts, L.SET_LINK_ALTS, L.SET_ALTS_TIP)
-    Text(g, L.SET_MAIN, "GameFontHighlightSmall", 4, -277)
-    p.mainBtn = UI.Button(g, "", 120, 40, -271, NextMain, 20)
+    Text(g, L.SET_MAIN, "GameFontHighlightSmall", 4, -294)
+    p.mainBtn = UI.Button(g, "", 120, 40, -288, NextMain, 20)
     Tip(p.mainBtn, L.SET_MAIN_TITLE, L.SET_MAIN_TIP)
-    p.altsState = Text(g, "", "GameFontDisableSmall", 168, -268, 182)
+    p.altsState = Text(g, "", "GameFontDisableSmall", 168, -286, 182)
     p.altsState:SetWordWrap(true)
     p.altsState:SetHeight(26)
     p.altsState:SetJustifyV("TOP")
@@ -133,52 +129,36 @@ local function BuildGeneral(p, g)
     end)
     Tip(p.profWindow, L.SET_PROF_WINDOW, L.SET_PROF_WINDOW_TIP)
 
-    -- Pop-ups and sounds, all in one place.
-    Header(g, L.SET_NOTIFY, 386, -80, 350)
-    -- One switch per kind of pop-up, two columns; then the reminder and the sound on one row.
-    p.pops = {}
-    for i, kind in ipairs(POP_KINDS) do
-        local x, y = 386 + ((i - 1) % 2) * 172,     -- 172: room for the longest names (5 Dec)
-            -100 - math.floor((i - 1) / 2) * 22
-        p.pops[kind[1]] = UI.Check(g, L[kind[2]], x, y, s.pop[kind[1]] ~= false, function(on)
-            s.pop[kind[1]] = on
-            Changed()
-        end)
-        Tip(p.pops[kind[1]], L[kind[2]], L[kind[2] .. "_TIP"] .. "\n\n" .. ns.GREY .. L.SET_POP_COMBAT .. "|r")
-    end
-    p.remind = UI.Check(g, L.SET_POP_REMIND, 386, -188, s.remind, function(on) s.remind = on; Changed() end)
-    p.sound = UI.Check(g, L.SET_SOUND, 558, -188, s.popupSound, function(on) s.popupSound = on; Changed() end)
-    Tip(p.remind, L.SET_POP_REMIND, L.SET_POP_REMIND_TIP)
-    Tip(p.sound, L.SET_SOUND, L.SET_SOUND_TIP)
-    local labels = {}
-    for i, snd in ipairs(ns.Toast.SOUNDS) do labels[i] = snd[1] end
-    Text(g, L.SET_WHICH_SOUND, "GameFontHighlightSmall", 390, -218)
-    local soundButtons
-    p.pickSound, soundButtons = UI.Choice(g, labels, 452, -212, 66, function(i)
-        if s.sound ~= i then s.sound = i; ns.Toast.PlaySound() end
-    end)
-    p.pickSound(s.sound or 1)
-    TipAll(soundButtons, L.SET_WHICH_SOUND_TITLE, L.SET_WHICH_SOUND_TIP)
-    Text(g, L.SET_VOLUME, "GameFontHighlightSmall", 390, -242)
-    local channelButtons
-    p.pickChannel, channelButtons = UI.Choice(g, { L.CH_MASTER, L.CH_EFFECTS, L.CH_DIALOG }, 452, -236, 68, function(i)
-        s.soundChannel = i
-    end)
-    p.pickChannel(s.soundChannel or 1)
-    TipAll(channelButtons, L.SET_VOLUME_TITLE, L.SET_VOLUME_WHAT .. " " .. L.SET_VOLUME_TIP)
-    Tip(UI.Button(g, L.TEST_SOUND, 60, 676, -236, function() ns.Toast.PlaySound() end), L.TEST_SOUND, L.SET_TEST_SOUND_TIP)
-    local vol = Text(g, L.SET_VOLUME_TIP, "GameFontDisableSmall", 390, -262, 346)
-    vol:SetWordWrap(true)
-    vol:SetHeight(26)
-    vol:SetJustifyV("TOP")
-    -- Milestones: my own milestone lines in guild chat, on unless I untick it.
-    p.msPost = UI.Check(g, L.SET_MS_POST, 386, -292, not s.msNoPost, function(on) s.msNoPost = (not on) or nil; Changed() end)
+    -- Looking For Group: our tab on the game's window and our marks in its lists (UI/LFGTab.lua, LFGMarks.lua).
+    Header(g, L.SET_LFG_HEAD, 386, -80, 350)
+    p.lfgTab = Tip(UI.Check(g, L.SET_LFG_TAB, 386, -102, s.lfgTab ~= false, function(on)
+        s.lfgTab = on
+        if ns.LFGTab then ns.LFGTab.Apply() end
+        Changed()
+    end), L.SET_LFG_TAB, L.SET_LFG_TAB_TIP)
+    p.lfgMarks = Tip(UI.Check(g, L.SET_LFG_MARKS, 386, -124, s.lfgMarks ~= false, function(on)
+        s.lfgMarks = on
+        if ns.LFGMarks then ns.LFGMarks.Draw() end
+        Changed()
+    end), L.SET_LFG_MARKS, L.SET_LFG_MARKS_TIP)
+
+    -- Guild chat: my own milestone lines, on unless I untick it.
+    Header(g, L.SET_CHAT_HEAD, 386, -158, 350)
+    p.msPost = UI.Check(g, L.SET_MS_POST, 386, -180, not s.msNoPost, function(on) s.msNoPost = (not on) or nil; Changed() end)
     Tip(p.msPost, L.SET_MS_POST, L.SET_MS_POST_TIP)
+    -- How much memory the addon uses (a guildie asked). Only our own addon, only when Settings opens.
+    -- Under the right column, two lines' room so the note after the number isn't cut off.
+    p.memory = Text(g, "", "GameFontHighlightSmall", 390, -222, 346)
+    p.memory:SetWordWrap(true)
+    p.memory:SetHeight(30)
+    p.memory:SetJustifyV("TOP")
+    p:HookScript("OnShow", function() ns.Safe(ShowMemory, p) end)
+    ShowMemory(p)
 
     -- Addon recruiting (bottom, full width): what Share puts in the whisper (Recruit.lua); saved as typed,
     -- empty = the default.
-    Header(g, L.SET_RECRUIT_HEAD, 0, -324, 736)
-    local label = Text(g, L.SET_RECRUIT_MSG, "GameFontHighlightSmall", 4, -354)
+    Header(g, L.SET_RECRUIT_HEAD, 0, -328, 736)
+    local label = Text(g, L.SET_RECRUIT_MSG, "GameFontHighlightSmall", 4, -356)
     label:SetJustifyH("LEFT")
     -- From just after the label to the right edge, so as much of the message shows as fits.
     local e = CreateFrame("EditBox", nil, g, "InputBoxTemplate")
@@ -203,6 +183,48 @@ local function BuildGeneral(p, g)
 
 end
 
+-- Pop-ups tab (15 Dec, his pick: the General page had grown too full): which pop-ups, and their sound.
+local function BuildPops(p, g)
+    local s = ns.settings
+    -- Pop-ups, one switch per row (left); the reminder under them.
+    Header(g, L.SET_NOTIFY, 0, -4, 350)
+    p.pops = {}
+    for i, kind in ipairs(POP_KINDS) do
+        local x, y = 0, -26 - (i - 1) * 22
+        p.pops[kind[1]] = UI.Check(g, L[kind[2]], x, y, s.pop[kind[1]] ~= false, function(on)
+            s.pop[kind[1]] = on
+            Changed()
+        end)
+        Tip(p.pops[kind[1]], L[kind[2]], L[kind[2] .. "_TIP"] .. "\n\n" .. ns.GREY .. L.SET_POP_COMBAT .. "|r")
+    end
+    p.remind = UI.Check(g, L.SET_POP_REMIND, 0, -26 - #POP_KINDS * 22, s.remind, function(on) s.remind = on; Changed() end)
+    -- Sound (right): on or off, which one, which volume slider.
+    Header(g, L.SET_SOUND_HEAD, 386, -4, 350)
+    p.sound = UI.Check(g, L.SET_SOUND, 386, -26, s.popupSound, function(on) s.popupSound = on; Changed() end)
+    Tip(p.remind, L.SET_POP_REMIND, L.SET_POP_REMIND_TIP)
+    Tip(p.sound, L.SET_SOUND, L.SET_SOUND_TIP)
+    local labels = {}
+    for i, snd in ipairs(ns.Toast.SOUNDS) do labels[i] = snd[1] end
+    Text(g, L.SET_WHICH_SOUND, "GameFontHighlightSmall", 390, -62)
+    local soundButtons
+    p.pickSound, soundButtons = UI.Choice(g, labels, 452, -56, 66, function(i)
+        if s.sound ~= i then s.sound = i; ns.Toast.PlaySound() end
+    end)
+    p.pickSound(s.sound or 1)
+    TipAll(soundButtons, L.SET_WHICH_SOUND_TITLE, L.SET_WHICH_SOUND_TIP)
+    Text(g, L.SET_VOLUME, "GameFontHighlightSmall", 390, -90)
+    local channelButtons
+    p.pickChannel, channelButtons = UI.Choice(g, { L.CH_MASTER, L.CH_EFFECTS, L.CH_DIALOG }, 452, -84, 68, function(i)
+        s.soundChannel = i
+    end)
+    p.pickChannel(s.soundChannel or 1)
+    TipAll(channelButtons, L.SET_VOLUME_TITLE, L.SET_VOLUME_WHAT .. " " .. L.SET_VOLUME_TIP)
+    Tip(UI.Button(g, L.TEST_SOUND, 60, 676, -84, function() ns.Toast.PlaySound() end), L.TEST_SOUND, L.SET_TEST_SOUND_TIP)
+    local vol = Text(g, L.SET_VOLUME_TIP, "GameFontDisableSmall", 390, -114, 346)
+    vol:SetWordWrap(true)
+    vol:SetHeight(40)
+    vol:SetJustifyV("TOP")
+end
 
 -- Nameplates tab: the switches, then the bracket fit with < > per number for the kind picked
 -- (game or Plater), and a preview on a sample bar.
@@ -357,19 +379,25 @@ local function Build(p)
     local g = CreateFrame("Frame", nil, p)
     g:SetPoint("TOPLEFT", 0, -32)
     g:SetPoint("BOTTOMRIGHT")
+    local o = CreateFrame("Frame", nil, p)
+    o:SetPoint("TOPLEFT", 0, -32)
+    o:SetPoint("BOTTOMRIGHT")
+    o:Hide()
     local n = CreateFrame("Frame", nil, p)
     n:SetPoint("TOPLEFT", 0, -32)
     n:SetPoint("BOTTOMRIGHT")
     n:Hide()
-    p.general, p.platesTab = g, n
-    p.pickTab, p.tabButtons = UI.Choice(p, { L.SET_TAB_GENERAL, L.SET_TAB_PLATES }, 0, 0, 120, function(i)
+    p.general, p.popsTab, p.platesTab = g, o, n
+    p.pickTab, p.tabButtons = UI.Choice(p, { L.SET_TAB_GENERAL, L.SET_TAB_POPS, L.SET_TAB_PLATES }, 0, 0, 120, function(i)
         p.tab = i
-        g:SetShown(i ~= 2)
-        n:SetShown(i == 2)
+        g:SetShown(i ~= 2 and i ~= 3)
+        o:SetShown(i == 2)
+        n:SetShown(i == 3)
     end)
     p.welcomeBtn = Tip(UI.Button(p, L.SET_WELCOME, 120, 616, 0, function() ns.Welcome.Show() end, 22),
         L.SET_ABOUT_HEAD, L.SET_WELCOME_HINT, "ANCHOR_LEFT")
     BuildGeneral(p, g)
+    BuildPops(p, o)
     BuildPlates(p, n)
     p.pickTab(1)
 end
@@ -407,6 +435,8 @@ local function Refresh(p)
     p.preview:Show()
     p.shareProf:SetChecked(s.shareProfessions == true)
     p.profWindow:SetChecked(s.profWindow ~= false)
+    p.lfgTab:SetChecked(s.lfgTab ~= false)
+    p.lfgMarks:SetChecked(s.lfgMarks ~= false)
     for kind, c in pairs(p.pops) do c:SetChecked(s.pop[kind] ~= false) end
     p.sound:SetChecked(s.popupSound)
     p.remind:SetChecked(s.remind)

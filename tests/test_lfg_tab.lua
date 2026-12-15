@@ -143,6 +143,23 @@ Tick(1)
 check(LT.Counts().count == 1 and tab.badge.text:GetText() == "1", "delisted: gone from the count")
 RES[11].isDelisted = nil
 FireEvent("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+-- Levelling: the Dire Maul (North) listing comes into range without another search (review, 15 Dec).
+FAKE.level = 56
+check(LT.Counts().count == 2, "after a level-up the finder's listings are judged at my new level (" .. LT.Counts().count .. ")")
+FAKE.level = 25
 Tick(601)
 check(LT.Counts().count == 1, "old results drop out after 10 minutes")
+tab:GetScript("OnUpdate")(tab, 1)
+check(tab.badge.text:GetText() == "1", "and the badge follows with the window left open")
 C_LFGList = nil
+
+-- Settings switch (step 4): off takes our tab, its badge and our page off their window; on brings it back.
+tab:Show()
+tab:GetScript("OnClick")(tab)
+ns.settings.lfgTab = false
+LT.Apply()
+check(not tab:IsShown() and not panel:IsShown(), "switched off: our tab and page gone")
+check(LT.Make() == false, "and it isn't made again while off")
+ns.settings.lfgTab = nil
+LT.Apply()
+check(tab:IsShown(), "switched on: back")
