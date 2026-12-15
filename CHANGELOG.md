@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.39.1
 
 - Security: guild data passed on by another guildie can no longer carry officer rights. Anything only the guild master, managers or moderators may do (managers, tab ranks, guild info, milestone and welcome cards, Important events, removals, clan results) now only counts from someone who holds that right.
 
