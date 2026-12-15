@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Security: guild data passed on by another guildie can no longer carry officer rights. Anything only the guild master, managers or moderators may do (managers, tab ranks, guild info, milestone and welcome cards, Important events, removals, clan results) now only counts from someone who holds that right.
+
 ## 0.39.0
 
 - Raid stats: when several raiders recorded the same raid, the stats now show the copy with the most in it (player numbers first), not just the newest. Before, a raider on an older version logging in later could hide everyone's names on a fight.

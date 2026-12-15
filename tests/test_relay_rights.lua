@@ -1,0 +1,115 @@
+-- Copies can't prove who wrote them (reported 15 Dec): a guildie running a modified addon could pass on
+-- a made-up copy "from the guild master". Whatever carries a right (managers, guild info, milestone and
+-- welcome cards, an Important event, a moderator's removal) must only count from a guildie who holds
+-- that right; ordinary guildies' own things still pass through anyone.
+YeahNahMateDB = nil
+FAKE.myRank = 4
+FAKE.roster = {
+    { "Ned Jones",     "Member",       4, 22, "Shaman",  "The Barrens", "", "", true,  0, "SHAMAN", 0, 0, false, false, 3, "Player-6797-0000NED1" },
+    { "Boss Hogg",     "Guild Master", 0, 60, "Warrior", "Orgrimmar",   "", "", false, 0, "WARRIOR", 0, 0, false, false, 3, "Player-6797-00000009" },
+    { "Bluey Heeler",  "Officer",      1, 23, "Warrior", "The Barrens", "", "", false, 0, "WARRIOR", 0, 0, false, false, 3, "Player-6797-00000001" },
+    { "Bingo Heeler",  "Member",       3, 20, "Priest",  "Durotar",     "", "", true,  0, "PRIEST", 0, 0, false, false, 3, "Player-6925-00000002" },
+    { "Chilli Heeler", "Member",       3, 40, "Mage",    "Orgrimmar",   "", "", false, 0, "MAGE", 0, 0, false, false, 3, "Player-6797-00000003" },
+}
+local ns = LoadAddon("YeahNahMate", "YeahNahMate")
+LOGGED_IN = true
+FireEvent("PLAYER_LOGIN")
+local Ser = LibStub("AceSerializer-3.0")
+local function Msg(t) return Ser:Serialize(t) end
+local B, Cal, MS, R = ns.Board, ns.Calendar, ns.Milestones, ns.Requests
+ns.settings.sharePosition, ns.settings.shareProfessions = false, false
+-- Bingo (an ordinary member) is the only one online: whoever I ask for copies, it's Bingo.
+for _, w in ipairs({ "HI" }) do INJECT("YNM", Msg({ v = 1, t = w, ver = "0.39.0" }), "GUILD", "Bingo Heeler") end
+Tick(70)
+B.Ask("Bingo Heeler")
+Tick(1)
+local now = GetServerTime()
+
+-- 1. A forged managers list "from the guild master", naming the sender.
+INJECT("YNM", Msg({ v = 1, t = "BRD", o = "Boss Hogg", k = "mgr", mg = { "Bingo Heeler" }, ev = now }), "WHISPER", "Bingo Heeler")
+Tick(1)
+check(not B.IsManager("Bingo Heeler"), "a forged managers list from an ordinary guildie doesn't make them a manager")
+
+-- 2. A forged milestone card and welcome card (they post in guild chat from MY character).
+INJECT("YNM", Msg({ v = 1, t = "BRD", o = "Boss Hogg", k = "ms", id = "x1", ty = "lvl", n = 23, m = "I smell", gc = true, ev = now }),
+    "WHISPER", "Bingo Heeler")
+INJECT("YNM", Msg({ v = 1, t = "BRD", o = "Boss Hogg", k = "wel", m = "go away", wr = 4, gc = true, on = true, ev = now }),
+    "WHISPER", "Bingo Heeler")
+INJECT("YNM", Msg({ v = 1, t = "BRD", o = "Bluey Heeler", k = "info", motd = "fake", text = "", ev = now }), "WHISPER", "Bingo Heeler")
+Tick(1)
+check(#MS.List() == 0, "a forged milestone card is refused")
+check(MS.Store().wel == nil, "a forged welcome card is refused")
+check(not B.Info() or B.Info().motd ~= "fake", "forged guild info (in an officer's name) is refused")
+
+-- 3. Ordinary guildies' own things still pass through anyone: a streamer card.
+INJECT("YNM", Msg({ v = 1, t = "BRD", o = "Chilli Heeler", k = "strm", tw = "chilli_live", ev = now }), "WHISPER", "Bingo Heeler")
+Tick(1)
+check(B.Store().streamers["Chilli Heeler"] ~= nil, "a streamer card copy still comes through an ordinary guildie")
+
+-- 4. The real thing: the guild master names Bluey a manager (their own message), and Bluey passes on
+-- the guild master's welcome card: a manager may, so it counts.
+INJECT("YNM", Msg({ v = 1, t = "BRD", k = "mgr", mg = { "Bluey Heeler" }, ev = now }), "GUILD", "Boss Hogg")
+Tick(1)
+check(B.IsManager("Bluey Heeler"), "the guild master's own managers list counts")
+B.Ask("Bluey Heeler")
+Tick(1)
+INJECT("YNM", Msg({ v = 1, t = "BRD", o = "Boss Hogg", k = "wel", m = "Welcome!", wr = 4, ev = now }), "WHISPER", "Bluey Heeler")
+Tick(1)
+check(MS.Store().wel and MS.Store().wel.m == "Welcome!", "a manager passing on the guild master's card: counts")
+
+-- 5. Calendar: an Important event "from an officer", and a "removed by a moderator" mark, from Bingo.
+local store = Cal.Store()
+local asked = false
+for _, s in ipairs(SENT) do
+    local ok, m = Ser:Deserialize(s.text)
+    if ok and type(m) == "table" and m.t == "REQ" and m.w == "CAL" and s.target == "Bingo Heeler" then asked = true end
+end
+check(asked, "the calendar was asked of Bingo")
+local at = now + 3 * 3600
+INJECT("YNM", Msg({ v = 1, t = "EVT", o = "Bluey Heeler", id = 5, ti = "Mandatory raid", at = at, k = "o", im = 1, an = true,
+    ev = now }), "WHISPER", "Bingo Heeler")
+INJECT("YNM", Msg({ v = 1, t = "EVT", o = "Chilli Heeler", id = 6, ti = "Chilli's run", at = at, k = "d", ev = now }),
+    "WHISPER", "Bingo Heeler")
+INJECT("YNM", Msg({ v = 1, t = "EVT", o = "Chilli Heeler", id = 6, x = true, rm = "Bluey Heeler", ev = now + 1 }),
+    "WHISPER", "Bingo Heeler")
+Tick(1)
+local e5 = store["Bluey Heeler:5"]
+check(e5 and not Cal.IsImportant(e5), "an officer's event from an ordinary guildie's copy isn't Important (no pop-ups)")
+local e6 = store["Chilli Heeler:6"]
+check(e6 and e6.x and not e6.rm, "a forged moderator removal in a copy is only a cancel, not for good")
+-- Chilli's own message brings it back (the author's own word beats a copy).
+INJECT("YNM", Msg({ v = 1, t = "EVT", id = 6, ti = "Chilli's run", at = at, k = "d", ev = now }), "GUILD", "Chilli Heeler")
+Tick(1)
+check(not store["Chilli Heeler:6"].x, "the owner's own message undoes a forged cancel")
+
+-- 6. Requests: a forged moderator removal in a copy doesn't stick.
+local rasked = false
+for _, s in ipairs(SENT) do
+    local ok, m = Ser:Deserialize(s.text)
+    if ok and type(m) == "table" and m.t == "REQ" and m.w == "RQS" then rasked = true end
+end
+check(rasked, "the requests were asked for")
+INJECT("YNM", Msg({ v = 1, t = "RQ", o = "Chilli Heeler", id = 7, it = "Linen Cloth", n = 1, x = "cancel", rm = "Bluey Heeler",
+    ev = now }), "WHISPER", "Bingo Heeler")
+Tick(1)
+local r = R.Store()["Chilli Heeler:7"]
+check(r and r.x == "cancel" and not r.rm, "a forged moderator removal of a request in a copy isn't kept")
+
+-- 7. An officer's question removal, a manager's hidden recruiter claim and a challenge result, each in a
+-- copy passed on by Bingo (who holds none of those rights): none of them count.
+local function AskedOf(w)
+    for _, s in ipairs(SENT) do
+        local ok, m = Ser:Deserialize(s.text)
+        if ok and type(m) == "table" and m.t == "REQ" and m.w == w and s.target == "Bingo Heeler" then return true end
+    end
+    return false
+end
+check(AskedOf("QS") and AskedOf("RCT") and AskedOf("CHG"), "questions, recruiters and challenges were asked of Bingo")
+INJECT("YNM", Msg({ v = 1, t = "QM", o = "Chilli Heeler", id = 3, by = "Bluey Heeler", ev = now }), "WHISPER", "Bingo Heeler")
+INJECT("YNM", Msg({ v = 1, t = "RHD", o = "Boss Hogg", who = "Chilli Heeler", at = now }), "WHISPER", "Bingo Heeler")
+INJECT("YNM", Msg({ v = 1, t = "CHG", o = "Chilli Heeler", id = 4, at = now, r = "Troll", st = "won", sb = "Bluey Heeler",
+    ev = now }), "WHISPER", "Bingo Heeler")
+Tick(1)
+check(next(ns.Questions.Removed()) == nil, "a forged question removal in a copy isn't kept")
+check(next(ns.Recruit.Store().hidden) == nil, "a forged hidden recruiter claim in a copy isn't kept")
+check(ns.ClanChallenge.Store()["Chilli Heeler:4"] == nil, "a forged challenge result in a copy isn't kept")

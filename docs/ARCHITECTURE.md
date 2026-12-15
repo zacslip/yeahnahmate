@@ -93,16 +93,22 @@ message claims. A moderator's removal is final; their edit beats the author's ol
 ### Known limit: relayed copies
 
 Copies passed on by another guildie name their author in the message (`o = author`), and the reader
-can't prove the author really wrote it: there's no signing. The rights check still runs against the
-claimed author, but a deliberately modified addon could relay a made-up copy in someone else's name.
-For the guild-wide settings (guild info, managers, moderator ranks), where the newest version wins
-whoever wrote it, it could hand out a fake managers list to the guildies who ask it for copies.
+can't prove the author really wrote it: there's no signing, and WoW's addon API doesn't make it
+practical. So since 0.39.1 a copy is never trusted with a right. Anything that only some guildies may
+do counts in a copy only when the guildie passing it on holds that right themselves:
 
-What limits it: copies are only taken by whisper from a guildie we asked (one random online guildie
-per kind of data at log-in), a copy can't run more than a minute ahead of the clock, and the next real change by the
-guild master or a manager replaces it for everyone. It takes someone in the guild running a modified
-addon on purpose. Fixing it properly would need signed messages, which WoW's addon API doesn't make
-practical.
+- the managers list, tab ranks, milestone and welcome cards, clan ranks and hidden recruiter claims:
+  only from the guild master or a manager;
+- the guild info: only from someone who may edit it;
+- an Important event's flags, and a moderator's removal of an event, request or question: only from
+  a moderator of that tab (a copy from anyone else can't change an event that's Important at all);
+- a clan challenge result: only from someone who may settle challenges.
+
+A made-up copy then gives its sender nothing they couldn't already do: it can't set off an Important
+pop-up or make anyone's character post in guild chat. What's left: a modified addon can still pass on a made-up
+copy of an ordinary guildie's own things (an event, a request, a question, a streamer card, alt links,
+a recruiter claim) in that guildie's name. The author's own message always beats a copy, so it lasts
+until they're next online, and copies are only taken by whisper from a guildie we asked.
 
 ### Known limit: new event fields and older versions
 

@@ -22,7 +22,8 @@
 --   BRD { k = "mgr", mg = { names }, ev }      the managers (guild master or a manager)
 --   BRD { k = "strm", tw, when, about, live, ev } / { k = "strm", x = true, ev }   my streamer card
 --   BRD { k = "strm", mo = owner, ... }        a Streamers moderator edits or removes owner's card
---   with o = author, only by WHISPER from a guildie we asked: a copy (the same rules as event copies)
+--   with o = author, only by WHISPER from a guildie we asked: a copy (the same rules as event copies);
+--   a copy of anything that carries a right only from a guildie who holds that right (Board.CanRelay)
 --   REQ { w = "BRD" }                          send me the board (WHISPER)
 -- ev is the item's version (its edit time). Copies never beat the author's own message; versions
 -- from the future are refused.
@@ -465,9 +466,25 @@ local function Newer(old, ev, direct, shared)
     return ns.Newer(old.ev, old.direct, ev, direct, shared)
 end
 
-local function Take(author, msg, direct)
+-- A copy can't prove who wrote it (no signing in WoW). So a copy of anything that carries a right
+-- (guild info, tab ranks, managers, milestone and welcome cards, clan ranks) only counts when the
+-- guildie passing it on could have written it themselves: a made-up copy then gives them nothing they
+-- don't already have. Streamer cards are each player's own words and pass through anyone.
+-- (Reported 15 Dec: a forged copy "from the guild master" could name its sender a manager.)
+function Board.CanRelay(k, relayer)
+    if k == "strm" then return true end
+    if k == "info" then return Board.IsEditor(relayer) end
+    return Board.IsManager(relayer)
+end
+
+local function Take(author, msg, direct, relayer)
     local b = Board.Store()
     if not b or author == ns.me or not ns.Guild.IsMember(author) or Future(msg.ev, not direct) then return false end
+    if not direct and not Board.CanRelay(msg.k, relayer) then
+        ns.Log("dropped: a copy of " .. tostring(author) .. "'s " .. tostring(msg.k) .. " passed on by "
+            .. tostring(relayer) .. ", who couldn't have written it")
+        return false
+    end
     if msg.k == "info" then
         if not Board.IsEditor(author) then
             ns.Log("dropped: guild info from " .. author .. ", who isn't an editor rank")
@@ -583,7 +600,7 @@ ns.Comm.On("BRD", function(msg, from, channel, isSelf)
     end
     asked[from] = GetTime()
     local author = ns.Key(msg.o)
-    if author and author ~= from and Take(author, msg, false) then Changed() end
+    if author and author ~= from and Take(author, msg, false, from) then Changed() end
 end)
 
 -- What I know, as messages (copies carry the author; my own go as mine).

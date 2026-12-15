@@ -161,7 +161,9 @@ local function Take(from, msg, direct)
     local sb = msg.sb and ns.Key(msg.sb) or nil
     if FINAL[msg.st] then
         -- A result: from (or relayed for) someone who may settle on MY roster.
-        if not sb or not X.CanSettle(sb) or (direct and sb ~= from) then
+        -- A copy can't prove who wrote it: a result passed on counts only from someone who may settle
+        -- too (reported 15 Dec).
+        if not sb or not X.CanSettle(sb) or (direct and sb ~= from) or (not direct and not X.CanSettle(from)) then
             ns.Log("dropped: a challenge result from " .. tostring(sb or from) .. ", who can't settle challenges")
             return false
         end

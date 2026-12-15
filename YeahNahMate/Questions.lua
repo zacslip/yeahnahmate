@@ -813,6 +813,12 @@ ns.Comm.On("QM", function(msg, from, channel, isSelf)
         return
     end
     asked[from] = GetTime()
+    -- A copy can't prove who wrote it: an officer's removal counts in a copy only from someone who
+    -- moderates Ask too (reported 15 Dec).
+    if not ns.Board.CanModerate(from, "ask") then
+        ns.Log("dropped: a removal copy from " .. from .. ", who doesn't moderate Ask")
+        return
+    end
     local by = type(msg.by) == "string" and ns.Key(msg.by) or nil
     if by and by ~= from and TakeRemoval(by, msg, false) then Changed() end
 end)

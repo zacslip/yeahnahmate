@@ -403,7 +403,9 @@ local function ReadMakers(owner, msg)
     return n > 0 and mk or nil
 end
 
-local function Take(owner, msg, direct)
+-- relayer: who passed a copy on. A moderator's removal in a copy only counts when the relayer moderates
+-- Professions too: a copy can't prove who wrote it, and a removal is for good (reported 15 Dec).
+local function Take(owner, msg, direct, relayer)
     local store = R.Store()
     if not store or owner == ns.me or not ns.Guild.IsMember(owner) then return false end
     if type(msg.id) ~= "number" or Future(msg.ev, not direct) then return false end
@@ -460,7 +462,7 @@ local function Take(owner, msg, direct)
         r.x, r.ev, r.direct, r.endAt = msg.x, msg.ev, direct or nil, math.min(msg.ev, now)
         r.mk = ReadMakers(owner, msg)
         local rm = msg.x == "cancel" and type(msg.rm) == "string" and ns.Key(msg.rm) or nil
-        if rm and ns.Board.CanModerate(rm, "prof") then r.rm = rm end
+        if rm and ns.Board.CanModerate(rm, "prof") and (direct or ns.Board.CanModerate(relayer, "prof")) then r.rm = rm end
         store[key] = r
         return true
     end
@@ -530,7 +532,7 @@ ns.Comm.On("RQ", function(msg, from, channel, isSelf)
     end
     asked[from] = GetTime()
     local owner = ns.Key(msg.o)
-    if owner and owner ~= from and Take(owner, msg, false) then Changed() end
+    if owner and owner ~= from and Take(owner, msg, false, from) then Changed() end
 end)
 
 -- A Professions moderator removed someone's request. It can be mine: then it ends for me too.

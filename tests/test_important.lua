@@ -31,7 +31,10 @@ Tick(1)
 local ck12 = "Bluey Heeler:12"
 INJECT("YNM", Msg({ v = 1, t = "EVT", o = "Bluey Heeler", id = 12, ti = "Copy meet!", at = now + 86400, k = "s", ev = now + 5 }), "WHISPER", "Bingo Heeler")
 Tick(1)
-check(store[ck12] and store[ck12].title == "Copy meet!" and store[ck12].im == 1, "an older version's newer copy keeps the important ticks")
+-- (15 Dec) Bingo doesn't moderate the calendar: a copy from them can't change an important event at
+-- all (a copy can't prove who wrote it), so the officer's own version and its ticks stay.
+check(store[ck12] and store[ck12].title == "Copy meet" and store[ck12].im == 1,
+    "a non-moderator's copy can't change an important event; its ticks stay")
 
 -- Pop-ups seen: hook the two important events and the toast itself.
 local fired = {}

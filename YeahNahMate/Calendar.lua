@@ -407,8 +407,11 @@ local function TakeAnswer(e, name, a, r, at, v, relayed)
     return true
 end
 
--- An event from its owner (direct) or a copy. Returns true if kept.
-local function TakeEvent(owner, msg, direct)
+-- An event from its owner (direct) or a copy (relayer: the guildie who passed it on). Returns true if kept.
+-- A copy can't prove who wrote it, so what only a Calendar moderator can do (mark it Important, which
+-- brings pop-ups; remove it for good) counts in a copy only when the relayer moderates the calendar
+-- too, and a copy from anyone else can't change an event that's Important (reported 15 Dec).
+local function TakeEvent(owner, msg, direct, relayer)
     local store = Cal.Store()
     if not store or owner == ns.me or not ns.Guild.IsMember(owner) then return false end
     if type(msg.id) ~= "number" or Future(msg.ev, not direct) then return false end
@@ -418,6 +421,11 @@ local function TakeEvent(owner, msg, direct)
     -- The owner's own message always wins; a copy wins when it's newer (a move or cancel the owner
     -- made while we were offline).
     local newer = not old or ns.Newer(old.v, old.direct, msg.ev, direct)
+    local modCopy = not direct and ns.Board.CanModerate(relayer, "cal")
+    if newer and not direct and not modCopy and old and Cal.IsImportant(old) then
+        ns.Log("kept as it was: " .. owner .. "'s important event, from a copy passed on by " .. tostring(relayer))
+        newer = false
+    end
     local kept = false
     if newer then
         if msg.x == true then
@@ -425,7 +433,7 @@ local function TakeEvent(owner, msg, direct)
             old.x, old.v, old.direct = true, msg.ev, direct or nil
             -- Removed by an editor rank (checked against my roster).
             local rm = type(msg.rm) == "string" and ns.Key(msg.rm) or nil
-            if rm and ns.Board.CanModerate(rm, "cal") then old.rm = rm end
+            if rm and ns.Board.CanModerate(rm, "cal") and (direct or modCopy) then old.rm = rm end
             store[key] = old
             kept = true
         else
@@ -452,7 +460,7 @@ local function TakeEvent(owner, msg, direct)
             e.direct = direct or nil
             -- Important: missing = keep (older versions); an owner who doesn't moderate the calendar
             -- can't change it (only a moderator's edit can have set it).
-            if not direct or ns.Board.CanModerate(owner, "cal") then
+            if (direct and ns.Board.CanModerate(owner, "cal")) or modCopy then
                 if msg.im ~= nil then e.im = CleanIm(msg.im) or e.im end
                 if msg.an ~= nil then e.an = msg.an == true or nil end
             end
@@ -512,7 +520,7 @@ ns.Comm.On("EVT", function(msg, from, channel, isSelf)
     end
     asked[from] = GetTime()
     local owner = ns.Key(msg.o)
-    if owner and owner ~= from and TakeEvent(owner, msg, false) then Changed() end
+    if owner and owner ~= from and TakeEvent(owner, msg, false, from) then Changed() end
 end)
 
 -- An editor rank removed an event. Only an editor's own message counts (sender from the game, rank
