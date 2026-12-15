@@ -131,7 +131,9 @@ check(B.CanRelay("rdc", "Bingo Heeler") and B.CanRelay("rdl", "Bingo Heeler") an
 INJECT("YNM", Msg({ v = 1, t = "EVT", o = "Bluey Heeler", id = 8, ti = "Raid", at = at, k = "r", ld = "Bingo Heeler", ev = now }),
     "WHISPER", "Bingo Heeler")
 Tick(1)
-check(store["Bluey Heeler:8"] and store["Bluey Heeler:8"].ld ~= "Bingo Heeler", "a raid copy can't make its sender the leader")
+local e8 = store["Bluey Heeler:8"]
+check(e8 and (e8.ld ~= "Bingo Heeler" or e8.ldCopy) and not ns.Gather.CanGather("Bingo Heeler", e8),
+    "a raid copy naming its sender the leader doesn't let them start gatherings")
 
 -- An officer's Important event, cancelled: a member's copy can't bring it back Important.
 INJECT("YNM", Msg({ v = 1, t = "EVT", id = 9, ti = "Big raid", at = at, k = "o", im = 1, ev = now }), "GUILD", "Bluey Heeler")
@@ -164,16 +166,54 @@ end
 Tick(1)
 check(R.EarnedByMe(), "the posters' own done requests do")
 
--- With a manager online, asking anyone for the board asks the manager (they hold the cards).
+-- With a manager online, asking an ordinary guildie for the board also asks the manager, for just the
+-- kinds that carry a right (rt): the rest stays spread over everyone.
 FAKE.roster[3][9] = true
 FireEvent("GUILD_ROSTER_UPDATE")
 INJECT("YNM", Msg({ v = 1, t = "HI", ver = "0.39.0" }), "GUILD", "Bluey Heeler")
 Tick(2)
 local before = #SENT
 B.Ask("Bingo Heeler")
-local target
+local full, rt
 for i = before + 1, #SENT do
     local ok, m = Ser:Deserialize(SENT[i].text)
-    if ok and type(m) == "table" and m.t == "REQ" and m.w == "BRD" then target = SENT[i].target end
+    if ok and type(m) == "table" and m.t == "REQ" and m.w == "BRD" then
+        if m.rt then rt = SENT[i].target else full = SENT[i].target end
+    end
 end
-check(target == "Bluey Heeler", "the board is asked of an online manager (" .. tostring(target) .. ")")
+check(full == "Bingo Heeler" and rt == "Bluey Heeler", "board: everything from Bingo, the cards with rights from the manager ("
+    .. tostring(full) .. ", " .. tostring(rt) .. ")")
+check(not B.CanRelay("some_new_kind", "Bingo Heeler"), "a board kind nobody listed needs a manager to pass on (fails closed)")
+
+-- Important flags from a member's copy are shown but not trusted; a moderator's own copy of the same
+-- version confirms them, and the answers riding along still come in.
+INJECT("YNM", Msg({ v = 1, t = "EVT", o = "Boss Hogg", id = 11, ti = "Guild meeting", at = at, k = "o", im = 1, an = true,
+    ev = now }), "WHISPER", "Bingo Heeler")
+Tick(1)
+local e11 = store["Boss Hogg:11"]
+check(e11 and e11.im == 1 and e11.imCopy and not Cal.IsImportant(e11), "a member's copy: flags shown, marked as from a copy")
+-- A moderator's copy that itself came from a copy (ic) confirms nothing.
+Cal.AskModerator("Bluey Heeler")
+INJECT("YNM", Msg({ v = 1, t = "EVT", o = "Boss Hogg", id = 11, ti = "Guild meeting", at = at, k = "o", im = 1, an = true, ic = true,
+    ev = now }), "WHISPER", "Bluey Heeler")
+Tick(1)
+check(not Cal.IsImportant(store["Boss Hogg:11"]), "a moderator passing on flags they got from a copy doesn't confirm them")
+INJECT("YNM", Msg({ v = 1, t = "EVT", o = "Boss Hogg", id = 11, ti = "Guild meeting", at = at, k = "o", im = 1, an = true,
+    rs = { ["Chilli Heeler"] = "y||" .. at .. "|" .. now }, ev = now }), "WHISPER", "Bluey Heeler")
+Tick(1)
+e11 = store["Boss Hogg:11"]
+check(Cal.IsImportant(e11), "a moderator's own copy of the same version confirms them")
+check(e11.rs and e11.rs["Chilli Heeler"] ~= nil, "and the answers with it are kept")
+
+-- Titles: a forged boost can't push me past a rival who leads on first-hand records.
+for i = 1, 6 do
+    local owner = ({ "Chilli Heeler", "Bluey Heeler", "Boss Hogg" })[(i - 1) % 3 + 1]
+    INJECT("YNM", Msg({ v = 1, t = "RQ", id = 40 + i, it = "Bolt of Silk", n = 1, x = "done", mk = { "Bingo Heeler" }, ev = now }),
+        "GUILD", owner)
+end
+B.Ask("Bingo Heeler")
+INJECT("YNM", Msg({ v = 1, t = "RQ", o = "Chilli Heeler", id = 24, it = "Bolt of Silk", n = 1, x = "done", mk = { "Ned Jones" },
+    ev = now }), "WHISPER", "Bingo Heeler")
+Tick(61)
+check(R.CraftyBugger() == "Ned Jones" and not R.EarnedByMe(),
+    "forged copies make me top on everything held, but not on first-hand records: no card (" .. tostring(R.CraftyBugger()) .. ")")

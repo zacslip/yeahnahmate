@@ -94,28 +94,30 @@ message claims. A moderator's removal is final; their edit beats the author's ol
 
 Copies passed on by another guildie name their author in the message (`o = author`), and the reader
 can't prove the author really wrote it: there's no signing, and WoW's addon API doesn't make it
-practical. So since 0.39.1 a copy is never trusted with a right. Anything that only some guildies may
-do counts in a copy only when the guildie passing it on holds that right themselves:
+practical. So since 0.39.1 a copy is never trusted with a right, or with anything that sets off a
+pop-up or a guild chat post:
 
-- the managers list, tab ranks, milestone and welcome cards, clan ranks and hidden recruiter claims:
-  only from the guild master or a manager;
-- the guild info: only from someone who may edit it;
-- an Important event's flags, and a moderator's removal of an event, request or question: only from
-  a moderator of that tab. A copy from anyone else still brings an event's changes (a cancel, a new
-  time), but the event isn't Important afterwards until the owner or a moderator says so;
-- a raid's leader and lineup, and a Streamers moderator's change to a card: only from a moderator
-  (or, for a raid, its current leader);
-- a clan challenge result: only from someone who may settle challenges.
+- Board kinds that carry a right (managers, tab ranks, milestone, welcome and clan rank cards) count in
+  a copy only from the guild master or a manager, the guild info only from someone who may edit it.
+  Only the kinds listed in `Board.OPEN` (streamer cards, the raid list and links) pass through anyone;
+  a new kind needs a manager until it's listed. When the guildie asked for the board isn't a manager,
+  an online manager is also asked for just the kinds with a right.
+- An event's Important flags from a copy by someone who doesn't moderate the calendar are kept but
+  marked (`imCopy`): shown, no reminders or pop-ups, until the owner, a moderator's edit or a
+  moderator's own copy confirms them (an online moderator is asked). Copies say when what they pass
+  on came from a copy (`ic`, `lc`), so a moderator can't confirm what they only heard second-hand.
+  A raid leader named only in such a copy (`ldCopy`) can't start gatherings.
+- A moderator's removal of an event, request or question, a Streamers moderator's change to a card,
+  a hidden recruiter claim and a clan challenge result count in a copy only from someone who holds
+  that right.
+- The Lore Master and Crafty Bugger title cards (which can post in guild chat) fire only if I'd hold
+  the title on records and alt links heard first-hand.
 
-A copy that holds a right can only come from a guildie who has it, so when a manager is online the
-board is asked of them. The Lore Master and Crafty Bugger title cards (which can post in guild chat)
-fire only for a title earned on records heard from their authors, not on copies.
-
-A made-up copy then gives its sender nothing they couldn't already do: it can't set off an Important
-pop-up or make anyone's character post in guild chat. What's left: a modified addon can still pass on a made-up
-copy of an ordinary guildie's own things (an event, a request, a question, a streamer card, alt links,
-a recruiter claim) in that guildie's name. The author's own message always beats a copy, so it lasts
-until they're next online, and copies are only taken by whisper from a guildie we asked.
+What's left: a modified addon can still pass on a made-up copy of an ordinary guildie's own things (an
+event, including a cancel or a move, a request, a question, a streamer card, alt links, a recruiter
+claim) in that guildie's name. The author's own message always beats a copy, so it lasts until they're
+next online; it carries no rights and sets off no pop-ups or chat posts. Copies are only taken by
+whisper from a guildie we asked.
 
 ### Known limit: new event fields and older versions
 

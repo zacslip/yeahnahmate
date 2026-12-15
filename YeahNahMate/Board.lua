@@ -469,15 +469,14 @@ end
 -- A copy can't prove who wrote it (no signing in WoW). So a copy of anything that carries a right
 -- (guild info, tab ranks, managers, milestone and welcome cards, clan ranks) only counts when the
 -- guildie passing it on could have written it themselves: a made-up copy then gives them nothing they
--- don't already have. Everything else (streamer cards, the raid list and links: each the words of
--- whoever wrote them) passes through anyone. A new kind that carries a right must be listed here.
+-- don't already have. Only the kinds listed OPEN (each the words of whoever wrote them: streamer cards,
+-- the raid list and links) pass through anyone; any other kind, a new one too, needs a manager.
 -- (Reported 15 Dec: a forged copy "from the guild master" could name its sender a manager.)
-local RELAY_RIGHT = { info = "editor", rank = "manager", mgr = "manager", ms = "manager", wel = "manager", clr = "manager" }
+Board.OPEN = { strm = true, rdc = true, rdl = true }
 function Board.CanRelay(k, relayer)
-    local right = RELAY_RIGHT[k]
-    if right == "editor" then return Board.IsEditor(relayer) end
-    if right == "manager" then return Board.IsManager(relayer) end
-    return true
+    if Board.OPEN[k] then return true end
+    if k == "info" then return Board.IsEditor(relayer) end
+    return Board.IsManager(relayer)
 end
 
 local function Take(author, msg, direct, relayer)
@@ -528,16 +527,20 @@ local function Take(author, msg, direct, relayer)
         b.mgr = { mg = mg, by = author, ev = msg.ev, direct = direct or nil }
         return true
     elseif msg.k == "strm" then
-        -- A Streamers moderator's change stands against a copy, unless a moderator passed it on.
+        -- A Streamers moderator's change stands against a copy, unless a moderator passed it on; a copy
+        -- from a moderator carries who changed it (mb), so the change keeps standing for whoever gets it.
         local held = b.streamers[author]
-        if not direct and held and held.mb and not Board.CanModerate(relayer, "strm") then return false end
+        local modCopy = not direct and Board.CanModerate(relayer, "strm")
+        if not direct and held and held.mb and not modCopy then return false end
+        local mbName = type(msg.mb) == "string" and ns.Key(msg.mb) or nil
+        local mb = modCopy and mbName and Board.CanModerate(mbName, "strm") and mbName or nil
         if not Newer(b.streamers[author], msg.ev, direct) then
             -- The owner came back with their old card, but a moderator changed it: tell them.
             if direct and held and held.mb then Board.TellStreamer(author, held) end
             return false
         end
         if msg.x == true then
-            b.streamers[author] = { x = true, ev = msg.ev, direct = direct or nil }
+            b.streamers[author] = { x = true, ev = msg.ev, direct = direct or nil, mb = mb }
             return true
         end
         local tw = Board.CleanTwitch(msg.tw)
@@ -545,7 +548,8 @@ local function Take(author, msg, direct, relayer)
         local old = b.streamers[author]
         local live = msg.live == true
         b.streamers[author] = { tw = tw, when = OneLine(msg.when, 60), about = OneLine(msg.about, 100), live = live or nil,
-            liveAt = live and ((old and old.live and old.liveAt) or GetServerTime()) or nil, ev = msg.ev, direct = direct or nil }
+            liveAt = live and ((old and old.live and old.liveAt) or GetServerTime()) or nil, ev = msg.ev, direct = direct or nil,
+            mb = mb }
         return true
     elseif type(msg.k) == "string" and Board.kinds[msg.k] then
         return Board.kinds[msg.k].take(author, msg, direct) and true or false
@@ -625,7 +629,9 @@ local function Everything(forWhom)
     end
     for name, s in pairs(b.streamers) do
         if ns.Guild.IsMember(name) or name == ns.me then
-            Add(s.x and { t = "BRD", k = "strm", x = true, ev = s.ev } or StreamerMessage(s), name)
+            local m = s.x and { t = "BRD", k = "strm", x = true, ev = s.ev } or StreamerMessage(s)
+            m.mb = s.mb
+            Add(m, name)
         end
     end
     for _, kind in pairs(Board.kinds) do kind.all(Add) end
@@ -639,7 +645,9 @@ ns.Comm.On("REQ", function(msg, from, channel, isSelf)
     if answered[from] and now - answered[from] < 60 then return end
     answered[from] = now
     for _, m in ipairs(Everything(from)) do
-        if not (DevBlocked(m) or (m.o == nil and Board.Testing() and not Board.IsManager(ns.me) and Board.kinds[m.k])) then
+        -- rt: only the kinds that carry a right (asked of a manager as well as the guildie picked).
+        local skip = msg.rt == true and Board.OPEN[m.k]
+        if not skip and not (DevBlocked(m) or (m.o == nil and Board.Testing() and not Board.IsManager(ns.me) and Board.kinds[m.k])) then
             ns.Comm.Send(m, "WHISPER", from, "BULK")
         end
     end
@@ -696,14 +704,20 @@ local function OnlineManager()
     return #list > 0 and list[math.random(#list)] or nil
 end
 
--- Ask one guildie for the whole board (their copies are then accepted for a few minutes). Cards that
--- carry a right only count in a copy from a manager (Board.CanRelay), so a manager online is asked
--- instead of anyone else: they hold everything, the cards included.
+-- Ask one guildie for the whole board (their copies are then accepted for a few minutes). What carries
+-- a right only counts in a copy from a manager (Board.CanRelay), so if they aren't one, an online
+-- manager is asked for just those kinds too (small; the rest stays spread over everyone).
 function Board.Ask(peer)
-    if peer and not Board.IsManager(peer) then peer = OnlineManager() or peer end
     if not peer or peer == ns.me then return end
     asked[peer] = GetTime()
     ns.Comm.Send({ t = "REQ", w = "BRD" }, "WHISPER", peer)
+    if not Board.IsManager(peer) then
+        local m = OnlineManager()
+        if m then
+            asked[m] = GetTime()
+            ns.Comm.Send({ t = "REQ", w = "BRD", rt = true }, "WHISPER", m)
+        end
+    end
 end
 ns.Listen("LOGIN", function() C_Timer.After(50, function() ns.Safe(AskBoard) end) end)
 

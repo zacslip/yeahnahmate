@@ -145,7 +145,8 @@ local own = LogCount("sent my event (", logBefore)
 check(copies == 1 and own == 2, "answered Chilli: 1 copy (Bluey's) and my 2 (" .. copies .. ", " .. own .. ")")
 
 -- 40 s after login we asked Bluey; copies from Bluey count, unasked ones don't.
-local reqs = Sent("REQ", 1, function(m) return m.w == "CAL" end)
+-- (15 Dec: a calendar moderator may also be asked for just the Important events: rt.)
+local reqs = Sent("REQ", 1, function(m) return m.w == "CAL" and m.rt == nil end)
 check(#reqs == 1 and ns.Guild.IsMember(reqs[1]._target), "asked one online guildie for the calendar after login")
 local calPeer = reqs[1]._target
 INJECT("YNM", Msg({ v = 1, t = "EVT", o = "Chilli Heeler", id = 700, ti = "Copy", at = now + 3600, k = "s", ev = now,

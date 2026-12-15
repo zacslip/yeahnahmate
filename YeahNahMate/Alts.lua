@@ -51,8 +51,15 @@ end
 -- Every linked group: name -> the person's main, and main -> all their characters (sorted).
 -- The main is the one the newest record names (all of one account's records name the same one,
 -- unless one is out of date); if none names a character in the group, the first name.
-local function Build()
-    local store = Alts.Store() or {}
+-- firstHand: only records heard from their own character (and mine), not copies: for anything a copy
+-- mustn't be able to tip (the title cards, which can post in guild chat; reported 15 Dec).
+local function Build(firstHand)
+    local all = Alts.Store() or {}
+    local store = all
+    if firstHand then
+        store = {}
+        for name, r in pairs(all) do if r.direct or name == ns.me then store[name] = r end end
+    end
     local person, groups = {}, {}
     local names = {}
     for name in pairs(store) do if Member(name) then names[#names + 1] = name end end
@@ -89,8 +96,15 @@ local function Build()
             end
         end
     end
+    if firstHand then return { person = person, groups = groups } end
     cache = { person = person, groups = groups }
     return cache
+end
+
+-- The person behind a character, from links heard first-hand only (see Build).
+function Alts.FirstHandPerson(name)
+    if not name then return name end
+    return Build(true).person[name] or name
 end
 
 -- The person behind a character: their main's name (the character's own name if not linked).

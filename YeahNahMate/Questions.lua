@@ -367,13 +367,12 @@ end
 Q.LORE_MIN = 3
 local board, boardAt = nil, -1000
 
-local function Board()
-    local now = GetServerTime()
-    if board and now - boardAt < 60 then return board end
+-- firstHand: only questions heard from their askers themselves (or mine), and alt links heard first-hand.
+local function Tally(now, firstHand)
     local store = Q.Store()
     local cards = {}
     for _, q in pairs(store or {}) do
-        if q.x == "done" and not q.stub and q.hp and Visible(q) then
+        if q.x == "done" and not q.stub and q.hp and Visible(q) and (not firstHand or q.direct or q.owner == ns.me) then
             local e = Q.EndTime(q, now) or 0
             if e > now - Q.KEEP then cards[#cards + 1] = { q = q, e = e } end
         end
@@ -383,7 +382,7 @@ local function Board()
         return a.q.owner .. a.q.id < b.q.owner .. b.q.id
     end)
     local pts, reached = {}, {}
-    local Person = ns.Alts.Person
+    local Person = firstHand and ns.Alts.FirstHandPerson or ns.Alts.Person
     for _, c in ipairs(cards) do
         local owner, got = Person(c.q.owner), {}
         for name in pairs(c.q.hp) do
@@ -403,7 +402,13 @@ local function Board()
         return a.name < b.name
     end)
     local lore = list[1] and list[1].n >= Q.LORE_MIN and list[1].name or nil
-    board, boardAt = { list = list, pts = pts, lore = lore }, now
+    return { list = list, pts = pts, lore = lore }
+end
+
+local function Board()
+    local now = GetServerTime()
+    if board and now - boardAt < 60 then return board end
+    board, boardAt = Tally(now, false), now
     return board
 end
 ns.Listen("QUESTIONS", function() board = nil end)
@@ -422,20 +427,11 @@ function Q.Points(name) return Board().pts[ns.Alts.Person(name)] or 0 end
 -- The Lore Master (the person's main), or nil.
 function Q.LoreMaster() return Board().lore end
 
--- Did my own characters earn the title from questions heard from their askers themselves? (As
--- R.EarnedByMe: only those count for firing the title's card, which can post in guild chat.)
+-- Would I hold the title on questions heard first-hand alone (as R.EarnedByMe)? Only then does its card,
+-- which can post in guild chat, fire.
 function Q.EarnedByMe()
-    local mine = {}
-    for _, n in ipairs(ns.Alts.MyCharacters()) do mine[n] = true end
-    local now, n = GetServerTime(), 0
-    for _, q in pairs(Q.Store() or {}) do
-        if q.direct and q.x == "done" and not q.stub and q.hp and not mine[q.owner] and (Q.EndTime(q, now) or 0) > now - Q.KEEP then
-            for name in pairs(q.hp) do
-                if mine[name] and not Q.PostsRemoved(q, name) then n = n + 1; break end
-            end
-        end
-    end
-    return n >= Q.LORE_MIN
+    local lore = Tally(GetServerTime(), true).lore
+    return lore ~= nil and lore == ns.Alts.FirstHandPerson(ns.me)
 end
 
 -- Is this character the Lore Master (or one of their characters)?

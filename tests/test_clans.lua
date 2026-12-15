@@ -137,15 +137,17 @@ local held = B.Store().clr.ev
 before = #SENT
 INJECT("YNM", Msg({ v = 1, t = "HI", ver = ns.VERSION, ra = "Troll", ro = "d", crv = held + 50 }), "WHISPER", "Bluey Heeler")
 Tick(6)
--- (15 Dec) Clan ranks only count in a copy from a manager: with one online they're asked instead.
-local asks, to = 0, nil
-for _, m in ipairs(Sent("REQ", before + 1)) do if m.w == "BRD" then asks = asks + 1; to = m._target end end
-check(asks == 1 and (to == "Bluey Heeler" or B.IsManager(to)),
-    "a newer clan rank version: ask for the board once (that guildie, or a manager) (" .. tostring(to) .. ")")
+-- (15 Dec) Clan ranks only count in a copy from a manager: one online is also asked for those (rt).
+local asks, rts = 0, 0
+for _, m in ipairs(Sent("REQ", before + 1)) do
+    if m.w == "BRD" and m.rt then rts = rts + 1
+    elseif m.w == "BRD" and m._target == "Bluey Heeler" then asks = asks + 1 end
+end
+check(asks == 1 and rts <= 1, "a newer clan rank version: ask that guildie for the board once (and a manager for the cards)")
 INJECT("YNM", Msg({ v = 1, t = "HI", ver = ns.VERSION, ra = "Troll", ro = "d", crv = held + 60 }), "WHISPER", "Bluey Heeler")
 Tick(6)
 asks = 0
-for _, m in ipairs(Sent("REQ", before + 1)) do if m.w == "BRD" then asks = asks + 1 end end
+for _, m in ipairs(Sent("REQ", before + 1)) do if m.w == "BRD" and not m.rt then asks = asks + 1 end end
 check(asks == 1, "only once")
 
 -- Departed guildies' race and roles go after a full roster read.
