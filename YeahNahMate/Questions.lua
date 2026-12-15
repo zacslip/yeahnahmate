@@ -372,9 +372,15 @@ local function Tally(now, firstHand)
     local store = Q.Store()
     local cards = {}
     for _, q in pairs(store or {}) do
-        if q.x == "done" and not q.stub and q.hp and Visible(q) and (not firstHand or q.direct or q.owner == ns.me) then
-            local e = Q.EndTime(q, now) or 0
-            if e > now - Q.KEEP then cards[#cards + 1] = { q = q, e = e } end
+        -- First-hand: the helpers in the asker's own "done" (fhHp, which no copy can overwrite), or mine.
+        local hp, e
+        if not firstHand or q.owner == ns.me then
+            if q.x == "done" and q.hp then hp, e = q.hp, Q.EndTime(q, now) or 0 end
+        elseif q.fhHp then
+            hp, e = q.fhHp, q.fhAt or 0
+        end
+        if hp and not q.stub and Visible(q) then
+            if e > now - Q.KEEP then cards[#cards + 1] = { q = q, e = e, hp = hp } end
         end
     end
     table.sort(cards, function(a, b)
@@ -385,7 +391,7 @@ local function Tally(now, firstHand)
     local Person = firstHand and ns.Alts.FirstHandPerson or ns.Alts.Person
     for _, c in ipairs(cards) do
         local owner, got = Person(c.q.owner), {}
-        for name in pairs(c.q.hp) do
+        for name in pairs(c.hp) do
             local who = Person(name)
             if who ~= owner and not got[who] and (name == ns.me or ns.Guild.IsMember(name)) and not Q.PostsRemoved(c.q, name) then
                 got[who] = true
@@ -411,6 +417,13 @@ local function Board()
     board, boardAt = Tally(now, false), now
     return board
 end
+
+-- Records saved before 0.39.1 have no fhHp: take the helpers of done questions heard from their asker.
+ns.Listen("LOGIN", function()
+    for _, q in pairs(Q.Store() or {}) do
+        if q.fhHp == nil and q.direct and q.x == "done" and q.hp then q.fhHp, q.fhAt = q.hp, q.endAt or q.ev end
+    end
+end)
 ns.Listen("QUESTIONS", function() board = nil end)
 ns.Listen("ROSTER", function() board = nil end)
 ns.Listen("ALTS", function() board = nil end)
@@ -642,6 +655,8 @@ local function TakeQuestion(owner, msg, direct)
         end
         q.x, q.ev, q.direct, q.endAt = msg.x, msg.ev, direct or nil, math.min(msg.ev, now)
         q.hp = msg.x == "done" and CleanHelpers(msg.hp, owner) or nil
+        -- The helpers in the asker's own message, kept apart from copies (as Requests' fhMk).
+        if direct then q.fhHp, q.fhAt = q.hp, q.hp and q.endAt or nil end
         q.stub, q.hay = nil, nil
         store[key] = q
         return true, not old
@@ -667,6 +682,7 @@ local function TakeQuestion(owner, msg, direct)
     q.at = type(msg.at) == "number" and math.min(msg.at, now) or (old and old.at) or now
     q.u = math.min(msg.u, q.at + Q.OPEN, now + Q.OPEN)
     q.ev, q.x, q.hp, q.direct, q.stub, q.hay = msg.ev, nil, nil, direct or nil, nil, nil
+    if direct then q.fhHp, q.fhAt = nil, nil end
     store[key] = q
     return true, not old
 end

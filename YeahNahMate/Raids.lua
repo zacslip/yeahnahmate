@@ -181,7 +181,8 @@ function Raids.Size(e) local r = Raids.Info(e); return r and r.size or MAX_IN en
 function Raids.LeaderOf(e) return e and (e.ld or e.owner) or nil end
 function Raids.CanLead(e, name)
     name = name or ns.me
-    return e ~= nil and not e.x and (e.owner == name or (e.ld ~= nil and e.ld == name))
+    -- A leader named only in a member's copy (ldCopy, Calendar.lua) isn't trusted to lead.
+    return e ~= nil and not e.x and (e.owner == name or (e.ld ~= nil and e.ld == name and not e.ldCopy))
 end
 
 local function Store() return Cal().Store() end
@@ -314,7 +315,7 @@ ns.Comm.On("RLU", function(msg, from, channel, isSelf)
     local owner = type(msg.o) == "string" and ns.Key(msg.o) or nil
     local e = owner and type(msg.id) == "number" and Store() and Store()[owner .. ":" .. msg.id]
     if not e or e.x or e.k ~= "r" then return end
-    if from ~= e.owner and from ~= e.ld then
+    if from ~= e.owner and (from ~= e.ld or e.ldCopy) then
         ns.Log("dropped: a raid lineup from " .. from .. ", who doesn't lead that raid")
         return
     end

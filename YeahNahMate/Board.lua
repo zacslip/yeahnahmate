@@ -528,7 +528,8 @@ local function Take(author, msg, direct, relayer)
         return true
     elseif msg.k == "strm" then
         -- A Streamers moderator's change stands against a copy, unless a moderator passed it on; a copy
-        -- from a moderator carries who changed it (mb), so the change keeps standing for whoever gets it.
+        -- from a moderator carries who changed it (mb) and is kept as the moderator's own word (as
+        -- TakeModStreamer does), so it stands against the owner's old card too.
         local held = b.streamers[author]
         local modCopy = not direct and Board.CanModerate(relayer, "strm")
         if not direct and held and held.mb and not modCopy then return false end
@@ -540,7 +541,7 @@ local function Take(author, msg, direct, relayer)
             return false
         end
         if msg.x == true then
-            b.streamers[author] = { x = true, ev = msg.ev, direct = direct or nil, mb = mb }
+            b.streamers[author] = { x = true, ev = msg.ev, direct = (direct or mb) and true or nil, mb = mb }
             return true
         end
         local tw = Board.CleanTwitch(msg.tw)
@@ -548,8 +549,8 @@ local function Take(author, msg, direct, relayer)
         local old = b.streamers[author]
         local live = msg.live == true
         b.streamers[author] = { tw = tw, when = OneLine(msg.when, 60), about = OneLine(msg.about, 100), live = live or nil,
-            liveAt = live and ((old and old.live and old.liveAt) or GetServerTime()) or nil, ev = msg.ev, direct = direct or nil,
-            mb = mb }
+            liveAt = live and ((old and old.live and old.liveAt) or GetServerTime()) or nil, ev = msg.ev,
+            direct = (direct or mb) and true or nil, mb = mb }
         return true
     elseif type(msg.k) == "string" and Board.kinds[msg.k] then
         return Board.kinds[msg.k].take(author, msg, direct) and true or false
@@ -642,8 +643,9 @@ local answered = {}
 ns.Comm.On("REQ", function(msg, from, channel, isSelf)
     if isSelf or channel ~= "WHISPER" or msg.w ~= "BRD" then return end
     local now = GetTime()
-    if answered[from] and now - answered[from] < 60 then return end
-    answered[from] = now
+    local tag = msg.rt == true and (from .. ":rt") or from        -- a full ask isn't held up by a small one
+    if answered[tag] and now - answered[tag] < 60 then return end
+    answered[tag] = now
     for _, m in ipairs(Everything(from)) do
         -- rt: only the kinds that carry a right (asked of a manager as well as the guildie picked).
         local skip = msg.rt == true and Board.OPEN[m.k]
@@ -694,6 +696,7 @@ local function AskBoard()
     Board.Ask(peers[math.random(#peers)])
 end
 
+local askedRt = -math.huge
 -- An online guildie with the addon who's the guild master or a manager, if any.
 local function OnlineManager()
     local list = {}
@@ -711,9 +714,10 @@ function Board.Ask(peer)
     if not peer or peer == ns.me then return end
     asked[peer] = GetTime()
     ns.Comm.Send({ t = "REQ", w = "BRD" }, "WHISPER", peer)
-    if not Board.IsManager(peer) then
+    if not Board.IsManager(peer) and GetTime() - askedRt > 60 then
         local m = OnlineManager()
         if m then
+            askedRt = GetTime()
             asked[m] = GetTime()
             ns.Comm.Send({ t = "REQ", w = "BRD", rt = true }, "WHISPER", m)
         end

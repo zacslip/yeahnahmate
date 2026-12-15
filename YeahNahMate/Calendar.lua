@@ -298,6 +298,7 @@ function Cal.Save(key, fields)
         TakePlace(e, fields)
         if e.k == "r" then ns.Raids.Take(e, fields, true) end
         e.v, e.direct, e.md = math.max(now, (e.v or 0) + 1), true, ns.me
+        e.imCopy, e.ldCopy = nil, nil              -- a moderator's own edit: what's set now is theirs
         if RealMod() then
             local m = FullMessage(e)
             m.t, m.o = "EVM", e.owner
@@ -431,21 +432,14 @@ local function TakeEvent(owner, msg, direct, relayer)
     local modCopy = not direct and ns.Board.CanModerate(relayer, "cal")
     local trustIm = (direct and ns.Board.CanModerate(owner, "cal")) or (modCopy and msg.ic ~= true)
     local trustLd = direct or (modCopy and msg.lc ~= true)
+    -- The same version from someone trusted, after a member's copy: take it whole (not just its flags:
+    -- the member's copy of that version could have had a made-up time or title), which confirms it.
+    if not newer and old and not old.x and msg.x ~= true and msg.ev == old.v and (
+        (trustIm and (old.imCopy or (msg.im ~= nil and CleanIm(msg.im) ~= (old.im or 0)) or (msg.an ~= nil and (msg.an == true) ~= (old.an == true))))
+        or (trustLd and old.ldCopy)) then
+        newer = true
+    end
     local kept = false
-    -- The same version from someone trusted, after a member's copy: confirm (or settle) the flags.
-    if not newer and trustIm and old and not old.x and msg.x ~= true and msg.ev == old.v
-        and (msg.im ~= nil or msg.an ~= nil) then
-        local im, an = CleanIm(msg.im) or old.im or 0, msg.an == true or nil
-        if im ~= (old.im or 0) or an ~= old.an or old.imCopy then
-            old.im, old.an, old.imCopy = im, an, nil
-            kept = true
-        end
-    end
-    if not newer and trustLd and old and old.ldCopy and msg.ev == old.v and old.k == "r" then
-        ns.Raids.Take(old, msg, true)
-        old.ldCopy = nil
-        kept = true
-    end
     if newer then
         if msg.x == true then
             old = old or { owner = owner, id = msg.id, rs = {} }
@@ -600,6 +594,7 @@ ns.Comm.On("EVM", function(msg, from, channel, isSelf)
     TakePlace(e, msg)
     if e.k == "r" then ns.Raids.Take(e, msg, true) end
     e.v, e.direct, e.md, e.x = msg.ev, true, from, nil
+    e.imCopy, e.ldCopy = nil, nil                  -- a moderator's own edit confirms what it sets
     store[key] = e
     if owner == ns.me then ns.Print(string.format(L.CAL_EDITED_MINE, from, title)) end
     Changed()

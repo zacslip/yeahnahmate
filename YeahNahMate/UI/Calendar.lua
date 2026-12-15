@@ -530,7 +530,8 @@ local function LoadForm(p)
         f.need = { t = e.nt > 0 and e.nt or 1, h = e.nh > 0 and e.nh or 1, d = e.nd > 0 and e.nd or 3 }
         f.weekly = e.w and true or false
         f.notify = not e.mute
-        f.im, f.an = e.im or 0, e.an and true or false
+        -- Flags from a member's copy (unconfirmed) aren't offered: saving would send them as a moderator's.
+        if e.imCopy then f.im, f.an = 0, false else f.im, f.an = e.im or 0, e.an and true or false end
         f.title:SetText(e.title)
         f.note:SetText(e.note or "")
         local pl, pm = ns.Calendar.Place(e)

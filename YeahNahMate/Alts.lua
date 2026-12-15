@@ -30,12 +30,12 @@ function Alts.Store()
     return g.alts
 end
 
-local cache = nil
+local cache, fhCache = nil, nil
 local function Changed()
-    cache = nil
+    cache, fhCache = nil, nil
     ns.Fire("ALTS")
 end
-ns.Listen("ROSTER", function() cache = nil end)
+ns.Listen("ROSTER", function() cache, fhCache = nil, nil end)
 
 local function Member(name) return name == ns.me or ns.Guild.IsMember(name) end
 
@@ -96,7 +96,10 @@ local function Build(firstHand)
             end
         end
     end
-    if firstHand then return { person = person, groups = groups } end
+    if firstHand then
+        fhCache = { person = person, groups = groups }
+        return fhCache
+    end
     cache = { person = person, groups = groups }
     return cache
 end
@@ -104,7 +107,7 @@ end
 -- The person behind a character, from links heard first-hand only (see Build).
 function Alts.FirstHandPerson(name)
     if not name then return name end
-    return Build(true).person[name] or name
+    return (fhCache or Build(true)).person[name] or name
 end
 
 -- The person behind a character: their main's name (the character's own name if not linked).

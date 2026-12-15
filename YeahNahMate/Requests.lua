@@ -236,9 +236,15 @@ local board, boardAt = nil, -1000
 local function Tally(now, firstHand)
     local done = {}
     for _, r in pairs(R.Store() or {}) do
-        if r.x == "done" and r.mk and (r.owner == ns.me or ns.Guild.IsMember(r.owner)) and (not firstHand or r.mkDirect) then
-            local e = R.EndTime(r, now) or 0
-            if e > now - R.KEEP_LOG then done[#done + 1] = { r = r, e = e } end
+        -- First-hand: the makers in the poster's own "done" (fhMk, which no copy can overwrite), or mine.
+        local mk, e
+        if not firstHand or r.owner == ns.me then
+            if r.x == "done" and r.mk then mk, e = r.mk, R.EndTime(r, now) or 0 end
+        elseif r.fhMk then
+            mk, e = r.fhMk, r.fhAt or 0
+        end
+        if mk and (r.owner == ns.me or ns.Guild.IsMember(r.owner)) then
+            if e > now - R.KEEP_LOG then done[#done + 1] = { r = r, e = e, mk = mk } end
         end
     end
     table.sort(done, function(a, b)
@@ -251,7 +257,7 @@ local function Tally(now, firstHand)
     for _, d in ipairs(done) do
         local owner = Person(d.r.owner)
         local got = {}
-        for name in pairs(d.r.mk) do
+        for name in pairs(d.mk) do
             local who = Person(name)
             if who ~= owner and not got[who] and (name == ns.me or ns.Guild.IsMember(name)) then
                 got[who] = true
@@ -277,6 +283,13 @@ local function Board()
     board, boardAt = Tally(now, false), now
     return board
 end
+
+-- Records saved before 0.39.1 have no fhMk: take the makers of done requests heard from their poster.
+ns.Listen("LOGIN", function()
+    for _, r in pairs(R.Store() or {}) do
+        if r.fhMk == nil and r.direct and r.x == "done" and r.mk then r.fhMk, r.fhAt = r.mk, r.endAt or r.ev end
+    end
+end)
 ns.Listen("REQUESTS", function() board = nil end)
 ns.Listen("ROSTER", function() board = nil end)
 ns.Listen("ALTS", function() board = nil end)
@@ -294,10 +307,9 @@ function R.Points(name) return Board().pts[ns.Alts.Person(name)] or 0 end
 -- The Crafty Bugger (the person's main), or nil.
 function R.CraftyBugger() return Board().top end
 
--- Would I hold the title on records heard first-hand alone? A copy can't prove who wrote it, and the
--- title's card can post in guild chat from my character, so only then does it fire (Milestones.lua;
--- reported 15 Dec).
--- Am I top on the first-hand records alone (Tally)? Copies can't add points for me or take a rival's.
+-- Would I hold the title on records heard first-hand alone (Tally)? A copy can't prove who wrote it,
+-- and the title's card can post in guild chat from my character, so only then does it fire
+-- (Milestones.lua; reported 15 Dec). Copies can't add points for me or take a rival's (fhMk).
 function R.EarnedByMe()
     local top = Tally(GetServerTime(), true).top
     return top ~= nil and top == ns.Alts.FirstHandPerson(ns.me)
@@ -368,7 +380,6 @@ function R.Finish(key, how, makers)
             if n < MAX_MAKERS and name ~= ns.me and ns.Guild.IsMember(name) and not mk[name] then mk[name] = true; n = n + 1 end
         end
         r.mk = next(mk) and mk or nil
-        r.mkDirect = r.mk and true or nil
     end
     ns.Comm.Send({ t = "RQ", id = r.id, ev = r.ev, x = r.x, mk = MakerList(r) }, "GUILD")
     Changed()
@@ -437,7 +448,11 @@ local function Take(owner, msg, direct, relayer)
         -- The same "done" without who made it (heard by 0.11 before updating): take the makers.
         if not newer and old.x == "done" and msg.x == "done" and old.ev == msg.ev and not old.mk then
             local mk = ReadMakers(owner, msg)
-            if mk then old.mk, old.mkDirect = mk, direct or nil; return true end
+            if mk then
+                old.mk = mk
+                if direct then old.fhMk, old.fhAt = mk, old.endAt or old.ev end
+                return true
+            end
         end
         if not newer then
             -- Still merge who's on it from a copy.
@@ -476,7 +491,9 @@ local function Take(owner, msg, direct, relayer)
         end
         r.x, r.ev, r.direct, r.endAt = msg.x, msg.ev, direct or nil, math.min(msg.ev, now)
         r.mk = ReadMakers(owner, msg)
-        r.mkDirect = (direct and r.mk) and true or nil     -- makers in the poster's own message (titles)
+        -- The makers in the poster's own message, kept apart: a copy can't add to them or take them away
+        -- (the title cards count only these; reported 15 Dec).
+        if direct then r.fhMk, r.fhAt = r.mk, r.mk and r.endAt or nil end
         local rm = msg.x == "cancel" and type(msg.rm) == "string" and ns.Key(msg.rm) or nil
         if rm and ns.Board.CanModerate(rm, "prof") and (direct or ns.Board.CanModerate(relayer, "prof")) then r.rm = rm end
         store[key] = r
@@ -509,7 +526,8 @@ local function Take(owner, msg, direct, relayer)
     r.rid, r.it, r.note = rid, it, Clean(msg.note, MAX_NOTE)
     r.n = math.max(1, math.min(20, math.floor(tonumber(msg.n) or 1)))
     r.u = math.min(msg.u, now + R.LASTS)
-    r.ev, r.x, r.direct, r.mk, r.mkDirect = msg.ev, nil, direct or nil, nil, nil
+    r.ev, r.x, r.direct, r.mk = msg.ev, nil, direct or nil, nil
+    if direct then r.fhMk, r.fhAt = nil, nil end
     if type(msg.cl) == "table" then
         for _, name in ipairs(msg.cl) do
             name = type(name) == "string" and ns.Key(name)

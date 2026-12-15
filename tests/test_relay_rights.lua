@@ -217,3 +217,48 @@ INJECT("YNM", Msg({ v = 1, t = "RQ", o = "Chilli Heeler", id = 24, it = "Bolt of
 Tick(61)
 check(R.CraftyBugger() == "Ned Jones" and not R.EarnedByMe(),
     "forged copies make me top on everything held, but not on first-hand records: no card (" .. tostring(R.CraftyBugger()) .. ")")
+
+-- 9. Third review (15 Dec).
+-- A leader named only in a member's copy can't send the lineup.
+local e8b = store["Bluey Heeler:8"]
+local lvBefore = e8b.lv
+INJECT("YNM", Msg({ v = 1, t = "RLU", o = "Bluey Heeler", id = 8, ln = { "Bingo Heeler" }, lv = GetServerTime() }), "GUILD", "Bingo Heeler")
+Tick(1)
+check(store["Bluey Heeler:8"].lv == lvBefore, "a leader named only in a copy can't change the raid's lineup")
+-- A member's copy of an Important event at version V with a made-up time; the moderator's real copy of V
+-- replaces it whole, not just its flags.
+local real = now + 5 * 3600
+INJECT("YNM", Msg({ v = 1, t = "EVT", o = "Boss Hogg", id = 12, ti = "FAKE TIME", at = now + 600, k = "o", im = 1, ev = now }),
+    "WHISPER", "Bingo Heeler")
+Tick(1)
+Cal.AskModerator("Bluey Heeler")
+INJECT("YNM", Msg({ v = 1, t = "EVT", o = "Boss Hogg", id = 12, ti = "Officer meeting", at = real, k = "o", im = 1, ev = now }),
+    "WHISPER", "Bluey Heeler")
+Tick(1)
+local e12 = store["Boss Hogg:12"]
+check(e12.title == "Officer meeting" and e12.at == real and Cal.IsImportant(e12),
+    "a moderator's copy of the same version replaces a member's made-up one whole")
+-- A moderator's edit confirms flags that came from a copy.
+INJECT("YNM", Msg({ v = 1, t = "EVT", o = "Chilli Heeler", id = 13, ti = "Chilli's thing", at = at, k = "o", im = 1, ev = now }),
+    "WHISPER", "Bingo Heeler")
+Tick(1)
+check(store["Chilli Heeler:13"].imCopy, "flags from a member's copy are marked")
+INJECT("YNM", Msg({ v = 1, t = "EVM", o = "Chilli Heeler", id = 13, ti = "Chilli's thing", at = at, k = "o", im = 1, ev = now + 5 }),
+    "GUILD", "Bluey Heeler")
+Tick(1)
+check(Cal.IsImportant(store["Chilli Heeler:13"]), "a moderator's edit confirms them")
+-- A forged copy can't take a rival's first-hand points away (it can only add a later version).
+B.Ask("Bingo Heeler")
+INJECT("YNM", Msg({ v = 1, t = "RQ", o = "Chilli Heeler", id = 41, it = "Bolt of Silk", n = 1, x = "cancel", ev = now + 50 }),
+    "WHISPER", "Bingo Heeler")
+Tick(61)
+check(R.Store()["Chilli Heeler:41"].x == "cancel" and R.Store()["Chilli Heeler:41"].fhMk ~= nil and not R.EarnedByMe(),
+    "a forged later copy doesn't erase the poster's first-hand makers")
+-- A Streamers moderator's change, from a moderator's copy, stands against the owner's old card.
+B.Ask("Bluey Heeler")
+INJECT("YNM", Msg({ v = 1, t = "BRD", o = "Chilli Heeler", k = "strm", x = true, mb = "Bluey Heeler", ev = now + 30 }),
+    "WHISPER", "Bluey Heeler")
+Tick(1)
+INJECT("YNM", Msg({ v = 1, t = "BRD", k = "strm", tw = "old_card", ev = now + 5 }), "GUILD", "Chilli Heeler")
+Tick(1)
+check(B.Store().streamers["Chilli Heeler"].x == true, "a moderator's removal from a moderator's copy stands against the owner's old card")
