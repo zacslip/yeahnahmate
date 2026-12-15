@@ -201,6 +201,8 @@ local function SetBadge(b, n, colour)
     b.bg:SetVertexColor(colour[1], colour[2], colour[3], 1)
 end
 PT.GREEN_BG, PT.YELLOW_BG = GREEN_BG, YELLOW_BG
+-- Shared with the Looking For Group tab (UI/LFGTab.lua): copying their look, our badges.
+PT.CopyTexture, PT.CopyPoints, PT.MakeBadge, PT.SetBadge, PT.GOLD_BG = CopyTexture, CopyPoints, MakeBadge, SetBadge, GOLD_BG
 
 ---------------------------------------------------------------------------------------------------
 -- The tab

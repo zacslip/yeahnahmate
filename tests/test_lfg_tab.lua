@@ -1,0 +1,75 @@
+-- Our tab on the game's Looking For Group window (15 Dec, step 1): made when their window loads, placed under
+-- the lowest tab in their column (another addon's included), a badge counting the guild's open dungeon groups
+-- at my level (not mine), the tooltip listing them with who they're still looking for, a click opening our
+-- Dungeons tab.
+YeahNahMateDB = nil
+local ns = LoadAddon("YeahNahMate", "YeahNahMate")
+LOGGED_IN = true
+FireEvent("PLAYER_LOGIN")
+local Ser = LibStub("AceSerializer-3.0")
+local function Msg(t) return Ser:Serialize(t) end
+ns.settings.sharePosition, ns.settings.shareProfessions = false, false
+Tick(15)
+local LT = ns.LFGTab
+FAKE.level = 25
+
+FireEvent("ADDON_LOADED", "Blizzard_GroupFinder_VanillaStyle")
+check(LT.Tab() == nil, "no tab before their window exists")
+
+-- Their window: Listing, Browsing, Who tabs 57 apart past the right edge; another addon's tab under them.
+local function At(f, left, top, h)
+    f._left, f._top, f._bottom = left, top, top - (h or 54)
+    f.GetBottom = function(self) return self._bottom end
+    f.GetWidth = function() return 55 end
+    return f
+end
+local win = CreateFrame("Frame", "LFGParentFrame", UIParent)
+At(win, 100, 700, 535)
+win.ListingTab = At(CreateFrame("Frame", nil, win), 557, 641)
+win.BrowsingTab = At(CreateFrame("Frame", nil, win), 557, 583)
+win.WhoListingTab = At(CreateFrame("Frame", nil, win), 557, 527)
+local other = At(CreateFrame("Frame", nil, win), 557, 471)
+win.GetChildren = function() return win.ListingTab, win.BrowsingTab, win.WhoListingTab, other end
+
+FireEvent("ADDON_LOADED", "Blizzard_GroupFinder_VanillaStyle")
+local tab = LT.Tab()
+check(tab ~= nil and tab:GetParent() == win, "the tab is made on their window")
+local p, rel, _, x, y = unpack(tab._pt)
+check(rel == win and p == "TOPLEFT" and x == 457 and y == -(700 - 417 + 2), "placed under the other addon's tab, lined up ("
+    .. tostring(x) .. "," .. tostring(y) .. ")")
+other:Hide()
+LT.Place()
+p, rel, _, x, y = unpack(tab._pt)
+check(y == -(700 - 473 + 2), "with it gone, under their Who tab (" .. tostring(y) .. ")")
+check(not tab.badge:IsShown(), "no badge with no groups")
+
+-- Groups: one at my level (Shadowfang Keep 20-30), one far off (Scholomance), my own.
+local now = GetServerTime()
+INJECT("YNM", Msg({ v = 1, t = "GRP", id = 77, d = "sfk", me = "t", nt = 1, nh = 1, nd = 3, ht = 1, hh = 0, hd = 0,
+    wt = 0, wh = 1, wd = 2, ps = 2, note = "", u = now + 3600 }), "GUILD", "Chilli Heeler")
+INJECT("YNM", Msg({ v = 1, t = "GRP", id = 78, d = "scholo", me = "t", nt = 1, nh = 1, nd = 3, ht = 1, hh = 0, hd = 0,
+    wt = 0, wh = 1, wd = 3, ps = 1, note = "", u = now + 3600 }), "GUILD", "Bingo Heeler")
+Tick(1)
+local c = LT.Counts()
+check(c.count == 1 and c.others == 1 and c.groups[1].d == "sfk", "one at my level, one at another")
+check(tab.badge:IsShown() and tab.badge.text:GetText() == "1", "the badge says 1")
+ns.Dungeons.Post("sfk", "d", { t = 1, h = 0, d = 0 }, "")
+Tick(1)
+check(LT.Counts().count == 1 and tab.badge.text:GetText() == "1", "my own group isn't counted")
+
+-- The tooltip lists the group with who it still wants; the click opens our Dungeons tab.
+local tip = {}
+GameTooltip.SetText = function(_, t) tip[#tip + 1] = t end
+GameTooltip.AddLine = function(_, t) tip[#tip + 1] = t end
+GameTooltip.AddDoubleLine = function(_, a, b) tip[#tip + 1] = a .. " = " .. b end
+tab:GetScript("OnEnter")(tab)
+local lines = table.concat(tip, " | ")
+check(lines:find("Guild dungeon groups", 1, true) and lines:find("1 open at your level", 1, true), "tooltip: title and count (" .. lines .. ")")
+check(lines:find("Shadowfang Keep", 1, true) and lines:find("1 healer, 2 dps", 1, true), "tooltip: the dungeon and who it still wants")
+check(lines:find("1 more at another level", 1, true), "tooltip: the others")
+local opened
+local realOpen = ns.UI.Open
+ns.UI.Open = function(k) opened = k end
+tab:GetScript("OnClick")(tab)
+ns.UI.Open = realOpen
+check(opened == "dungeons", "click opens our Dungeons tab")
