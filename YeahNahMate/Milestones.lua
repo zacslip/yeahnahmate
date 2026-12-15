@@ -289,6 +289,10 @@ ns.Listen("HI_IN", function(msg, from)
             if msg.msh ~= MS.Hash() then ns.Safe(Board.Ask, from) end
         end)
     end
+    -- A manager sends the cards they wrote themselves (as their own messages, which always count).
+    if Board.IsManager(ns.me) then
+        C_Timer.After(3 + math.random() * 5, function() ns.Safe(Board.PushMine, from) end)
+    end
 end)
 
 Board.kinds.wel = {

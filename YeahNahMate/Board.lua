@@ -656,6 +656,19 @@ ns.Comm.On("REQ", function(msg, from, channel, isSelf)
     end
 end)
 
+-- Send someone the cards that carry a right (Board.kinds) that I wrote myself, as my own messages: they
+-- count whatever the guildie in between, so a manager hearing a hello whose cards differ sends them
+-- (copies of them only count from a manager now, and the one asked may have missed the change too).
+local pushed = {}
+function Board.PushMine(to)
+    if not to or to == ns.me or (ns.Sim and ns.Sim.IsFake(to)) then return end
+    if pushed[to] and GetTime() - pushed[to] < 600 then return end
+    pushed[to] = GetTime()
+    for _, m in ipairs(Everything(to)) do
+        if m.o == nil and Board.kinds[m.k] and not Board.OPEN[m.k] and not DevBlocked(m) then Send(m, "WHISPER", to) end
+    end
+end
+
 -- A guildie who just logged in gets my own card (and the guild info if I wrote it) from me.
 ns.Listen("HI_IN", function(msg, from)
     if msg.ask ~= true or (ns.Sim and ns.Sim.IsFake(from)) then return end

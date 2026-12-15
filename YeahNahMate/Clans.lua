@@ -443,6 +443,13 @@ ns.Listen("HI_IN", function(msg, from)
         askedRanks = true
         C_Timer.After(5, function() if msg.crv > RankVersion() then ns.Safe(ns.Board.Ask, from) end end)
     end
+    -- A manager who wrote newer clan ranks than this guildie holds sends them (their own message counts).
+    if type(msg.crv) == "number" and msg.crv < RankVersion() and ns.Board.IsManager(ns.me) then
+        local b = Board()
+        if b and b.clr and b.clr.by == ns.me then
+            C_Timer.After(3 + math.random() * 5, function() ns.Safe(ns.Board.PushMine, from) end)
+        end
+    end
     -- Older versions say nothing about race or roles: keep what we hold.
     if msg.ra == nil and msg.ro == nil then return end
     Take(from, msg.ra, msg.ro)
