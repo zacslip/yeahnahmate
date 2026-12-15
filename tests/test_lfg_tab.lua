@@ -41,6 +41,15 @@ other:Hide()
 LT.Place()
 p, rel, _, x, y = unpack(tab._pt)
 check(y == -(700 - 473 + 2), "with it gone, under their Who tab (" .. tostring(y) .. ")")
+-- Another addon's tab hung under ours doesn't count, or both would walk down the window (review, 15 Dec).
+local hanger = At(CreateFrame("Frame", nil, win), 557, 415)
+hanger.GetNumPoints = function() return 1 end
+hanger.GetPoint = function() return "TOPLEFT", tab, "BOTTOMLEFT", 0, -2 end
+win.GetChildren = function() return win.ListingTab, win.BrowsingTab, win.WhoListingTab, other, hanger end
+LT.Place()
+p, rel, _, x, y = unpack(tab._pt)
+check(y == -(700 - 473 + 2), "a tab hung under ours doesn't move ours (" .. tostring(y) .. ")")
+hanger:Hide()
 check(not tab.badge:IsShown(), "no badge with no groups")
 
 -- Groups: one at my level (Shadowfang Keep 20-30), one far off (Scholomance), my own.
@@ -93,7 +102,8 @@ check(not panel:IsShown() and not tab.selected:IsShown(), "clicking our tab agai
 check(LT.DungeonFor("Dire Maul (North)") == "dmn" and LT.DungeonFor("Stratholme (Main Gate)") == "strat"
     and LT.DungeonFor("The Shaper's Terrace") == "shaper" and LT.DungeonFor("Scarlet Monastery - Graveyard") == "smgy"
     and LT.DungeonFor("Shadowfang Keep") == "sfk", "their activity names match our dungeons")
-local ACT = { [1] = { fullName = "Shadowfang Keep", maxNumPlayers = 5 }, [2] = { fullName = "Dire Maul (North)", maxNumPlayers = 5 } }
+local ACT = { [1] = { fullName = "Shadowfang Keep", maxNumPlayers = 5 }, [2] = { fullName = "Dire Maul (North)", maxNumPlayers = 5 },
+    [3] = { fullName = "Molten Core", maxNumPlayers = 40, minLevelSuggestion = 1, maxLevelSuggestion = 60 } }
 local RES = {
     [11] = { leaderName = "Bluey Heeler", numMembers = 1, numGuildMates = 0, activityIDs = { 1 } },        -- guildie, solo
     [12] = { leaderName = "Stranger Danger", numMembers = 3, numGuildMates = 1, activityIDs = { 2 } },     -- a guildie in it, too high
@@ -101,6 +111,7 @@ local RES = {
     [14] = { leaderName = "Bandit Heeler", numMembers = 2, numGuildMates = 0, isDelisted = true, activityIDs = { 1 } },
     [15] = { leaderName = "Ned Jones", numMembers = 2, numGuildMates = 1, hasSelf = true, activityIDs = { 1 } }, -- mine
     [16] = { leaderName = "Chilli Heeler", numMembers = 2, numGuildMates = 0, activityIDs = { 1 } },       -- posted in ours too
+    [17] = { leaderName = "Bandit Heeler", numMembers = 8, numGuildMates = 2, activityIDs = { 3 } },       -- a raid, not a dungeon
 }
 C_LFGList = {
     GetSearchResults = function() local ids = {} for id in pairs(RES) do ids[#ids + 1] = id end return #ids, ids end,
@@ -127,6 +138,8 @@ check(lines:find("In the group finder", 1, true) and lines:find("Bluey", 1, true
     "tooltip: the finder's guildie (" .. lines .. ")")
 RES[11].isDelisted = true
 FireEvent("LFG_LIST_SEARCH_RESULT_UPDATED", 11)
+FireEvent("LFG_LIST_SEARCH_RESULT_UPDATED", 12)
+Tick(1)
 check(LT.Counts().count == 1 and tab.badge.text:GetText() == "1", "delisted: gone from the count")
 RES[11].isDelisted = nil
 FireEvent("LFG_LIST_SEARCH_RESULTS_RECEIVED")

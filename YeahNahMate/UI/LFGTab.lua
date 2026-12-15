@@ -86,24 +86,20 @@ local function ReadResult(api, id)
                 members = ns.Public(info.numMembers, "number") or 1 }
     r.solo = r.members <= 1
     local ids = type(info.activityIDs) == "table" and info.activityIDs or { info.activityID }
-    local me = UnitLevel("player") or 1
     for _, aid in ipairs(ids) do
         local a = ApiCall(api.GetActivityInfoTable, aid)
         if type(a) == "table" then
             local name = ns.Public(a.fullName, "string") or ns.Public(a.shortName, "string")
+            -- Dungeons only: a raid, quest or PvP listing isn't one of ours (review, 15 Dec).
             local key = DungeonFor(name)
-            local lo = ns.Public(a.minLevelSuggestion or a.minLevel, "number")
-            local hi = ns.Public(a.maxLevelSuggestion or a.maxLevel, "number")
-            local here
-            if key then here = ns.Dungeons.AtMyLevel(key)
-            elseif lo and hi and hi > 0 then here = me >= lo - 2 and me <= hi end
-            if not r.name or (here and not r.at) then
-                r.name, r.d, r.at = key and ns.Dungeons.Name(key) or name, key, here
-                r.max = ns.Public(a.maxNumPlayers, "number") or (key and ns.Dungeons.Size(key))
+            local here = key and ns.Dungeons.AtMyLevel(key)
+            if key and (not r.d or (here and not r.at)) then
+                r.name, r.d, r.at = ns.Dungeons.Name(key), key, here
+                r.max = ns.Public(a.maxNumPlayers, "number") or ns.Dungeons.Size(key)
             end
         end
     end
-    r.name = r.name or "?"
+    if not r.d then return nil end
     r.max = r.max or 5
     return r
 end
@@ -180,6 +176,20 @@ LT.Wanted = Wanted
 ---------------------------------------------------------------------------------------------------
 -- The tab
 
+-- Is f anchored (directly or through a few frames) to ours? Another addon's tab hung under ours mustn't
+-- count, or ours would move under it, it would follow, and both walk down the window (review, 15 Dec).
+local function HangsOnOurs(f, depth)
+    if depth > 4 or type(f) ~= "table" or type(f.GetNumPoints) ~= "function" then return false end
+    local ok, n = pcall(f.GetNumPoints, f)
+    for i = 1, ok and ns.Public(n, "number") or 0 do
+        local got, _, rel = pcall(f.GetPoint, f, i)
+        if got and rel ~= nil then
+            if rel == tab or rel == panel or HangsOnOurs(rel, depth + 1) then return true end
+        end
+    end
+    return false
+end
+
 local function ColumnTabs(win)
     local list = {}
     for _, k in ipairs({ "ListingTab", "BrowsingTab", "WhoListingTab" }) do
@@ -194,7 +204,7 @@ local function ColumnTabs(win)
         for _, t in ipairs(list) do known[t] = true end
         local ok, kids = pcall(function() return { win:GetChildren() } end)
         for _, k in ipairs(ok and kids or {}) do
-            if k ~= tab and k ~= panel and not known[k] then
+            if k ~= tab and k ~= panel and not known[k] and not HangsOnOurs(k, 0) then
                 local l, w = Num(k, "GetLeft"), Num(k, "GetWidth")
                 if l and w and math.abs(l - left) < 4 and math.abs(w - width) < 4 then list[#list + 1] = k end
             end
@@ -967,4 +977,13 @@ ns.OnEvent("PLAYER_LEVEL_UP", function() C_Timer.After(1, Badge) end)
 ns.Listen("DUNGEONS", function() Badge(); LT.Refresh() end)
 ns.Listen("ROSTER", function() LT.Refresh() end)
 ns.OnEvent("LFG_LIST_SEARCH_RESULTS_RECEIVED", function() ReadFinder(); Badge(); LT.Refresh() end)
-ns.OnEvent("LFG_LIST_SEARCH_RESULT_UPDATED", function() if finder.at > 0 then ReadFinder(); Badge(); LT.Refresh() end end)
+-- One update per result can come in a burst: read them all once, a second after the first (review, 15 Dec).
+local updatePending = false
+ns.OnEvent("LFG_LIST_SEARCH_RESULT_UPDATED", function()
+    if finder.at <= 0 or updatePending then return end
+    updatePending = true
+    C_Timer.After(1, function()
+        updatePending = false
+        ns.Safe(function() ReadFinder(); Badge(); LT.Refresh() end)
+    end)
+end)
