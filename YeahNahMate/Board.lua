@@ -717,7 +717,7 @@ function Board.Ask(peer)
     if not peer or peer == ns.me then return end
     asked[peer] = GetTime()
     ns.Comm.Send({ t = "REQ", w = "BRD" }, "WHISPER", peer)
-    if not Board.IsManager(peer) and GetTime() - askedRt > 60 then
+    if not (Board.IsManager(peer) and ns.ChecksCopies(peer)) and GetTime() - askedRt > 60 then
         local m = OnlineManager()
         if m then
             askedRt = GetTime()

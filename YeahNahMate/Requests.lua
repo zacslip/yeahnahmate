@@ -286,14 +286,17 @@ end
 
 -- Records saved before 0.39.1 have no fhMk: take the makers of done requests heard from their poster.
 -- Once per guild (afterwards a copy can fill in makers on a first-hand record, which mustn't count).
-ns.Listen("LOGIN", function()
+local function FillFirstHand()
     local g = ns.GuildData()
     if not g or g.fhMigrated then return end
     for _, r in pairs(R.Store() or {}) do
         if r.fhMk == nil and r.direct and r.x == "done" and r.mk then r.fhMk, r.fhAt = r.mk, r.endAt or r.ev end
     end
     g.fhMigrated = true
-end)
+end
+-- At log-in, or once the guild is known (often not yet at log-in), before copies are taken.
+ns.Listen("LOGIN", FillFirstHand)
+ns.Listen("ROSTER", FillFirstHand)
 ns.Listen("REQUESTS", function() board = nil end)
 ns.Listen("ROSTER", function() board = nil end)
 ns.Listen("ALTS", function() board = nil end)

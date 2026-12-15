@@ -399,6 +399,7 @@ end
 -- Receiving
 
 local asked = {}                -- peer -> GetTime() we asked them for the calendar
+local confirmSoon = false       -- a moderator ask is already on its way (copies brought things to confirm)
 
 -- An answer: from the guildie themselves (their RSVP), or passed on inside an event message (relayed).
 -- A relayed answer never replaces one we heard from the guildie; theirs always replaces a relayed one.
@@ -491,8 +492,11 @@ local function TakeEvent(owner, msg, direct, relayer)
             TakePlace(e, msg)
             if e.k == "r" then
                 local ldBefore = e.ld
-                -- The lineup is the leader's: from a copy only when its leader is trusted.
-                ns.Raids.Take(e, trustLd and msg or { rd = msg.rd, ld = msg.ld }, true)
+                -- The lineup is the leader's: from a member's copy only when the leader it names is the one I
+                -- already hold as confirmed (or the poster), not when it brings a new leader.
+                local msgLd = type(msg.ld) == "string" and msg.ld ~= "" and ns.Key(msg.ld) or nil
+                local sameLeader = msg.ld ~= nil and msgLd == e.ld and not e.ldCopy
+                ns.Raids.Take(e, (trustLd or sameLeader) and msg or { rd = msg.rd, ld = msg.ld }, true)
                 if trustLd then e.ldCopy = nil elseif e.ld ~= ldBefore then e.ldCopy = e.ld and true or nil end
             end
             store[key] = e
@@ -528,6 +532,7 @@ local function TellOwner(owner, e)
     else
         m = FullMessage(e)
         m.t, m.o = "EVM", owner
+        m.ic, m.lc = e.imCopy or nil, e.ldCopy or nil      -- what I only heard by copy isn't my word
     end
     ns.Comm.Send(m, "WHISPER", owner, "BULK")
 end
@@ -548,7 +553,15 @@ ns.Comm.On("EVT", function(msg, from, channel, isSelf)
     end
     asked[from] = GetTime()
     local owner = ns.Key(msg.o)
-    if owner and owner ~= from and TakeEvent(owner, msg, false, from) then Changed() end
+    if owner and owner ~= from and TakeEvent(owner, msg, false, from) then
+        Changed()
+        -- It brought flags or a leader to confirm: ask a moderator once the copies have come in.
+        local e = Cal.Store()[owner .. ":" .. msg.id]
+        if e and (e.imCopy or e.ldCopy) and not confirmSoon then
+            confirmSoon = true
+            C_Timer.After(15, function() confirmSoon = false; ns.Safe(Cal.AskModerator) end)
+        end
+    end
 end)
 
 -- An editor rank removed an event. Only an editor's own message counts (sender from the game, rank
@@ -594,6 +607,8 @@ ns.Comm.On("EVM", function(msg, from, channel, isSelf)
     local e = store[key]
     if e and (e.rm or e.x or (e.v or 0) >= msg.ev) then return end
     e = e or { owner = owner, id = msg.id, rs = {} }
+    -- What I held as confirmed before, to tell what an older moderator's edit changed (below).
+    local was = { im = e.im or 0, an = e.an, ld = e.ld, imOk = not e.imCopy, ldOk = not e.ldCopy }
     MoveAnswers(e, e.at, math.floor(msg.at))
     e.title, e.at, e.k = title, math.floor(msg.at), msg.k
     e.nt, e.nh, e.nd = Count(msg.nt, 2), Count(msg.nh, 2), Count(msg.nd, 4)
@@ -606,6 +621,13 @@ ns.Comm.On("EVM", function(msg, from, channel, isSelf)
     e.v, e.direct, e.md, e.x = msg.ev, true, from, nil
     -- A moderator's own edit confirms what it sets; what it only passed on keeps its marker (ic, lc).
     e.imCopy, e.ldCopy = msg.ic == true or nil, msg.lc == true or nil
+    -- An older moderator's addon (before 0.39.1) sends no markers and may hold a forged copy's flags or
+    -- leader: those count as from a copy, unless they're what I already held as confirmed.
+    if not ns.ChecksCopies(from) then
+        local flags = (e.im or 0) > 0 or e.an
+        if flags and not (was.imOk and was.im == (e.im or 0) and was.an == e.an) then e.imCopy = true end
+        if e.ld and not (was.ldOk and was.ld == e.ld) then e.ldCopy = true end
+    end
     store[key] = e
     if owner == ns.me then ns.Print(string.format(L.CAL_EDITED_MINE, from, title)) end
     Changed()
@@ -721,13 +743,13 @@ local function AskCalendar()
     asked[peer] = GetTime()
     ns.Comm.Send({ t = "REQ", w = "CAL" }, "WHISPER", peer)
     -- Important flags only count from a moderator: ask one online for just those too.
-    if not ns.Board.CanModerate(peer, "cal") then Cal.AskModerator() end
+    if not (ns.Board.CanModerate(peer, "cal") and ns.ChecksCopies(peer)) then Cal.AskModerator() end
 end
 
 -- Ask an online calendar moderator for the Important events (their flags confirm mine).
 local askedMod = -math.huge
 function Cal.AskModerator(mod)
-    if GetTime() - askedMod < 600 then return end
+    if GetTime() - askedMod < 60 then return end
     if not mod then
         local mods = {}
         for name, u in pairs(ns.Comm.users) do

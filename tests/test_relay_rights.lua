@@ -285,3 +285,23 @@ INJECT("YNM", Msg({ v = 1, t = "EVT", o = "Boss Hogg", id = 15, ti = "Raid", at 
 Tick(1)
 local e15 = store["Boss Hogg:15"]
 check(e15 and not (e15.lv and e15.lv >= now + 100), "a member's copy can't set a raid's lineup")
+
+-- 11. Fifth review (15 Dec).
+-- An edit (EVM) from a moderator on an older addon can't confirm flags or a leader for everyone.
+INJECT("YNM", Msg({ v = 1, t = "HI", ver = "0.39.0" }), "GUILD", "Bluey Heeler")
+Tick(1)
+INJECT("YNM", Msg({ v = 1, t = "EVM", o = "Chilli Heeler", id = 16, ti = "Edited", at = at, k = "r", im = 1, ld = "Bingo Heeler",
+    ev = now + 5 }), "GUILD", "Bluey Heeler")
+Tick(1)
+local e16 = store["Chilli Heeler:16"]
+check(e16 and e16.imCopy and e16.ldCopy and not Cal.IsImportant(e16) and not ns.Gather.CanGather("Bingo Heeler", e16),
+    "an older moderator's edit: its flags and leader stay unconfirmed")
+INJECT("YNM", Msg({ v = 1, t = "HI", ver = "0.39.1" }), "GUILD", "Bluey Heeler")
+Tick(1)
+-- A member's copy brings a lineup change when the leader it names is the one already held.
+INJECT("YNM", Msg({ v = 1, t = "EVT", id = 17, ti = "Raid", at = at, k = "r", ld = "", ev = now }), "GUILD", "Chilli Heeler")
+Tick(1)
+INJECT("YNM", Msg({ v = 1, t = "EVT", o = "Chilli Heeler", id = 17, ti = "Raid", at = at, k = "r", ld = "", ln = { "Ned Jones" },
+    lv = now + 1, ev = now + 1 }), "WHISPER", "Bingo Heeler")
+Tick(1)
+check(store["Chilli Heeler:17"].lv == now + 1, "a member's copy brings the lineup when the leader isn't in doubt")

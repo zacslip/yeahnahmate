@@ -420,14 +420,17 @@ end
 
 -- Records saved before 0.39.1 have no fhHp: take the helpers of done questions heard from their asker.
 -- Once per guild, as Requests.
-ns.Listen("LOGIN", function()
+local function FillFirstHand()
     local g = ns.GuildData()
     if not g or g.fhMigratedQ then return end
     for _, q in pairs(Q.Store() or {}) do
         if q.fhHp == nil and q.direct and q.x == "done" and q.hp then q.fhHp, q.fhAt = q.hp, q.endAt or q.ev end
     end
     g.fhMigratedQ = true
-end)
+end
+-- At log-in, or once the guild is known (often not yet at log-in), before copies are taken.
+ns.Listen("LOGIN", FillFirstHand)
+ns.Listen("ROSTER", FillFirstHand)
 ns.Listen("QUESTIONS", function() board = nil end)
 ns.Listen("ROSTER", function() board = nil end)
 ns.Listen("ALTS", function() board = nil end)

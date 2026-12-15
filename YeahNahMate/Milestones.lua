@@ -593,8 +593,13 @@ end
 
 -- A title just won waits here until it's earned on records heard first-hand: only then does its card
 -- fire (a copy can't prove who wrote it, and the card can post in guild chat; reported 15 Dec). Held
--- is kept up to date the whole time, so a title held all along never fires again.
-local waiting = {}
+-- is kept up to date the whole time, so a title held all along never fires again. Saved per character,
+-- so a /reload doesn't lose a card still waiting.
+local function Waiting()
+    local c = Char()
+    if type(c.titleWaiting) ~= "table" then c.titleWaiting = {} end
+    return c.titleWaiting
+end
 local function Earned(ti)
     local Q, R = ns.Questions, ns.Requests
     if ti == "lore" then return Q.EarnedByMe and Q.EarnedByMe() end
@@ -605,6 +610,7 @@ local function CheckTitles()
     local now = TitleState()
     ns.db.titleHeld = type(ns.db.titleHeld) == "table" and ns.db.titleHeld or {}
     local held, t = ns.db.titleHeld, GetServerTime()
+    local waiting = Waiting()
     for ti, mine in pairs(now) do
         if mine then
             local last = held[ti]
@@ -614,7 +620,7 @@ local function CheckTitles()
                 waiting[ti] = nil
                 MS.OnTitle(ti)
             end
-        else
+        elseif holds then
             waiting[ti] = nil
         end
     end
