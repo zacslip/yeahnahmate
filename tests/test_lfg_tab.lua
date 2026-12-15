@@ -67,12 +67,27 @@ local lines = table.concat(tip, " | ")
 check(lines:find("Guild dungeon groups", 1, true) and lines:find("1 open at your level", 1, true), "tooltip: title and count (" .. lines .. ")")
 check(lines:find("Shadowfang Keep", 1, true) and lines:find("1 healer, 2 dps", 1, true), "tooltip: the dungeon and who it still wants")
 check(lines:find("1 more at another level", 1, true), "tooltip: the others")
-local opened
-local realOpen = ns.UI.Open
-ns.UI.Open = function(k) opened = k end
 tab:GetScript("OnClick")(tab)
-ns.UI.Open = realOpen
-check(opened == "dungeons", "click opens our Dungeons tab")
+local panel = LT.Panel()
+check(panel and panel:IsShown() and panel:GetParent() == win, "click lays our page over their window")
+check(tab.selected:IsShown(), "our tab looks picked while it's open")
+check(panel.myGroup:IsShown(), "leading a group: it opens on my group")
+panel.pickView(1)
+check(panel.groupsView:IsShown() and panel.cards[1]:IsShown(), "the open groups list shows")
+local seen = {}
+for _, cd in ipairs(panel.cards) do if cd:IsShown() then seen[#seen + 1] = cd.title:GetText() end end
+check(table.concat(seen, " | "):find("Shadowfang Keep", 1, true), "Chilli's group is on a card (" .. table.concat(seen, " | ") .. ")")
+check(panel.viewButtons[1]:GetText():find("(3)", 1, true), "Open groups (3): Chilli's, Bingo's, mine (" .. panel.viewButtons[1]:GetText() .. ")")
+panel.pickView(2)
+check(panel.availView:IsShown() and not panel.groupsView:IsShown(), "Available guildies list")
+panel.groupButton:GetScript("OnClick")(panel.groupButton)
+check(panel.myGroup:IsShown(), "leading a group: the left button shows my group")
+panel.availButton:GetScript("OnClick")(panel.availButton)
+check(panel.availForm:IsShown() and not panel.myGroup:IsShown(), "I'm available opens its form")
+panel.availButton:GetScript("OnClick")(panel.availButton)
+check(not panel.availForm:IsShown(), "clicking it again goes back to the list")
+tab:GetScript("OnClick")(tab)
+check(not panel:IsShown() and not tab.selected:IsShown(), "clicking our tab again goes back to their page")
 
 -- Guildies in Blizzard's group finder count too (15 Dec), from his own searches' results.
 check(LT.DungeonFor("Dire Maul (North)") == "dmn" and LT.DungeonFor("Stratholme (Main Gate)") == "strat"
@@ -98,6 +113,13 @@ check(c.count == 2 and #c.finder == 1 and c.finder[1].leader == "Bluey Heeler" a
     "the finder's guildie at my level counts; no stranger, delisted, mine or double (" .. c.count .. ")")
 check(c.others == 2, "the one too high counts with the others (" .. c.others .. ")")
 check(tab.badge.text:GetText() == "2", "the badge says 2")
+tab:GetScript("OnClick")(tab)
+panel.pickView(1)
+seen = {}
+for _, cd in ipairs(panel.cards) do if cd:IsShown() then seen[#seen + 1] = cd.line:GetText() end end
+check(table.concat(seen, " | "):find("In the group finder", 1, true), "the finder's guildies are on our page too")
+check(panel.cards[1].whisper ~= nil, "cards have whisper buttons")
+tab:GetScript("OnClick")(tab)
 tip = {}
 tab:GetScript("OnEnter")(tab)
 lines = table.concat(tip, " | ")

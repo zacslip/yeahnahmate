@@ -40,32 +40,36 @@ local function MemberLine(name)
 end
 
 -- A list of dungeon rows with tick boxes, scrolled with the mouse wheel. single = only one ticked.
-local function DungeonRows(p, parent, y, single, picked, count)
+-- width (default the form's left column) and onChange (default: redraw our window) are for the
+-- Looking For Group window's page (UI/LFGTab.lua), which uses the same list.
+local function DungeonRows(parent, y, single, picked, count, width, onChange)
     count = count or DROWS
+    width = width or RIGHT_W
+    onChange = onChange or UI.Dirty
     local rows = { offset = nil, picked = picked }   -- nil: first look scrolls to my level
     for i = 1, count do
-        local r = Row(parent, 0, y - (i - 1) * 22, RIGHT_W, 21)
+        local r = Row(parent, 0, y - (i - 1) * 22, width, 21)
         r.check = CreateFrame("CheckButton", nil, r, "UICheckButtonTemplate")
         r.check:SetSize(20, 20)
         r.check:SetPoint("LEFT", 2, 0)
-        r.name = Text(r, "", "GameFontHighlightSmall", 26, -5, 160)
-        r.range = Text(r, "", "GameFontDisableSmall", 186, -5, 56, "RIGHT")
+        r.name = Text(r, "", "GameFontHighlightSmall", 26, -5, width - 86)
+        r.range = Text(r, "", "GameFontDisableSmall", width - 60, -5, 56, "RIGHT")
         r.check:SetScript("OnClick", function(self)
             if not r.key then return end
             if single then wipe(rows.picked) end
             rows.picked[r.key] = self:GetChecked() and true or nil
-            UI.Dirty()
+            onChange()
         end)
         r:SetScript("OnClick", function() r.check:Click() end)
         rows[i] = r
     end
     local wheel = CreateFrame("Frame", nil, parent)
     wheel:SetPoint("TOPLEFT", 0, y)
-    wheel:SetSize(RIGHT_W, count * 22)
+    wheel:SetSize(width, count * 22)
     wheel:EnableMouseWheel(true)
     wheel:SetScript("OnMouseWheel", function(_, delta)
         rows.offset = math.max(0, math.min(#ns.Dungeons.MyList() - count, (rows.offset or 0) - delta))
-        UI.Dirty()
+        onChange()
     end)
     function rows.Refresh()
         -- Level order, lowest first; the ones at my level are green and in view to start with.
@@ -245,7 +249,7 @@ local function BuildAvailForm(p)
 
     Header(f, L.MAKE_AVAILABLE, 0, -4, RW)
     Text(f, L.DUNGEONS_ID_RUN, "GameFontHighlightSmall", 2, -26)
-    f.rows = DungeonRows(p, f, -40, false, f.picked, FORM_ROWS)
+    f.rows = DungeonRows(f, -40, false, f.picked, FORM_ROWS)
     Text(f, L.I_CAN_GO_AS, "GameFontHighlightSmall", CX + 2, -26)
     f.roleChecks = {}
     for _, r in ipairs({ { "t", 0 }, { "h", 80 }, { "d", 176 } }) do
@@ -292,7 +296,7 @@ local function BuildPostForm(p)
 
     Header(f, L.POST_GROUP, 0, -4, RW)
     Text(f, L.PICK_DUNGEON, "GameFontHighlightSmall", 2, -26)
-    f.rows = DungeonRows(p, f, -40, true, f.picked, FORM_ROWS)
+    f.rows = DungeonRows(f, -40, true, f.picked, FORM_ROWS)
     Text(f, L.MY_ROLE, "GameFontHighlightSmall", CX + 2, -32)
     f.pickMe = UI.Choice(f, { L.ROLE_TANK, L.ROLE_HEALER_SHORT, L.ROLE_DPS }, CX + 64, -26, 56, function(i)
         f.me = ({ "t", "h", "d" })[i]
@@ -643,6 +647,10 @@ local function Refresh(p)
         RefreshAvailForm(p.availForm)
     end
 end
+
+-- Shared with the Looking For Group window's page (UI/LFGTab.lua): the same lists and lines.
+UI.DungeonKit = { DungeonRows = DungeonRows, EditBox = EditBox, SetSlots = SetSlots, LeaderLine = LeaderLine,
+    MemberLine = MemberLine, Duration = Duration, ROLE_ICON = ROLE_ICON, ROLE_NAME = ROLE_NAME }
 
 UI.AddPage("dungeons", Build, Refresh)
 ns.Listen("DUNGEONS", UI.Dirty)
