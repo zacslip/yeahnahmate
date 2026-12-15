@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Raid stats: when several raiders recorded the same raid, the stats now show the copy with the most in it (player numbers first), not just the newest. Before, a raider on an older version logging in later could hide everyone's names on a fight.
-- Looking For Group window: a new side tab with the guild's crest, under the Who tab. Its number shows how many guild dungeon groups are open at your level (posted from our Dungeons tab), hovering lists them with who they still need, and clicking opens our Dungeons tab.
+- Looking For Group window: a new side tab with the guild's crest, under the Who tab. Its number shows how many guild dungeon groups are open at your level: ones posted from our Dungeons tab, and guildies listed in Blizzard's group finder (guildies without the addon too, seen when you search there). Hovering lists them with who they still need, and clicking opens our Dungeons tab.
 
 ## 0.38.1
 

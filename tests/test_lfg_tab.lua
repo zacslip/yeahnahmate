@@ -73,3 +73,41 @@ ns.UI.Open = function(k) opened = k end
 tab:GetScript("OnClick")(tab)
 ns.UI.Open = realOpen
 check(opened == "dungeons", "click opens our Dungeons tab")
+
+-- Guildies in Blizzard's group finder count too (15 Dec), from his own searches' results.
+check(LT.DungeonFor("Dire Maul (North)") == "dmn" and LT.DungeonFor("Stratholme (Main Gate)") == "strat"
+    and LT.DungeonFor("The Shaper's Terrace") == "shaper" and LT.DungeonFor("Scarlet Monastery - Graveyard") == "smgy"
+    and LT.DungeonFor("Shadowfang Keep") == "sfk", "their activity names match our dungeons")
+local ACT = { [1] = { fullName = "Shadowfang Keep", maxNumPlayers = 5 }, [2] = { fullName = "Dire Maul (North)", maxNumPlayers = 5 } }
+local RES = {
+    [11] = { leaderName = "Bluey Heeler", numMembers = 1, numGuildMates = 0, activityIDs = { 1 } },        -- guildie, solo
+    [12] = { leaderName = "Stranger Danger", numMembers = 3, numGuildMates = 1, activityIDs = { 2 } },     -- a guildie in it, too high
+    [13] = { leaderName = "Stranger Danger", numMembers = 2, numGuildMates = 0, activityIDs = { 1 } },     -- no guildies
+    [14] = { leaderName = "Bandit Heeler", numMembers = 2, numGuildMates = 0, isDelisted = true, activityIDs = { 1 } },
+    [15] = { leaderName = "Ned Jones", numMembers = 2, numGuildMates = 1, hasSelf = true, activityIDs = { 1 } }, -- mine
+    [16] = { leaderName = "Chilli Heeler", numMembers = 2, numGuildMates = 0, activityIDs = { 1 } },       -- posted in ours too
+}
+C_LFGList = {
+    GetSearchResults = function() local ids = {} for id in pairs(RES) do ids[#ids + 1] = id end return #ids, ids end,
+    GetSearchResultInfo = function(id) return RES[id] end,
+    GetActivityInfoTable = function(id) return ACT[id] end,
+}
+FireEvent("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+c = LT.Counts()
+check(c.count == 2 and #c.finder == 1 and c.finder[1].leader == "Bluey Heeler" and c.finder[1].solo,
+    "the finder's guildie at my level counts; no stranger, delisted, mine or double (" .. c.count .. ")")
+check(c.others == 2, "the one too high counts with the others (" .. c.others .. ")")
+check(tab.badge.text:GetText() == "2", "the badge says 2")
+tip = {}
+tab:GetScript("OnEnter")(tab)
+lines = table.concat(tip, " | ")
+check(lines:find("In the group finder", 1, true) and lines:find("Bluey", 1, true) and lines:find("looking for a group", 1, true),
+    "tooltip: the finder's guildie (" .. lines .. ")")
+RES[11].isDelisted = true
+FireEvent("LFG_LIST_SEARCH_RESULT_UPDATED", 11)
+check(LT.Counts().count == 1 and tab.badge.text:GetText() == "1", "delisted: gone from the count")
+RES[11].isDelisted = nil
+FireEvent("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+Tick(601)
+check(LT.Counts().count == 1, "old results drop out after 10 minutes")
+C_LFGList = nil

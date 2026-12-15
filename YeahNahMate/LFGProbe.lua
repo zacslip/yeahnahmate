@@ -156,7 +156,9 @@ local function Listing(win, out)
                     data = Shape(d, true), info = Shape(info, true), ours = ours,
                     row = Place(row, win), check = cb and Place(cb, win) or "no CheckButton",
                     roomLeftOfCheck = (rl and cl) and (cl - rl) or nil,
-                    parts = (function() local k = {} for n, v in pairs(row) do if type(n) == "string" and Frameish(v) then k[#k + 1] = n end end table.sort(k) return table.concat(k, ",") end)(),
+                    parts = (function() local k = {}
+                        for n, v in pairs(row) do if type(n) == "string" and Frameish(v) then k[#k + 1] = n end end
+                        table.sort(k) return table.concat(k, ",") end)(),
                     protected = tostring(Call(row, "IsProtected")),
                 }
             end
@@ -251,7 +253,8 @@ local function Browse(win, out)
                     dataDisplay = dd and Place(dd, row) or "none", enumerate = en and (Call(en, "IsShown") and "shown" or "hidden") or "none",
                     solo = dd and dd.Solo and (Call(dd.Solo, "IsShown") and "shown" or "hidden") or "none",
                     icons = icons, protected = tostring(Call(row, "IsProtected")),
-                    nameColour = row.Name and (function() local cr, cg, cb = Call(row.Name, "GetTextColor") return type(cr) == "number" and string.format("%.2f,%.2f,%.2f", cr, cg, cb) or "?" end)() or "-" }
+                    nameColour = row.Name and (function() local cr, cg, cb = Call(row.Name, "GetTextColor")
+                        return type(cr) == "number" and string.format("%.2f,%.2f,%.2f", cr, cg, cb) or "?" end)() or "-" }
             end
         elseif type(d) == "table" and d.dividerType then rows.dividers = rows.dividers + 1
         else rows.other = rows.other + 1 end
@@ -304,7 +307,8 @@ local function Snapshot()
     local outside = 0
     for _, c in ipairs(out.children or {}) do if c:find("outside", 1, true) then outside = outside + 1 end end
     local b = out.browse and out.browse.results
-    out.summary = string.format("%s (%s, tab %s, protected %s); %d children, %d outside its edge; dungeon rows %s (%s ours); results %s: %s groups, %s players, leaders readable %s / secret %s, members readable %s, guildies %s",
+    out.summary = string.format("%s (%s, tab %s, protected %s); %d children, %d outside its edge; dungeon rows %s (%s ours); "
+        .. "results %s: %s groups, %s players, leaders readable %s / secret %s, members readable %s, guildies %s",
         out.window, out.shown and "shown" or "not shown", tostring(out.selectedTab), tostring(out.protected), #(out.children or {}), outside,
         tostring(out.listing and out.listing.dungeonRows or "-"), tostring(out.listing and out.listing.matchedOurs or "-"),
         tostring(b and b.total or "-"), tostring(b and b.groups or "-"), tostring(b and b.players or "-"),

@@ -40,10 +40,107 @@ local function FirstName(name) return (name or ""):match("^%S+") or name end
 ---------------------------------------------------------------------------------------------------
 -- What the badge counts: open guild groups at my level (not my own), the same number as on Home.
 
--- { count, groups = { at my level, not mine }, others = how many more at other levels }
+---------------------------------------------------------------------------------------------------
+-- Guildies in Blizzard's group finder (his ask, 15 Dec: count them too, addon or not). Only from the
+-- results of his own searches there: we never search ourselves. A listing counts when its leader is a
+-- guildie or the game says guildies are in it (numGuildMates); never his own (hasSelf), never a
+-- delisted one, and not one whose leader also posted it in our Dungeons tab (counted there already).
+-- Results older than FINDER_FRESH are dropped: the finder only updates when someone searches.
+
+local FINDER_FRESH = 600
+local finder = { at = 0, list = {} }
+
+-- "Dire Maul (North)", "Stratholme (Main Gate)", "The Shaper's Terrace", "Scarlet Monastery - Graveyard"
+-- -> our keys, by name with the punctuation, a leading "The" and "Scarlet Monastery"/"SM" taken out.
+local function Plain(name)
+    name = name:lower():gsub("^the%s+", ""):gsub("scarlet monastery", "sm")
+    return (name:gsub("[^%a]", ""))
+end
+local byPlain
+local function DungeonFor(name)
+    if type(name) ~= "string" then return nil end
+    if not byPlain then
+        byPlain = {}
+        for _, d in ipairs(ns.Dungeons.LIST) do byPlain[Plain(d[2])] = d[1] end
+    end
+    return byPlain[Plain(name)]
+end
+LT.DungeonFor = DungeonFor
+
+local function ApiCall(fn, ...)
+    if type(fn) ~= "function" then return nil end
+    local ok, v = pcall(fn, ...)
+    return ok and v or nil
+end
+
+-- One result: nil, or { leader, d (our key or nil), name, at (my level), members, max, solo, mates }.
+local function ReadResult(api, id)
+    local info = ApiCall(api.GetSearchResultInfo, id)
+    if type(info) ~= "table" or info.isDelisted == true or info.hasSelf == true then return nil end
+    local leader = ns.Key(ns.Public(info.leaderName, "string"))
+    local mates = ns.Public(info.numGuildMates, "number") or 0
+    local guildLeader = leader and ns.Guild.IsMember(leader) and leader ~= ns.me
+    if not guildLeader and mates < 1 then return nil end
+    local r = { leader = leader, guildLeader = guildLeader, mates = mates,
+                members = ns.Public(info.numMembers, "number") or 1 }
+    r.solo = r.members <= 1
+    local ids = type(info.activityIDs) == "table" and info.activityIDs or { info.activityID }
+    local me = UnitLevel("player") or 1
+    for _, aid in ipairs(ids) do
+        local a = ApiCall(api.GetActivityInfoTable, aid)
+        if type(a) == "table" then
+            local name = ns.Public(a.fullName, "string") or ns.Public(a.shortName, "string")
+            local key = DungeonFor(name)
+            local lo = ns.Public(a.minLevelSuggestion or a.minLevel, "number")
+            local hi = ns.Public(a.maxLevelSuggestion or a.maxLevel, "number")
+            local here
+            if key then here = ns.Dungeons.AtMyLevel(key)
+            elseif lo and hi and hi > 0 then here = me >= lo - 2 and me <= hi end
+            if not r.name or (here and not r.at) then
+                r.name, r.d, r.at = key and ns.Dungeons.Name(key) or name, key, here
+                r.max = ns.Public(a.maxNumPlayers, "number") or (key and ns.Dungeons.Size(key))
+            end
+        end
+    end
+    r.name = r.name or "?"
+    r.max = r.max or 5
+    return r
+end
+LT.ReadResult = ReadResult
+
+local function ReadFinder()
+    local api = C_LFGList
+    if type(api) ~= "table" then return end
+    local results
+    if type(api.GetSearchResults) == "function" then
+        local ok, _, list = pcall(api.GetSearchResults)
+        if ok then results = list end
+    end
+    local list = {}
+    for _, id in ipairs(type(results) == "table" and results or {}) do
+        local r = ReadResult(api, id)
+        if r then list[#list + 1] = r end
+    end
+    finder.list, finder.at = list, GetTime()
+end
+LT.ReadFinder = ReadFinder
+
+-- The finder's guild listings still fresh, minus leaders with a group in our Dungeons tab.
+local function FinderList()
+    if GetTime() - finder.at > FINDER_FRESH then return {} end
+    local posted = {}
+    for _, g in ipairs(ns.Dungeons.Groups()) do if g.owner then posted[g.owner] = true end end
+    local list = {}
+    for _, r in ipairs(finder.list) do
+        if not (r.leader and posted[r.leader]) then list[#list + 1] = r end
+    end
+    return list
+end
+
+-- { count, groups = { ours at my level, not mine }, finder = { the finder's at my level }, others }
 function LT.Counts()
     local D = ns.Dungeons
-    local c = { count = 0, groups = {}, others = 0 }
+    local c = { count = 0, groups = {}, finder = {}, others = 0 }
     for _, g in ipairs(D.Groups()) do
         if not g.mine then
             if D.AtMyLevel(g.d) then
@@ -52,6 +149,14 @@ function LT.Counts()
             else
                 c.others = c.others + 1
             end
+        end
+    end
+    for _, r in ipairs(FinderList()) do
+        if r.at then
+            c.count = c.count + 1
+            c.finder[#c.finder + 1] = r
+        else
+            c.others = c.others + 1
         end
     end
     return c
@@ -131,13 +236,28 @@ local function TabTip(self)
         GameTooltip:AddLine(L.LFGTAB_TIP_NONE, 0.62, 0.62, 0.62)
     else
         GameTooltip:AddLine(string.format(c.count == 1 and L.LFGTAB_TIP_OPEN_1 or L.LFGTAB_TIP_OPEN, c.count), 1, 1, 1)
-        for i, g in ipairs(c.groups) do
-            if i > TIP_MAX then
-                GameTooltip:AddLine(string.format(L.LFGTAB_TIP_MORE, #c.groups - TIP_MAX), 0.62, 0.62, 0.62)
-                break
-            end
+        local shown = 0
+        for _, g in ipairs(c.groups) do
+            shown = shown + 1
+            if shown > TIP_MAX then break end
             GameTooltip:AddDoubleLine(ns.Dungeons.Name(g.d) .. "  |cffbbbbbb" .. FirstName(g.owner) .. "|r", Wanted(g),
                 1, 0.82, 0, 0.85, 0.85, 0.85)
+        end
+        if #c.finder > 0 and shown < TIP_MAX then
+            GameTooltip:AddLine(L.LFGTAB_TIP_FINDER, 0.62, 0.62, 0.62)
+        end
+        for _, r in ipairs(c.finder) do
+            shown = shown + 1
+            if shown > TIP_MAX then break end
+            local who = r.guildLeader and FirstName(r.leader) or string.format(
+                r.mates == 1 and L.LFGTAB_MATES_1 or L.LFGTAB_MATES, r.mates)
+            GameTooltip:AddDoubleLine(r.name .. "  |cffbbbbbb" .. who .. "|r",
+                r.solo and L.LFGTAB_SOLO or string.format(L.LFGTAB_MEMBERS, r.members, r.max),
+                1, 0.82, 0, 0.85, 0.85, 0.85)
+        end
+        local total = #c.groups + #c.finder
+        if total > TIP_MAX then
+            GameTooltip:AddLine(string.format(L.LFGTAB_TIP_MORE, total - TIP_MAX), 0.62, 0.62, 0.62)
         end
     end
     if c.others > 0 then
@@ -230,3 +350,5 @@ ns.Listen("LOGIN", function() Make() end)
 ns.OnEvent("PLAYER_REGEN_ENABLED", function() if not tab and Win() then Make() end end)
 ns.OnEvent("PLAYER_LEVEL_UP", function() C_Timer.After(1, Badge) end)
 ns.Listen("DUNGEONS", function() Badge() end)
+ns.OnEvent("LFG_LIST_SEARCH_RESULTS_RECEIVED", function() ReadFinder(); Badge() end)
+ns.OnEvent("LFG_LIST_SEARCH_RESULT_UPDATED", function() if finder.at > 0 then ReadFinder(); Badge() end end)
