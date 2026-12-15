@@ -469,12 +469,15 @@ end
 -- A copy can't prove who wrote it (no signing in WoW). So a copy of anything that carries a right
 -- (guild info, tab ranks, managers, milestone and welcome cards, clan ranks) only counts when the
 -- guildie passing it on could have written it themselves: a made-up copy then gives them nothing they
--- don't already have. Streamer cards are each player's own words and pass through anyone.
+-- don't already have. Everything else (streamer cards, the raid list and links: each the words of
+-- whoever wrote them) passes through anyone. A new kind that carries a right must be listed here.
 -- (Reported 15 Dec: a forged copy "from the guild master" could name its sender a manager.)
+local RELAY_RIGHT = { info = "editor", rank = "manager", mgr = "manager", ms = "manager", wel = "manager", clr = "manager" }
 function Board.CanRelay(k, relayer)
-    if k == "strm" then return true end
-    if k == "info" then return Board.IsEditor(relayer) end
-    return Board.IsManager(relayer)
+    local right = RELAY_RIGHT[k]
+    if right == "editor" then return Board.IsEditor(relayer) end
+    if right == "manager" then return Board.IsManager(relayer) end
+    return true
 end
 
 local function Take(author, msg, direct, relayer)
@@ -525,9 +528,11 @@ local function Take(author, msg, direct, relayer)
         b.mgr = { mg = mg, by = author, ev = msg.ev, direct = direct or nil }
         return true
     elseif msg.k == "strm" then
+        -- A Streamers moderator's change stands against a copy, unless a moderator passed it on.
+        local held = b.streamers[author]
+        if not direct and held and held.mb and not Board.CanModerate(relayer, "strm") then return false end
         if not Newer(b.streamers[author], msg.ev, direct) then
             -- The owner came back with their old card, but a moderator changed it: tell them.
-            local held = b.streamers[author]
             if direct and held and held.mb then Board.TellStreamer(author, held) end
             return false
         end
@@ -681,8 +686,21 @@ local function AskBoard()
     Board.Ask(peers[math.random(#peers)])
 end
 
--- Ask one guildie for the whole board (their copies are then accepted for a few minutes).
+-- An online guildie with the addon who's the guild master or a manager, if any.
+local function OnlineManager()
+    local list = {}
+    for name, u in pairs(ns.Comm.users) do
+        local m = ns.Guild.Get(name)
+        if name ~= ns.me and not u.sim and m and m.online and Board.IsManager(name) then list[#list + 1] = name end
+    end
+    return #list > 0 and list[math.random(#list)] or nil
+end
+
+-- Ask one guildie for the whole board (their copies are then accepted for a few minutes). Cards that
+-- carry a right only count in a copy from a manager (Board.CanRelay), so a manager online is asked
+-- instead of anyone else: they hold everything, the cards included.
 function Board.Ask(peer)
+    if peer and not Board.IsManager(peer) then peer = OnlineManager() or peer end
     if not peer or peer == ns.me then return end
     asked[peer] = GetTime()
     ns.Comm.Send({ t = "REQ", w = "BRD" }, "WHISPER", peer)

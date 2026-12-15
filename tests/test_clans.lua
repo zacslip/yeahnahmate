@@ -137,9 +137,11 @@ local held = B.Store().clr.ev
 before = #SENT
 INJECT("YNM", Msg({ v = 1, t = "HI", ver = ns.VERSION, ra = "Troll", ro = "d", crv = held + 50 }), "WHISPER", "Bluey Heeler")
 Tick(6)
-local asks = 0
-for _, m in ipairs(Sent("REQ", before + 1)) do if m.w == "BRD" and m._target == "Bluey Heeler" then asks = asks + 1 end end
-check(asks == 1, "a newer clan rank version: ask that guildie for the board once")
+-- (15 Dec) Clan ranks only count in a copy from a manager: with one online they're asked instead.
+local asks, to = 0, nil
+for _, m in ipairs(Sent("REQ", before + 1)) do if m.w == "BRD" then asks = asks + 1; to = m._target end end
+check(asks == 1 and (to == "Bluey Heeler" or B.IsManager(to)),
+    "a newer clan rank version: ask for the board once (that guildie, or a manager) (" .. tostring(to) .. ")")
 INJECT("YNM", Msg({ v = 1, t = "HI", ver = ns.VERSION, ra = "Troll", ro = "d", crv = held + 60 }), "WHISPER", "Bluey Heeler")
 Tick(6)
 asks = 0

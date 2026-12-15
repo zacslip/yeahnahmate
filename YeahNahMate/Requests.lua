@@ -289,6 +289,23 @@ function R.Points(name) return Board().pts[ns.Alts.Person(name)] or 0 end
 -- The Crafty Bugger (the person's main), or nil.
 function R.CraftyBugger() return Board().top end
 
+-- Did my own characters earn the title from requests heard from their posters themselves? A copy can't
+-- prove who wrote it, and the title's card can post in guild chat from my character, so only those
+-- count for firing it (Milestones.lua; reported 15 Dec). My characters from this account, not alt links.
+function R.EarnedByMe()
+    local mine = {}
+    for _, n in ipairs(ns.Alts.MyCharacters()) do mine[n] = true end
+    local now, n = GetServerTime(), 0
+    for _, r in pairs(R.Store() or {}) do
+        if r.direct and r.x == "done" and r.mk and not mine[r.owner] and (R.EndTime(r, now) or 0) > now - R.KEEP_LOG then
+            for name in pairs(r.mk) do
+                if mine[name] then n = n + 1; break end
+            end
+        end
+    end
+    return n >= R.BUGGER_MIN
+end
+
 -- Is this character the Crafty Bugger (or one of their characters)?
 function R.IsCraftyBugger(name)
     local top = Board().top

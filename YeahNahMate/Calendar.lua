@@ -408,9 +408,12 @@ local function TakeAnswer(e, name, a, r, at, v, relayed)
 end
 
 -- An event from its owner (direct) or a copy (relayer: the guildie who passed it on). Returns true if kept.
--- A copy can't prove who wrote it, so what only a Calendar moderator can do (mark it Important, which
--- brings pop-ups; remove it for good) counts in a copy only when the relayer moderates the calendar
--- too, and a copy from anyone else can't change an event that's Important (reported 15 Dec).
+-- A copy can't prove who wrote it (reported 15 Dec), so from a relayer who doesn't moderate the
+-- calendar a copy still brings the event's changes (a cancel or a move made while I was offline), but:
+--   * it's never Important afterwards: Important brings pop-ups, and only the owner, a moderator's
+--     edit or a moderator's copy can make it so (also at the same version, if a member's copy came first);
+--   * a moderator's removal in it is only a cancel (a removal is for good);
+--   * a raid keeps the leader and lineup I hold (the leader runs the lineup and gatherings).
 local function TakeEvent(owner, msg, direct, relayer)
     local store = Cal.Store()
     if not store or owner == ns.me or not ns.Guild.IsMember(owner) then return false end
@@ -422,9 +425,15 @@ local function TakeEvent(owner, msg, direct, relayer)
     -- made while we were offline).
     local newer = not old or ns.Newer(old.v, old.direct, msg.ev, direct)
     local modCopy = not direct and ns.Board.CanModerate(relayer, "cal")
-    if newer and not direct and not modCopy and old and Cal.IsImportant(old) then
-        ns.Log("kept as it was: " .. owner .. "'s important event, from a copy passed on by " .. tostring(relayer))
-        newer = false
+    local mayMark = (direct and ns.Board.CanModerate(owner, "cal")) or modCopy
+    -- The same version from someone who may mark it, after a member's copy left it unmarked.
+    if not newer and mayMark and old and not old.x and msg.x ~= true and msg.ev == old.v
+        and (msg.im ~= nil or msg.an ~= nil) then
+        local im, an = CleanIm(msg.im) or old.im or 0, msg.an == true or nil
+        if im ~= (old.im or 0) or an ~= old.an then
+            old.im, old.an = im, an
+            return true
+        end
     end
     local kept = false
     if newer then
@@ -460,13 +469,21 @@ local function TakeEvent(owner, msg, direct, relayer)
             e.direct = direct or nil
             -- Important: missing = keep (older versions); an owner who doesn't moderate the calendar
             -- can't change it (only a moderator's edit can have set it).
-            if (direct and ns.Board.CanModerate(owner, "cal")) or modCopy then
+            if mayMark then
                 if msg.im ~= nil then e.im = CleanIm(msg.im) or e.im end
                 if msg.an ~= nil then e.an = msg.an == true or nil end
+            elseif not direct then
+                e.im, e.an = 0, nil
             end
             e.im = e.im or 0
             TakePlace(e, msg)
-            if e.k == "r" then ns.Raids.Take(e, msg, true) end
+            if e.k == "r" then
+                local src = msg
+                if not direct and not modCopy and relayer ~= e.ld then
+                    src = { rd = msg.rd, ld = e.ld or "", lv = 0 }
+                end
+                ns.Raids.Take(e, src, true)
+            end
             store[key] = e
             kept = true
         end

@@ -425,7 +425,9 @@ check(ns.ItemQuality(flink) == 5 and ns.ItemQuality(link) == 5 and ns.ItemQualit
 
 -- Titles: becoming the Lore Master fires; losing it and winning it back within 7 days doesn't.
 ns.db.chars[ns.me].msPosts = {}
-local realLore = ns.Questions.LoreMaster
+local realLore, realEarned = ns.Questions.LoreMaster, ns.Questions.EarnedByMe
+-- (15 Dec) The card fires only for a title earned on questions heard from their askers: say it is.
+ns.Questions.EarnedByMe = function() return true end
 local holder = "Bluey Heeler"
 ns.Questions.LoreMaster = function() return holder end
 w0 = #WHISPERS + 1
@@ -448,7 +450,7 @@ holder = "Ned Jones"
 ns.Fire("QUESTIONS")
 Tick(1)
 check(#Lines(w0) == 2, "won back after more than 7 days: yes")
-ns.Questions.LoreMaster = realLore
+ns.Questions.LoreMaster, ns.Questions.EarnedByMe = realLore, realEarned
 
 -- Dry runs of each kind send nothing.
 w0 = #WHISPERS + 1

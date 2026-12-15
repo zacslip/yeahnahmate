@@ -422,6 +422,22 @@ function Q.Points(name) return Board().pts[ns.Alts.Person(name)] or 0 end
 -- The Lore Master (the person's main), or nil.
 function Q.LoreMaster() return Board().lore end
 
+-- Did my own characters earn the title from questions heard from their askers themselves? (As
+-- R.EarnedByMe: only those count for firing the title's card, which can post in guild chat.)
+function Q.EarnedByMe()
+    local mine = {}
+    for _, n in ipairs(ns.Alts.MyCharacters()) do mine[n] = true end
+    local now, n = GetServerTime(), 0
+    for _, q in pairs(Q.Store() or {}) do
+        if q.direct and q.x == "done" and not q.stub and q.hp and not mine[q.owner] and (Q.EndTime(q, now) or 0) > now - Q.KEEP then
+            for name in pairs(q.hp) do
+                if mine[name] and not Q.PostsRemoved(q, name) then n = n + 1; break end
+            end
+        end
+    end
+    return n >= Q.LORE_MIN
+end
+
 -- Is this character the Lore Master (or one of their characters)?
 function Q.IsLoreMaster(name)
     local lore = Board().lore

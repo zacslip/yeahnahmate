@@ -101,8 +101,15 @@ do counts in a copy only when the guildie passing it on holds that right themsel
   only from the guild master or a manager;
 - the guild info: only from someone who may edit it;
 - an Important event's flags, and a moderator's removal of an event, request or question: only from
-  a moderator of that tab (a copy from anyone else can't change an event that's Important at all);
+  a moderator of that tab. A copy from anyone else still brings an event's changes (a cancel, a new
+  time), but the event isn't Important afterwards until the owner or a moderator says so;
+- a raid's leader and lineup, and a Streamers moderator's change to a card: only from a moderator
+  (or, for a raid, its current leader);
 - a clan challenge result: only from someone who may settle challenges.
+
+A copy that holds a right can only come from a guildie who has it, so when a manager is online the
+board is asked of them. The Lore Master and Crafty Bugger title cards (which can post in guild chat)
+fire only for a title earned on records heard from their authors, not on copies.
 
 A made-up copy then gives its sender nothing they couldn't already do: it can't set off an Important
 pop-up or make anyone's character post in guild chat. What's left: a modified addon can still pass on a made-up

@@ -113,3 +113,67 @@ Tick(1)
 check(next(ns.Questions.Removed()) == nil, "a forged question removal in a copy isn't kept")
 check(next(ns.Recruit.Store().hidden) == nil, "a forged hidden recruiter claim in a copy isn't kept")
 check(ns.ClanChallenge.Store()["Chilli Heeler:4"] == nil, "a forged challenge result in a copy isn't kept")
+
+-- 8. Review of the fix (15 Dec).
+-- A Streamers moderator's removal stands against a copy from an ordinary guildie.
+INJECT("YNM", Msg({ v = 1, t = "BRD", k = "strm", mo = "Chilli Heeler", x = true, ev = now + 10 }), "GUILD", "Bluey Heeler")
+Tick(1)
+B.Ask("Bingo Heeler")
+Tick(1)
+INJECT("YNM", Msg({ v = 1, t = "BRD", o = "Chilli Heeler", k = "strm", tw = "spam_here", ev = now + 20 }), "WHISPER", "Bingo Heeler")
+Tick(1)
+check(B.Store().streamers["Chilli Heeler"].x == true, "a copy can't undo a moderator's removal of a streamer card")
+-- Kinds without a right (the raid list and links) still pass through anyone; ones with a right don't.
+check(B.CanRelay("rdc", "Bingo Heeler") and B.CanRelay("rdl", "Bingo Heeler") and not B.CanRelay("mgr", "Bingo Heeler")
+    and not B.CanRelay("wel", "Bingo Heeler") and B.CanRelay("wel", "Bluey Heeler"), "which board kinds need a right to pass on")
+
+-- A raid copy can't name its sender the raid's leader.
+INJECT("YNM", Msg({ v = 1, t = "EVT", o = "Bluey Heeler", id = 8, ti = "Raid", at = at, k = "r", ld = "Bingo Heeler", ev = now }),
+    "WHISPER", "Bingo Heeler")
+Tick(1)
+check(store["Bluey Heeler:8"] and store["Bluey Heeler:8"].ld ~= "Bingo Heeler", "a raid copy can't make its sender the leader")
+
+-- An officer's Important event, cancelled: a member's copy can't bring it back Important.
+INJECT("YNM", Msg({ v = 1, t = "EVT", id = 9, ti = "Big raid", at = at, k = "o", im = 1, ev = now }), "GUILD", "Bluey Heeler")
+INJECT("YNM", Msg({ v = 1, t = "EVT", id = 9, x = true, ev = now + 1 }), "GUILD", "Bluey Heeler")
+Tick(1)
+INJECT("YNM", Msg({ v = 1, t = "EVT", o = "Bluey Heeler", id = 9, ti = "Big raid", at = now + 14 * 60, k = "o", ev = now + 2 }),
+    "WHISPER", "Bingo Heeler")
+Tick(1)
+check(not Cal.IsImportant(store["Bluey Heeler:9"]), "a member's copy can't bring back a cancelled Important event as Important")
+-- A real cancel passed on by a member does go through (no reminders for a cancelled event).
+INJECT("YNM", Msg({ v = 1, t = "EVT", id = 10, ti = "Raid night", at = at, k = "o", im = 1, ev = now }), "GUILD", "Bluey Heeler")
+Tick(1)
+check(Cal.IsImportant(store["Bluey Heeler:10"]), "the officer's own Important event is Important")
+INJECT("YNM", Msg({ v = 1, t = "EVT", o = "Bluey Heeler", id = 10, x = true, ev = now + 1 }), "WHISPER", "Bingo Heeler")
+Tick(1)
+check(store["Bluey Heeler:10"].x == true and not Cal.IsImportant(store["Bluey Heeler:10"]), "a cancel passed on by a member goes through")
+
+-- Titles: done requests naming me as maker, from copies, don't earn the title for firing its card
+-- (it can post in guild chat from my character); the posters' own messages do.
+for i, owner in ipairs({ "Chilli Heeler", "Bluey Heeler", "Boss Hogg" }) do
+    INJECT("YNM", Msg({ v = 1, t = "RQ", o = owner, id = 20 + i, it = "Bolt of Silk", n = 1, x = "done", mk = { "Ned Jones" },
+        ev = now }), "WHISPER", "Bingo Heeler")
+end
+Tick(1)
+check(R.Store()["Chilli Heeler:21"] and not R.EarnedByMe(), "made-up done requests in copies don't earn me the title's card")
+for i, owner in ipairs({ "Chilli Heeler", "Bluey Heeler", "Boss Hogg" }) do
+    INJECT("YNM", Msg({ v = 1, t = "RQ", id = 30 + i, it = "Bolt of Silk", n = 1, x = "done", mk = { "Ned Jones" }, ev = now }),
+        "GUILD", owner)
+end
+Tick(1)
+check(R.EarnedByMe(), "the posters' own done requests do")
+
+-- With a manager online, asking anyone for the board asks the manager (they hold the cards).
+FAKE.roster[3][9] = true
+FireEvent("GUILD_ROSTER_UPDATE")
+INJECT("YNM", Msg({ v = 1, t = "HI", ver = "0.39.0" }), "GUILD", "Bluey Heeler")
+Tick(2)
+local before = #SENT
+B.Ask("Bingo Heeler")
+local target
+for i = before + 1, #SENT do
+    local ok, m = Ser:Deserialize(SENT[i].text)
+    if ok and type(m) == "table" and m.t == "REQ" and m.w == "BRD" then target = SENT[i].target end
+end
+check(target == "Bluey Heeler", "the board is asked of an online manager (" .. tostring(target) .. ")")

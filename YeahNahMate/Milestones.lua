@@ -598,7 +598,13 @@ local function CheckTitles()
     for ti, mine in pairs(now) do
         if mine then
             local last = held[ti]
-            if holds and not holds[ti] and not (type(last) == "number" and t - last < TITLE_AGAIN) then MS.OnTitle(ti) end
+            if holds and not holds[ti] and not (type(last) == "number" and t - last < TITLE_AGAIN) then
+                -- Only a title earned on records heard from their authors fires its card (a copy can't
+                -- prove who wrote it, and the card can post in guild chat; reported 15 Dec).
+                local Q, R = ns.Questions, ns.Requests
+                local earned = (ti == "lore" and Q.EarnedByMe and Q.EarnedByMe()) or (ti == "crafty" and R.EarnedByMe and R.EarnedByMe())
+                if earned then MS.OnTitle(ti) else ns.Log("title card not fired: " .. ti .. " isn't earned on records heard first-hand") end
+            end
             held[ti] = t
         end
     end
