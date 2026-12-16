@@ -50,7 +50,8 @@ local function Guildie(key) return key ~= nil and key ~= ns.me and ns.Guild.IsMe
 local function Api(fn, ...)
     if type(fn) ~= "function" then return nil end
     local ok, v = pcall(fn, ...)
-    return ok and v or nil
+    if not ok then return nil end
+    return v               -- not `ok and v or nil`: that tests v, an error if it's secret
 end
 
 -- nil (no mark), or { solo, roles = { TANK = n, ... guildies whose role we know } }.
@@ -58,7 +59,10 @@ function LM.Result(id)
     local api = C_LFGList
     if type(api) ~= "table" then return nil end
     local info = Api(api.GetSearchResultInfo, id)
-    if type(info) ~= "table" or info.hasSelf == true or info.isDelisted == true then return nil end
+    if type(info) ~= "table" then return nil end
+    -- Secret in a fight: comparing one is an error (16 Dec), so ask first, and leave it unmarked.
+    local delisted, mine = info.isDelisted, info.hasSelf
+    if ns.IsSecret(delisted) or ns.IsSecret(mine) or ns.IsTrue(delisted) or ns.IsTrue(mine) then return nil end
     local members = ns.Public(info.numMembers, "number") or 1
     local leader = ns.Key(ns.Public(info.leaderName, "string"))
     local r = { solo = members <= 1, roles = {} }
@@ -72,7 +76,7 @@ function LM.Result(id)
         local m = Api(api.GetSearchResultPlayerInfo, id, i)
         local key = type(m) == "table" and ns.Key(ns.Public(m.name, "string"))
         if key then
-            if key == leader or m.isLeader == true then leaderSeen = true end
+            if key == leader or ns.IsTrue(m.isLeader) then leaderSeen = true end
             if Guildie(key) then any = true; Add(m.assignedRole) end
         end
     end
@@ -237,6 +241,8 @@ local function Browse()
 end
 
 function LM.Draw()
+    -- In a fight the marks stay as they were: their lists' answers can be secret then (16 Dec).
+    if InCombatLockdown and ns.IsTrue(InCombatLockdown()) then return used end
     used = 0
     local win = Win()
     local LT = ns.LFGTab

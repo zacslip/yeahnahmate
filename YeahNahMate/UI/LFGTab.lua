@@ -71,13 +71,18 @@ LT.DungeonFor = DungeonFor
 local function ApiCall(fn, ...)
     if type(fn) ~= "function" then return nil end
     local ok, v = pcall(fn, ...)
-    return ok and v or nil
+    if not ok then return nil end
+    return v               -- not `ok and v or nil`: that tests v, an error if it's secret
 end
 
 -- One result: nil, or { leader, d (our key or nil), name, at (my level), members, max, solo, mates }.
 local function ReadResult(api, id)
     local info = ApiCall(api.GetSearchResultInfo, id)
-    if type(info) ~= "table" or info.isDelisted == true or info.hasSelf == true then return nil end
+    if type(info) ~= "table" then return nil end
+    -- Delisted / mine: only a readable "no" lets it through. In a fight these can be secret, and
+    -- comparing a secret is an error (Makronar's report, 16 Dec): then it's left out.
+    local delisted, mine = info.isDelisted, info.hasSelf
+    if ns.IsSecret(delisted) or ns.IsSecret(mine) or ns.IsTrue(delisted) or ns.IsTrue(mine) then return nil end
     local leader = ns.Key(ns.Public(info.leaderName, "string"))
     local mates = ns.Public(info.numGuildMates, "number") or 0
     local guildLeader = leader and ns.Guild.IsMember(leader) and leader ~= ns.me
@@ -85,9 +90,10 @@ local function ReadResult(api, id)
     local r = { leader = leader, guildLeader = guildLeader, mates = mates,
                 members = ns.Public(info.numMembers, "number") or 1 }
     r.solo = r.members <= 1
-    local ids = type(info.activityIDs) == "table" and info.activityIDs or { info.activityID }
+    local ids = ns.Public(info.activityIDs, "table") or { ns.Public(info.activityID, "number") }
     for _, aid in ipairs(ids) do
-        local a = ApiCall(api.GetActivityInfoTable, aid)
+        aid = ns.Public(aid, "number")
+        local a = aid and ApiCall(api.GetActivityInfoTable, aid)
         if type(a) == "table" then
             local name = ns.Public(a.fullName, "string") or ns.Public(a.shortName, "string")
             -- Dungeons only: a raid, quest or PvP listing isn't one of ours (review, 15 Dec).
@@ -105,21 +111,29 @@ local function ReadResult(api, id)
 end
 LT.ReadResult = ReadResult
 
+-- Never in a fight (Makronar's report, 16 Dec): the finder's answers can be secret then, and the count
+-- can wait. The read is put off until the fight ends (PLAYER_REGEN_ENABLED below).
+local readAfterFight = false
+local function InFight() return InCombatLockdown ~= nil and ns.IsTrue(InCombatLockdown()) end
 local function ReadFinder()
     local api = C_LFGList
     if type(api) ~= "table" then return end
+    if InFight() then readAfterFight = true return end
+    readAfterFight = false
     local results
     if type(api.GetSearchResults) == "function" then
         local ok, _, list = pcall(api.GetSearchResults)
-        if ok then results = list end
+        if ok then results = ns.Public(list, "table") end
     end
     local list = {}
-    for _, id in ipairs(type(results) == "table" and results or {}) do
-        local r = ReadResult(api, id)
+    for _, id in ipairs(results or {}) do
+        id = ns.Public(id, "number")
+        local r = id and ReadResult(api, id)
         if r then list[#list + 1] = r end
     end
     finder.list, finder.at = list, GetTime()
 end
+LT.ReadAfterFight = function() return readAfterFight end
 LT.ReadFinder = ReadFinder
 
 -- The finder's guild listings still fresh, minus leaders with a group in our Dungeons tab.
@@ -995,7 +1009,10 @@ end
 
 ns.OnEvent("ADDON_LOADED", function(name) if name == "Blizzard_GroupFinder_VanillaStyle" then Make() end end)
 ns.Listen("LOGIN", function() Make() end)
-ns.OnEvent("PLAYER_REGEN_ENABLED", function() if not tab and Win() then Make() end end)
+ns.OnEvent("PLAYER_REGEN_ENABLED", function()
+    if not tab and Win() then Make() end
+    if readAfterFight then ReadFinder(); Badge(); LT.Refresh() end
+end)
 ns.OnEvent("PLAYER_LEVEL_UP", function() C_Timer.After(1, Badge) end)
 ns.Listen("DUNGEONS", function() Badge(); LT.Refresh() end)
 ns.Listen("ROSTER", function() LT.Refresh() end)

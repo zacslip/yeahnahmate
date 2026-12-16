@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: an error that could pop up again and again (with the error sound) in a fight, after searching in Blizzard's group finder. The guild count from the group finder now waits until the fight is over.
+- Errors: if something in Yeah Nah Mate ever goes wrong, the game now shows it once, not over and over. Every repeat is still counted in the error report (About > Copy error report).
+- Pop-ups: when several arrive at once, the sound plays once instead of for each one.
+
 ## 0.39.1
 
 - Security: guild data passed on by another guildie can no longer carry officer rights. Anything only the guild master, managers or moderators may do (managers, tab ranks, guild info, milestone and welcome cards, Important events, removals, clan results) now only counts from someone who holds that right.

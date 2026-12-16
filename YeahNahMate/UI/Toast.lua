@@ -10,6 +10,8 @@ local Toast = {}
 ns.Toast = Toast
 
 local frame, hideTimer
+local lastSound                 -- when a pop-up last played its sound
+Toast.SOUND_GAP = 10            -- seconds: no pop-up sound sooner than this after the last one
 local AfterHide                 -- below: what shows after a pop-up goes
 -- Important event pop-ups wait here (in a fight, or behind another important one). Each has valid(),
 -- false once its event has started (then it's dropped). While one shows, a normal pop-up waits too
@@ -69,7 +71,7 @@ function Toast.Allowed(kind)
 end
 
 
-local function Display(title, text, action, tab, sound, secs)
+local function Display(title, text, action, tab, sound, secs, always)
     if not frame then Build() end
     frame.action = action and action[2] or nil
     frame.show:SetText(action and action[1] or L.SHOW)
@@ -78,7 +80,12 @@ local function Display(title, text, action, tab, sound, secs)
     frame.title:SetText(title)
     frame.text:SetText(text)
     frame:Show()
-    if sound then Toast.PlaySound() end
+    -- A burst of pop-ups (several guildies at once) plays the sound once, not over and over (16 Dec).
+    -- An important one always plays it: they come one at a time (each waits for the last to go).
+    if sound and (always or not lastSound or GetTime() - lastSound >= Toast.SOUND_GAP) then
+        lastSound = GetTime()
+        Toast.PlaySound()
+    end
     if hideTimer then hideTimer:Cancel() end
     hideTimer = C_Timer.NewTimer(secs or 20, function() hideTimer = nil; frame:Hide() end)
 end
@@ -88,7 +95,7 @@ local function NextImportant()
     while #important > 0 do
         local it = table.remove(important, 1)
         if it.valid() then
-            Display(it.title, it.text, nil, "calendar", true, 40)
+            Display(it.title, it.text, nil, "calendar", true, 40, true)
             importantUp = true
             return true
         end

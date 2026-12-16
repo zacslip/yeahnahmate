@@ -76,7 +76,13 @@ Forever is not Classic Era. It has its own client, API and taint rules:
 - **Never open the game's chat box** from addon code (`ChatFrame_OpenChat`, `ChatFrame_SendTell`,
   `ChatFrameUtil`): whatever the player types next runs tainted and `/cast` gets blocked. Whispers
   go through our own box, `UI/Whisper.lua`.
-- **Secret values**: read anything the game may hide through `ns.Public(value, type)`.
+- **Secret values**: read anything the game may hide through `ns.Public(value, type)`; a yes/no through
+  `ns.IsTrue(value)`, and `ns.IsSecret(value)` when a hidden answer must be told apart from nil. Never
+  compare or test a game value straight off (`v == true`, `v ~= nil`, `if v`, `ok and v or nil`): in a
+  fight it can be secret, and that is an error. Assume every event can fire mid-fight. New code that
+  reads a game API gets a test with `SecretInfo` (tests/wow_stub.lua; see tests/test_secret_safety.lua).
+- **Never spam the player**: anything that repeats (events, timers, OnUpdate) must not print, sound or
+  pop up each time. `ns.Safe` shows each error once a session (3 at most) and keeps counting the rest.
 - **No combat log** (`COMBAT_LOG_EVENT_UNFILTERED` is Blizzard-only on Forever).
 - **Addon messages on GUILD and WHISPER only** (custom channels are never delivered), always through
   `Comm.lua`. Everything is throttled; big data goes as `BULK`.

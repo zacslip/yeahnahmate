@@ -3,7 +3,7 @@
 --
 -- Rules this file keeps (CONTRIBUTING.md, Rules): nothing here touches Blizzard's tables or panels,
 -- nothing runs every frame, and errors in our code are caught, saved (readable in the saved-variables
--- file after a /reload), and still shown by the game.
+-- file after a /reload), and still shown by the game (each one once a session, never over and over).
 local ADDON, ns = ...
 local L = ns.L
 
@@ -65,12 +65,26 @@ local function OnError(err)
     return err
 end
 
+-- Errors the game is shown: each one once a session, and no more than SHOWN_MAX in all (16 Dec: one
+-- bug hit on every finder update in a boss fight, and the game's error sound played each time). Every
+-- repeat is still saved and counted above, so /ynm errors and the About panel's report show them all.
+-- Numbers are taken out first, so "index 3" and "index 4" count as the same error.
+local SHOWN_MAX = 3
+local shown, shownN = {}, 0
+local function ShowOnce(err)
+    local key = tostring(err):gsub("%d+", "#")
+    if shown[key] or shownN >= SHOWN_MAX then return false end
+    shown[key], shownN = true, shownN + 1
+    return true
+end
+ns.ErrorShownOnce = ShowOnce      -- for the tests
+
 -- Run fn(...) and catch any error in it. Returns true plus fn's results, or false.
 -- (No table for the results: this runs for every message and timer, so it makes no garbage.)
 local function Finish(ok, ...)
     if not ok then
         local handler = geterrorhandler and geterrorhandler()
-        if handler then handler((...)) end
+        if handler and ShowOnce((...)) then handler((...)) end
         return false
     end
     return ok, ...
@@ -275,6 +289,12 @@ function ns.Public(v, kind)
     if kind and type(v) ~= kind then return nil end
     return v
 end
+
+-- A yes/no from the game, read safely: true only for a readable true. Never compare a game value with
+-- == true / == false / `if v` straight off: in a fight it can be secret, and that is an error (16 Dec).
+function ns.IsTrue(v) return ns.Public(v, "boolean") == true end
+-- Is it a secret? (Even v == nil is an error on a secret: ask this first.)
+function ns.IsSecret(v) return issecretvalue ~= nil and issecretvalue(v) == true end
 
 function ns.ClassHex(class)
     local c = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]

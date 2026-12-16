@@ -379,7 +379,49 @@ RAID_CONVERTS = 0
 C_PartyInfo.ConvertToRaid = function() RAID_CONVERTS = RAID_CONVERTS + 1; FAKE.raid = true end
 function GetNumGroupMembers() return FAKE.group or 0 end
 function IsResting() return FAKE.resting or false end
-function issecretvalue() return false end
+-- Secret values (16 Dec: Makronar's boss-fight error). In a fight the game hands back some values as
+-- secrets: comparing, testing, joining or doing sums with one is an error. Secret() makes one: every
+-- use errors here too, except == (plain Lua 5.1 can't catch that, so tests check what the code DID
+-- with it). SecretInfo(t, secretFields) is a copy of t whose listed fields come back secret; the
+-- fields the code read without asking issecretvalue first are in SecretUnasked(info).
+local secretSet = setmetatable({}, { __mode = "k" })
+local SECRET_MT = {}
+for _, m in ipairs({ "__index", "__newindex", "__lt", "__le", "__concat", "__add", "__sub", "__mul", "__div",
+    "__mod", "__pow", "__unm", "__len", "__call" }) do
+    SECRET_MT[m] = function() error("attempt to use a secret value (test)", 2) end
+end
+function Secret()
+    local p = newproxy(true)
+    local mt = getmetatable(p)
+    for k, f in pairs(SECRET_MT) do mt[k] = f end
+    mt.__tostring = function() return "<secret>" end
+    secretSet[p] = { asked = false }
+    return p
+end
+function issecretvalue(v)
+    local s = secretSet[v]
+    if s then s.asked = true return true end
+    return false
+end
+local secretReads = setmetatable({}, { __mode = "k" })
+function SecretInfo(t, fields)
+    local plain, reads, out = {}, {}, {}
+    for k, v in pairs(t) do plain[k] = v end
+    local secret = {}
+    for _, f in ipairs(fields) do secret[f] = Secret(); plain[f] = nil end
+    secretReads[out] = { reads = reads, secret = secret }
+    return setmetatable(out, { __index = function(_, k)
+        if secret[k] then reads[k] = true return secret[k] end
+        return plain[k]
+    end })
+end
+function SecretUnasked(info)
+    local r = secretReads[info]
+    local out = {}
+    for k in pairs(r.reads) do if not secretSet[r.secret[k]].asked then out[#out + 1] = k end end
+    table.sort(out)
+    return out
+end
 function GetCursorPosition() return 600, 400 end
 -- What's on the cursor (an item picked up from the bags): FAKE.cursor = { "item", id, link }.
 function GetCursorInfo() local c = FAKE.cursor; if c then return c[1], c[2], c[3] end end

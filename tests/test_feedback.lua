@@ -92,6 +92,7 @@ check(#SOUNDS == 2 and SOUNDS[2].channel == "Dialog", "Test plays it on the Dial
 -- Reminders keep their own switch even with every other pop-up off.
 for k in pairs(ns.settings.pop) do ns.settings.pop[k] = false end
 wipe(SOUNDS)
+Tick(Toast.SOUND_GAP + 1)      -- past the last pop-up's sound: a burst plays it once (16 Dec)
 ns.Fire("REMIND", { title = "Run" }, GetServerTime() + 600)
 check(Toast.IsShown() and #SOUNDS == 1, "a reminder still shows (and sounds) with other pop-ups off")
 for k in pairs(ns.settings.pop) do ns.settings.pop[k] = true end

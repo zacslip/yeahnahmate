@@ -742,7 +742,7 @@ local function Rows(r, byClass, key)
             local cls = Public(row.classFilename, "string")
             local amt = Public(row.totalAmount, "number")
             local who = Public(row.name, "string") or Public(row.sourceGUID, "string")
-            if row.isLocalPlayer == true and amt then mine = math.floor(amt) end
+            if ns.IsTrue(row.isLocalPlayer) and amt then mine = math.floor(amt) end
             if cls and amt and amt >= 0 then
                 local c = byClass[cls]
                 if not c then c = { who = {}, n = 0, dd = 0, hd = 0 }; byClass[cls] = c end
@@ -785,7 +785,7 @@ function RN.ReadMeter()
     if d and type(d.combatSources) == "table" then
         out.dn = #d.combatSources
         for _, row in ipairs(d.combatSources) do
-            if type(row) == "table" and row.isLocalPlayer == true then dead = dead + 1 end
+            if type(row) == "table" and ns.IsTrue(row.isLocalPlayer) then dead = dead + 1 end
         end
     end
     if out.md then out.md = math.floor(out.md + 0.5) end
@@ -832,7 +832,7 @@ function RN.ReadMeter()
         -- When I first died (Zacslip 6 Dec: death timing, time alive).
         if d and type(d.combatSources) == "table" then
             for _, row in ipairs(d.combatSources) do
-                local t = type(row) == "table" and row.isLocalPlayer == true and Public(row.deathTimeSeconds, "number")
+                local t = type(row) == "table" and ns.IsTrue(row.isLocalPlayer) and Public(row.deathTimeSeconds, "number")
                 if t and t >= 0 and (not me.dt or t < me.dt) then me.dt = math.floor(t + 0.5) end
             end
         end
@@ -1040,7 +1040,7 @@ end
 -- After the read: what the meter showed, and why the numbers were or weren't taken.
 function RN.ProbeNote(n, e, m, took)
     local parts = { "b" .. tostring(probe.base or "-"), "w" .. (Now() - e.f) }
-    if UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") then parts[#parts + 1] = "d1" end
+    if UnitIsDeadOrGhost and ns.IsTrue(UnitIsDeadOrGhost("player")) then parts[#parts + 1] = "d1" end
     if probe.reset then parts[#parts + 1] = "x1" end
     parts[#parts + 1] = "r" .. (took and "ok" or (m and "len" or "none"))
     if m and m.md then parts[#parts + 1] = "n" .. m.md end
