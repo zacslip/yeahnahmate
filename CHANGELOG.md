@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.39.2
 
 - Fixed: an error that could pop up again and again (with the error sound) in a fight, after searching in Blizzard's group finder. The guild count from the group finder now waits until the fight is over.
 - Errors: if something in Yeah Nah Mate ever goes wrong, the game now shows it once, not over and over. Every repeat is still counted in the error report (About > Copy error report).
