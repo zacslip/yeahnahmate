@@ -176,6 +176,7 @@ class App:
         y = max(0, (root.winfo_screenheight() - h) // 3)
         root.geometry(f"{w}x{h}+{x}+{y}")
         root.protocol("WM_DELETE_WINDOW", self.close)
+        root.bind("<Unmap>", self._unmapped, add="+")
 
         self._build()
         self.show_page("raids" if self.settings.welcomed else "setup")
@@ -584,11 +585,11 @@ class App:
 
         self._section(page, "Running")
         self.tray_var = tk.BooleanVar(value=self.settings.tray)
-        ttk.Checkbutton(page, text="Keep running in the system tray when I close the window",
+        ttk.Checkbutton(page, text="Keep running in the system tray when I close or minimise the window",
                         variable=self.tray_var, command=lambda: self.set_tray(self.tray_var.get())).pack(anchor="w")
         ttk.Label(page, style="Hint.TLabel", wraplength=600, justify="left",
-                  text="The app keeps reading Discord with its window closed. Click the crest in the tray (by the "
-                       "clock) to open it; right-click it to quit.").pack(anchor="w", padx=(28, 0),
+                  text="The app keeps reading Discord with its window closed and never pops up by itself. Click the "
+                       "crest in the tray (by the clock) to open it; right-click it to quit.").pack(anchor="w", padx=(28, 0),
                                                                              pady=(0, SPACE * 3))
         self.start_var = tk.BooleanVar(value=self.startup.is_on())
         self.start_box = ttk.Checkbutton(page, text="Start when I sign in to Windows", variable=self.start_var,
@@ -660,7 +661,7 @@ class App:
             self.tray.close()
             self.tray = None
         self._show_start_hint()
-        self.set_status("Closing the window keeps the app running in the tray." if on else
+        self.set_status("Closing or minimising the window keeps the app running in the tray." if on else
                         "Closing the window stops the app.", "ok")
 
     def start_tray(self):
@@ -673,7 +674,9 @@ class App:
         if self.tray and self.tray.ok:
             raids = sum(1 for r in self.store.load() if self.store.sends(r))
             nxt = f" \u00b7 next read {raidlink.clock(self.next_at)}" if self.next_at else ""
-            self.tray.set_tip(f"YNM Raid Link \u00b7 {raids} raids for WoW{nxt}")
+            note = (" \u00b7 Raid-Helper isn't answering" if self.retry.error() else
+                    f" \u00b7 {self.update.text} is out" if self.update and not self.update_later else "")
+            self.tray.set_tip(f"YNM Raid Link \u00b7 {raids} raids for WoW{nxt}{note}")
 
     def set_startup(self, on):
         try:
@@ -891,8 +894,7 @@ class App:
                                           style="Good.TLabel")
                 if self.update_manual:
                     self.update_later = False
-                if self.tray and self.tray.ok and not self.root.winfo_viewable() and not self.update_manual:
-                    self.tray.notify(f"Raid Link {value.text} is out", "Open Raid Link to install it.")
+                self._tray_tip()        # no notification: it would pop up over a game
             else:
                 self.update_msg.configure(text=f"You have the newest version ({raidlink.VERSION}). Checked {now}.",
                                           style="Hint.TLabel")
@@ -1007,13 +1009,13 @@ class App:
         if self.closed:
             return
         if self.instance and self.instance.wanted():        # someone started a second copy: show this one
-            self.show()
+            self.show("Raid Link was started again")
         if self.tray:
             try:
                 while True:
                     what = self.tray.events.get_nowait()
                     if what == "open":
-                        self.show()
+                        self.show("the tray icon")
                     elif what == "read":
                         self.read_now()
                     elif what == "quit":
@@ -1110,10 +1112,7 @@ class App:
             self.show_banner(self.retry.error())
             self.refresh_cards()
             self._learn()
-            if self.tray and self.retry.fails == raidlink.WARN_AFTER and not self.root.winfo_viewable():
-                self.tray.notify("Raid-Helper isn't answering", "The raids in WoW may be out of date. "
-                                 "The app keeps trying.")
-            self._schedule(wait)
+            self._schedule(wait)        # the tray's tip says if it isn't answering; nothing pops up
 
     def _write_failed(self, text):
         """Raid-Helper answered but WoW's folder couldn't be written to (permissions, antivirus, a full disk).
@@ -1128,13 +1127,20 @@ class App:
         self.status.configure(text=theme.display_text(text),
                               style={"bad": "Bad.TLabel", "warn": "Warn.TLabel"}.get(kind, "Muted.TLabel"))
 
-    def show(self):
-        """Bring the window up from the tray, the taskbar or behind other windows."""
+    def show(self, why):
+        """Bring the window up. ONLY for something the user just did (the tray icon, starting the app again),
+        never from a timer, a read or an update check: people are in a game. Never "always on top" either.
+        The log says why each time."""
+        log.info("Window opened: %s.", why)
         self.root.deiconify()
         self.root.lift()
-        self.root.attributes("-topmost", True)
-        self.root.after(600, lambda: self.root.attributes("-topmost", False))
         self.root.focus_force()
+
+    def _unmapped(self, event):
+        """Minimised: off the taskbar too and into the tray, if that's on."""
+        if event.widget is self.root and not self.closed and self.settings.tray and self.tray and self.tray.ok \
+                and self.root.state() == "iconic":
+            self.root.withdraw()
 
     def close(self):
         """The window's X: hide to the tray if that's on, else quit."""
@@ -1419,7 +1425,8 @@ def run(store, keys, moved=None, background=False, just_installed=False, updated
             return
     instance = winsys.SingleInstance()
     if not instance.first:
-        instance.signal()
+        if not background:          # Windows' own quiet start must not open the window
+            instance.signal()
         instance.close()
         return
     App(store, keys, moved, instance=instance, background=background, places=places,

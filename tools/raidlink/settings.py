@@ -10,7 +10,7 @@ trusted beyond the plain values below. Written whole to a temp file and swapped 
     raids_off     [raid id] single raids the user switched off ("Send to WoW" on its card). A raid goes to
                   WoW only if its channel is ticked AND it isn't switched off.
     every         seconds between reads: 1800, 3600 or 7200 (Zacslip 14 Dec: 30 min, 1 hour, 2 hours)
-    tray          true = closing the window keeps the app running in the system tray (off by default)
+    tray          true = closing or minimising the window keeps the app running in the system tray (off by default)
     wow           WoW Forever's game folder (the _forever_ folder), found by wowfind or picked by the user;
                   only a hint: it's checked again (wowfind.check) every time it's used
     welcomed      true once the first-run setup page has been finished

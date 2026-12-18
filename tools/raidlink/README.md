@@ -61,8 +61,9 @@ raids show up whenever you log in or reload. In Yeah Nah Mate, open the **Raids*
 
 **Settings** also has:
 
-- **Keep running in the system tray**: closing the window keeps Raid Link reading, as a crest by the
-  clock. Click the crest to open it; right-click it to quit.
+- **Keep running in the system tray** (off at first): closing or minimising the window keeps Raid Link
+  reading, as a crest by the clock. It never pops up by itself. Click the crest to open it; right-click
+  it to quit.
 - **Start when I sign in to Windows**.
 - **WoW Forever folder**, if WoW moves.
 - **Updates**: Raid Link checks GitHub every day (or every week, or never) and tells you on the Raids page

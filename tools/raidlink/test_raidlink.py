@@ -7,6 +7,7 @@ import os
 import shutil
 import sys
 import tempfile
+import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -702,6 +703,25 @@ def main():
             app.tray.events.put("open")
             pump(lambda: app.root.winfo_viewable(), 3)
             check(app.root.winfo_viewable(), "window: clicking the tray icon opens it again")
+            check(not app.root.attributes("-topmost"), "window: opening it never makes it always on top")
+            app.root.iconify()
+            pump(lambda: app.root.state() == "withdrawn", 3)
+            check(app.root.state() == "withdrawn", "window: with the tray on, minimise hides to the tray")
+            # In the background nothing may open the window or send a notification (Zacslip 19 Dec: it
+            # popped up over the game).
+            popped = []
+            app.tray.notify = lambda *a: popped.append(a)
+            for get in (offline, offline, offline, offline, getter(CEVENT, COMP)):
+                app.getter = get
+                app.read_now()
+                pump(lambda: app.worker.busy == 0)
+            app._update_done("update-check", True, types.SimpleNamespace(text="9.9.9"))
+            app.root.update()
+            check(app.root.state() == "withdrawn" and not popped,
+                  "window: reads, failures and a new version never pop up from the tray")
+            app.tray.events.put("open")
+            pump(lambda: app.root.winfo_viewable(), 3)
+            check(app.root.winfo_viewable(), "window: opens again after minimising")
             app.tray.events.put("quit")
             pump(lambda: app.closed, 3)
             check(app.closed, "window: Quit in the tray menu stops the app")
@@ -984,6 +1004,9 @@ def main():
                 os.makedirs(os.path.dirname(st4.path)), open(st4.path, "w", encoding="utf-8").write(bad))
             b = settings_mod.Settings(st4.path)
             check(b.every == 1800 and b.tray is False, f"settings: odd timing/tray values ignored ({bad})")
+        b.tray = True
+        b.save()
+        check(settings_mod.Settings(st4.path).tray is True, "settings: turning the tray on is kept")
         if sys.platform == "win32":
             import uuid
             import winreg

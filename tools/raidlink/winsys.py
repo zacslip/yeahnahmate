@@ -126,6 +126,11 @@ class SingleInstance:
 
     def signal(self):
         if self._event:
+            try:            # the user just started this copy: let the first one come to the front for them
+                import ctypes
+                ctypes.windll.user32.AllowSetForegroundWindow(-1)      # ASFW_ANY
+            except (AttributeError, OSError):
+                pass
             self._k32.SetEvent(self._event)
 
     def wanted(self):
@@ -331,13 +336,14 @@ class Tray:
                 self._s32.Shell_NotifyIconW(self.NIM_MODIFY, self._c.byref(self._nid))
 
     def notify(self, title, text):
-        """A short Windows notification from the tray icon."""
+        """A short Windows notification from the tray icon. Only as the answer to something the user just did:
+        the app never interrupts by itself. Silent, and Windows holds it back during a game (quiet time)."""
         if self.ok:
             with self._lock:
                 self._nid.uFlags = self.NIF_MESSAGE | self.NIF_ICON | self.NIF_TIP | self.NIF_INFO
                 self._nid.szInfoTitle = title[:63]
                 self._nid.szInfo = text[:255]
-                self._nid.dwInfoFlags = 0
+                self._nid.dwInfoFlags = 0x10 | 0x80         # NIIF_NOSOUND | NIIF_RESPECT_QUIET_TIME
                 self._s32.Shell_NotifyIconW(self.NIM_MODIFY, self._c.byref(self._nid))
                 self._nid.szInfo = ""
 
