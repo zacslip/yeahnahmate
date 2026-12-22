@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.40.0
 
 - Raid stats: when the game's damage meter couldn't be read for a fight on one raider's PC, the numbers now come from another raider's copy of the same raid (the fight's tooltip says so).
 - Raid stats: a fight with no meter numbers at all now says "Not read" instead of a dash.
