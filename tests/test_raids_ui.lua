@@ -275,7 +275,15 @@ do
     local function Who(i) return r.meter.rows[i]:IsShown() and r.meter.rows[i].cells[1]:GetText() or "" end
     check(Who(1):find("Chilli Outsider", 1, true) and Who(2):find("Bluey Heeler", 1, true) and Who(3):find("Bingo Heeler", 1, true)
         and not r.meter.rows[4]:IsShown(), "damage & healing: everyone by name, best DPS first (490, then 287)")
-    check(r.meter.rows[2].cells[4]:GetText() == "46k" and r.meter.rows[2].cells[6]:GetText() == "80k", "Bluey: 46k damage, 80k taken")
+    local function Plain(fs) return (fs:GetText() or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") end
+    check(Plain(r.meter.rows[2].cells[4]) == "46k" and Plain(r.meter.rows[2].cells[6]) == "80k", "Bluey: 46k damage, 80k taken")
+    -- 23 Dec (Zacslip): each bar sits inside its own number's cell, so it's clear which numbers it shows;
+    -- the sorted column's numbers are bright, the others dimmed.
+    local dpsBar, hpsBar = r.meter.rows[2].bars[2], r.meter.rows[2].bars[3]
+    check(dpsBar and dpsBar:IsShown() and not hpsBar:IsShown() and dpsBar._pt and dpsBar._pt[1] == "TOPRIGHT" and dpsBar._pt[4] == 178 + 106 - 2,
+        "sorted by DPS: the bar is in the DPS cell, none in the others")
+    check(not r.meter.rows[2].cells[2]:GetText():find("|c", 1, true) and r.meter.rows[2].cells[3]:GetText():find("|c", 1, true),
+        "the DPS numbers bright, the HPS numbers dimmed")
     r.meter.heads[3].button:Click(); Tick(1)
     check(ns.settings.raidPlayerSort == "hps" and Who(1):find("Bingo Heeler", 1, true), "a click on HPS sorts by it")
     r.meter.heads[2].button:Click(); Tick(1)

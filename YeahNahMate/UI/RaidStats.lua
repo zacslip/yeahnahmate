@@ -31,6 +31,7 @@ local NO_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"   -- until the game kn
 local RAIDS = { "bd", "hy", "on" }
 local PERIOD_LABELS = { "reset", "4", "12", "all" }
 local GOOD, BAD = "|cff6fc08a", "|cffe07a66"
+local DIM = "|cffa8a8a8"                 -- numbers in a column the table isn't sorted by
 
 local TREND_BARS = 3                     -- groups shown side by side in a Progress week (more: in the tip)
 local RS = function() return ns.RaidStats end
@@ -217,7 +218,11 @@ end
 --   tip = function() return lines end, item = id, click = function() end, mine = bool } }.
 -- cols: { head, x, width [, justify] }, plus bar = true (a bar with the text; no bar when the cell has
 -- no bar number) or icon = true (an item icon before the text; the cell is { text, icon }), and
--- sort = key (the heading can be clicked: t.onSort(key); t.sortKey's heading shows white).
+-- sort = key (the heading can be clicked: t.onSort(key); t.sortKey's heading shows white), or
+-- cellbar = true: a number column whose bar is drawn inside its own cell, behind its number, with the
+-- heading right above the numbers (23 Dec, Zacslip: on the players table the bar sat between two
+-- columns' numbers, so it wasn't clear which numbers it showed). Its cell is { text, bar = 0..1, rgb };
+-- when the table is sorted by another column its numbers are dimmed.
 -- rowH: row height (default ROW_H).
 local function Table(parent, x, y, w, nrows, cols, rowH)
     local RH = rowH or ROW_H
@@ -227,7 +232,11 @@ local function Table(parent, x, y, w, nrows, cols, rowH)
     local t = { frame = f, rows = {}, offset = 0, cols = cols, nrows = nrows }
     t.heads = {}
     for i, c in ipairs(cols) do
-        t.heads[i] = Text(f, "", "GameFontNormalSmall", c[2] + 4, 0, c[3] - 4, c[4])
+        if c.cellbar then
+            t.heads[i] = Text(f, "", "GameFontNormalSmall", c[2] + 4, 0, c[3] - 10, "RIGHT")
+        else
+            t.heads[i] = Text(f, "", "GameFontNormalSmall", c[2] + 4, 0, c[3] - 4, c[4])
+        end
         if c.sort then
             local hb = CreateFrame("Button", nil, f)
             hb:SetPoint("TOPLEFT", c[2], 2)
@@ -258,6 +267,14 @@ local function Table(parent, x, y, w, nrows, cols, rowH)
                 tk:SetColorTexture(1, 1, 1, 0.9)
                 r.ticks[j] = tk
                 r.cells[j] = Text(r, "", "GameFontHighlightSmall", c[2] + c[3] - 52, -2, 50, "RIGHT")
+            elseif c.cellbar then
+                -- Grows from the right, behind the number: even a short bar sits under its own number,
+                -- never next to the column before.
+                local b = r:CreateTexture(nil, "ARTWORK")
+                b:SetPoint("TOPRIGHT", r, "TOPLEFT", c[2] + c[3] - 2, -1)
+                b:SetSize(1, RH - 3)
+                r.bars[j] = b
+                r.cells[j] = Text(r, "", "GameFontHighlightSmall", c[2] + 4, ty, c[3] - 10, "RIGHT")
             elseif c.icon then
                 local ic = r:CreateTexture(nil, "ARTWORK")
                 ic:SetSize(ICON_SIZE, ICON_SIZE)
@@ -325,7 +342,18 @@ local function Table(parent, x, y, w, nrows, cols, rowH)
                         if tk then r.ticks[j]:SetPoint("TOPLEFT", c[2] + 4 + math.floor(bw * math.max(0, math.min(1, tk))), -2) end
                     end
                     if c.icon then r.icons[j]:SetTexture(type(v) == "table" and v.icon or NO_ICON) end
-                    r.cells[j]:SetText(type(v) == "table" and (v.text or "") or (v or ""))
+                    local text = type(v) == "table" and (v.text or "") or (v or "")
+                    if c.cellbar then
+                        local frac = type(v) == "table" and v.bar
+                        r.bars[j]:SetShown(frac ~= nil)
+                        if frac then
+                            local rgb = v.rgb or { 0.9, 0.76, 0.36 }
+                            r.bars[j]:SetWidth(math.max(1, (c[3] - 6) * math.max(0, math.min(1, frac))))
+                            r.bars[j]:SetColorTexture(rgb[1], rgb[2], rgb[3], 0.45)
+                        end
+                        if t.sortKey and c.sort ~= t.sortKey and text ~= "" then text = DIM .. text .. "|r" end
+                    end
+                    r.cells[j]:SetText(text)
                 end
                 r.stripe:SetColorTexture(1, 0.82, 0.2, d.mine and 0.13 or 0)
                 if not d.mine then r.stripe:SetColorTexture(1, 1, 1, (i % 2 == 0) and 0.04 or 0) end
@@ -795,11 +823,12 @@ local function BuildReport(s)
     r.bosses = Table(r, 10, PY, PAGE_W - 20, 10, {
         { L.RSTATS_COL_BOSS, 0, 220 }, { L.RSTATS_COL_KILLTIME, 222, 90 }, { L.RSTATS_COL_WIPES, 314, 60 },
         { L.RSTATS_COL_DEATHS, 376, 60 }, { L.RSTATS_COL_VSLAST, 438, 140 }, { L.RSTATS_COL_BEST, 580, 136 } })
-    -- Every player by name (Zacslip 12 Dec), sortable by any number; the sorted column gets the bars.
+    -- Every player by name (Zacslip 12 Dec), sortable by any number; the sorted column gets the bars,
+    -- each inside its own number's cell (23 Dec).
     r.meter = Table(r, 10, PY, PAGE_W - 20, 9, {
-        { L.RSTATS_COL_NAME, 0, 176 }, { L.RSTATS_COL_DPS, 178, 106, bar = true, sort = "dps" },
-        { L.RSTATS_COL_HPS, 286, 106, bar = true, sort = "hps" }, { L.RSTATS_COL_DAMAGE, 394, 106, bar = true, sort = "dd" },
-        { L.RSTATS_COL_HEALING, 502, 106, bar = true, sort = "hd" }, { L.RSTATS_COL_TAKEN, 610, 106, bar = true, sort = "td" } })
+        { L.RSTATS_COL_NAME, 0, 176 }, { L.RSTATS_COL_DPS, 178, 106, cellbar = true, sort = "dps" },
+        { L.RSTATS_COL_HPS, 286, 106, cellbar = true, sort = "hps" }, { L.RSTATS_COL_DAMAGE, 394, 106, cellbar = true, sort = "dd" },
+        { L.RSTATS_COL_HEALING, 502, 106, cellbar = true, sort = "hd" }, { L.RSTATS_COL_TAKEN, 610, 106, cellbar = true, sort = "td" } })
     r.meter.onSort = function(key) ns.settings.raidPlayerSort = key; UI.Dirty() end
     r.meterNote = Text(r, ns.GREY .. L.RSTATS_PLAYERS_WHOLE .. "|r", "GameFontDisableSmall", 10, -352, PAGE_W - 220)
     r.loot = Table(r, 10, PY, PAGE_W - 20, 7, {
@@ -1128,9 +1157,9 @@ local function BuildBoss(s)
         { L.RSTATS_COL_DATE, 0, 130 }, { L.RSTATS_COL_GROUP, 132, 200 }, { L.RSTATS_COL_KILLTIME, 334, 100 },
         { L.RSTATS_COL_RAID_DPS, 436, 140 }, { L.RSTATS_COL_DEATHS, 578, 138 } })
     b.players = Table(b, 10, -166, PAGE_W - 20, 10, {
-        { L.RSTATS_COL_NAME, 0, 176 }, { L.RSTATS_COL_KILLS, 178, 70, sort = "kills" },
-        { L.RSTATS_COL_BEST_DPS, 250, 116, bar = true, sort = "bestDps" }, { L.RSTATS_COL_AVG_DPS, 368, 116, bar = true, sort = "avgDps" },
-        { L.RSTATS_COL_BEST_HPS, 486, 116, bar = true, sort = "bestHps" }, { L.RSTATS_COL_AVG_HPS, 604, 112, bar = true, sort = "avgHps" } })
+        { L.RSTATS_COL_NAME, 0, 176 }, { L.RSTATS_COL_KILLS, 178, 70, cellbar = true, sort = "kills" },
+        { L.RSTATS_COL_BEST_DPS, 250, 116, cellbar = true, sort = "bestDps" }, { L.RSTATS_COL_AVG_DPS, 368, 116, cellbar = true, sort = "avgDps" },
+        { L.RSTATS_COL_BEST_HPS, 486, 116, cellbar = true, sort = "bestHps" }, { L.RSTATS_COL_AVG_HPS, 604, 112, cellbar = true, sort = "avgHps" } })
     b.players.onSort = function(key) ns.settings.raidBossSort = key; UI.Dirty() end
 end
 
@@ -1161,7 +1190,9 @@ local function RefreshBossPage(s, period)
         local function Cell(k, v)
             return { text = R.Big(v), bar = (k == key and most > 0) and (v or 0) / most or nil, rgb = { cr, cg, cb } }
         end
-        prow[#prow + 1] = { cells = { NameText(p.name, p.class), tostring(p.kills), Cell("bestDps", p.bestDps), Cell("avgDps", p.avgDps),
+        local kills = Cell("kills", p.kills)
+        kills.text = tostring(p.kills or 0)
+        prow[#prow + 1] = { cells = { NameText(p.name, p.class), kills, Cell("bestDps", p.bestDps), Cell("avgDps", p.avgDps),
             Cell("bestHps", p.bestHps), Cell("avgHps", p.avgHps) },
             mine = p.name == ns.me or nil,
             tip = function() return { NameText(p.name, p.class), string.format(L.RSTATS_BOSS_PLAYER_TIP, p.kills) } end }
