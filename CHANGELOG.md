@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Raid stats: when the game's damage meter couldn't be read for a fight on one raider's PC, the numbers now come from another raider's copy of the same raid (the fight's tooltip says so).
+- Raid stats: a fight with no meter numbers at all now says "Not read" instead of a dash.
+- Fixed: a 0-second "kill" could appear in the middle of a wipe (the game's saved-raid list briefly showed the boss as killed). It's no longer added, and ones already saved are taken out.
+
 ## 0.39.2
 
 - Fixed: an error that could pop up again and again (with the error sound) in a fight, after searching in Blizzard's group finder. The guild count from the group finder now waits until the fight is over.

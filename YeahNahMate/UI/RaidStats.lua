@@ -872,11 +872,16 @@ local function RefreshReport(s, n)
             { L.RSTATS_T_FIGHT, L.RSTATS_T_FIGHT_TIP, vsP })
         T[2].Set(L.RSTATS_T_RESULT, pp.kill and (GOOD .. L.RSTATS_KILL .. "|r") or (BAD .. L.RSTATS_WIPE .. "|r"),
             ns.GREY .. string.format(L.RSTATS_PULL_N, pick) .. "|r", { L.RSTATS_T_RESULT, L.RSTATS_T_RESULT_TIP })
-        T[3].Set(L.RSTATS_T_DEATHS, pp.deaths and tostring(pp.deaths) or "-", Delta(pp.deaths, pv.deaths, true),
-            { L.RSTATS_T_DEATHS, L.RSTATS_T_PULL_DEATHS_TIP, vsP })
-        T[4].Set(L.RSTATS_T_PULL_DPS, R.Big(pp.dps), Delta(pp.dps, pv.dps, false, R.Big), { L.RSTATS_T_PULL_DPS, L.RSTATS_T_PULL_DPS_TIP, vsP })
-        T[5].Set(L.RSTATS_T_PULL_HPS, R.Big(pp.hps), Delta(pp.hps, pv.hps, false, R.Big), { L.RSTATS_T_PULL_HPS, L.RSTATS_T_PULL_HPS_TIP, vsP })
-        T[6].Set(L.RSTATS_T_TAKEN, R.Big(pp.taken), Delta(pp.taken, pv.taken, true, R.Big), { L.RSTATS_T_TAKEN, L.RSTATS_T_TAKEN_TIP, vsP })
+        -- 18 Dec: a pull the meter couldn't be read for says so (not "-"), and numbers taken from
+        -- another raider's copy say that in the tooltip.
+        local nr = (not pp.e.dd and not pp.e.dn and not pp.e.hd) and (ns.GREY .. L.RSTATS_NOT_READ .. "|r") or nil
+        local note = nr and (ns.GREY .. L.RSTATS_NOT_READ_TIP .. "|r") or (pp.e.fl and (ns.GREY .. L.RSTATS_FROM_COPY_TIP .. "|r")) or nil
+        local function PullTip(a, b) return { a, b, vsP, note } end
+        T[3].Set(L.RSTATS_T_DEATHS, nr or (pp.deaths and tostring(pp.deaths) or "-"), Delta(pp.deaths, pv.deaths, true),
+            PullTip(L.RSTATS_T_DEATHS, L.RSTATS_T_PULL_DEATHS_TIP))
+        T[4].Set(L.RSTATS_T_PULL_DPS, nr or R.Big(pp.dps), Delta(pp.dps, pv.dps, false, R.Big), PullTip(L.RSTATS_T_PULL_DPS, L.RSTATS_T_PULL_DPS_TIP))
+        T[5].Set(L.RSTATS_T_PULL_HPS, nr or R.Big(pp.hps), Delta(pp.hps, pv.hps, false, R.Big), PullTip(L.RSTATS_T_PULL_HPS, L.RSTATS_T_PULL_HPS_TIP))
+        T[6].Set(L.RSTATS_T_TAKEN, nr or R.Big(pp.taken), Delta(pp.taken, pv.taken, true, R.Big), PullTip(L.RSTATS_T_TAKEN, L.RSTATS_T_TAKEN_TIP))
     end
     local vs = before and string.format(L.RSTATS_VS_DATE, date("%d %b", before.at)) or L.RSTATS_NO_BEFORE
     if not pp then

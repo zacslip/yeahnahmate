@@ -184,3 +184,45 @@ check(RN.DropShortWipes(U2) == 0, "no start, no meter: kept")
 local B = Rec("badloot", now - 3600, nil, 1, { { 1, 0, 2 } })
 B.l = { "junk" }
 check(RN.DropShortWipes(B) == 1, "bad loot entry skipped")
+
+-- 17 Dec Hyjal: a 0 s backup kill inside a wipe of the same boss is that wipe, not a kill.
+local FK = Rec("falsekill", now - 3600, nil, 1, { { 5, 0, 72 }, { 5, 0, 360 }, { 5, 0, 343 } })
+FK.e[2].i = nil
+table.insert(FK.e, 2, { i = 1628350, n = "Boss 5", s = FK.e[2].f - 31, f = FK.e[2].f - 31, o = 1, b = 1 })
+FK.e[3].i = 5
+FK.l = { { i = 9, e = 4, c = "MAGE", q = 4 } }
+check(RN.DropShortWipes(FK) == 1 and #FK.e == 3 and FK.e[2].o == 0 and FK.l[1].e == 3, "the false kill goes, loot follows")
+local RK = Rec("realkill", now - 3600, nil, 1, { { 5, 0, 300 } })
+RK.e[2] = { i = 5, n = "Boss 5", s = RK.e[1].f + 400, f = RK.e[1].f + 400, o = 1, b = 1 }
+check(RN.DropShortWipes(RK) == 0 and #RK.e == 2, "a backup kill after the wipe is kept")
+local mineFK = { p = { { i = 5, n = "Boss 5", o = 0, s = 100, f = 460 }, { i = 77, n = "Boss 5", o = 1, s = 430, f = 430 } } }
+check(RN.DropShortWipesMine(mineFK) == 1 and #mineFK.p == 1, "my own copy loses it too")
+check(RN.SHORT_SWEEP >= 2, "the sweep runs again for saved false kills")
+
+-- Step 4 (18 Dec): copies of one raid fill each other's gaps; numbers taken are marked fl.
+local GA = Rec("gapA", now - 5000, nil, 1, { { 6, 0, 300 }, { 6, 1, 200 } })
+GA.p = "d:gap/1"
+GA.e[2].dd, GA.e[2].hd, GA.e[2].td, GA.e[2].dn, GA.e[2].md = 9000, 4000, 3000, 2, 201
+local GB = Rec("gapB", now - 5000, nil, 1, { { 6, 0, 300 }, { 6, 1, 200 } })
+GB.p, GB.k = "d:gap/1", "gapB"
+GB.e[1].dd, GB.e[1].hd, GB.e[1].td, GB.e[1].dn, GB.e[1].md = 5000, 2000, 1000, 9, 299
+GB.e[1].s = GB.e[1].s + 3
+nights["gapA"] = GA
+GB.nv = 5
+check(RN.Take(GB, "Bluey Heeler"), "the other copy is taken")
+check(GA.e[1].dd == 5000 and GA.e[1].dn == 9 and GA.e[1].fl == 1, "my gap filled from the other copy, marked")
+check(nights["gapB"].e[2].dd == 9000 and nights["gapB"].e[2].fl == 1, "and its gap from mine")
+check(not GA.e[2].fl and GA.e[2].dd == 9000, "a pull with its own numbers keeps them")
+local GC = Rec("gapC", now - 5000, nil, 1, { { 6, 1, 200 } })
+GC.p = "d:other/1"
+nights["gapC"] = GC
+RN.FillGaps(GC)
+check(not GC.e[1].dd, "another raid's copy fills nothing")
+local GD = Rec("gapD", now - 5000, nil, 1, { { 6, 1, 0 } })
+GD.p = "d:gap/1"
+GD.e[1].s, GD.e[1].f = GA.e[2].f + 2, GA.e[2].f + 2
+nights["gapD"] = GD
+RN.FillGaps(GD)
+check(GD.e[1].dd == 9000 and GD.e[1].s == GA.e[2].s, "a kill whose start was missed matches by its end and takes the start")
+local cl = RN.Clean({ n = "gapA", r = "hy", at = GA.at, nv = 2, m = GA.m, c = GA.c, ro = GA.ro, x = {}, e = GA.e, l = {}, p = GA.p })
+check(cl and cl.e[1].fl == 1, "the mark survives the trip")

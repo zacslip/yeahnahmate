@@ -411,6 +411,14 @@ FireEvent("UPDATE_INSTANCE_INFO")
 check(#hr.e == 3 and hr.e[3].n == "Kaz'rogal" and hr.e[3].b == 1 and hr.e[3].s == hr.e[3].f, "a boss that turns killed on the saved list is kept (no fight length)")
 FireEvent("UPDATE_INSTANCE_INFO")
 check(#hr.e == 3, "and only once")
+-- 17 Dec: mid-fight the saved list showed a boss "killed" during a wipe; no backup kill mid-fight.
+FireEvent("ENCOUNTER_START", 621, "Azgalor", 1, 20); Tick(20)
+SAVED[1].b[4][2] = true
+FireEvent("UPDATE_INSTANCE_INFO")
+check(#hr.e == 3, "the saved list says killed in the middle of a fight: no backup kill")
+Tick(40)
+FireEvent("ENCOUNTER_END", 621, "Azgalor", 1, 20, 0); Tick(70)
+check(#hr.e == 4 and hr.e[4].o == 0 and not hr.e[4].b, "the fight's own end decides: a wipe")
 local T3 = {}
 RN.Fold(hr, T3)
 check(T3.kills["hy:618"] == 1 and T3.fightBest["hy:618"] == nil and T3.fightBest["hy:619"] == 30,

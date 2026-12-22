@@ -49,7 +49,7 @@ RN.FALLBACK = 30                 -- seconds to wait for the recorder before send
 RN.LOOT_WIN = 600                -- loot this soon after a kill (before the next pull) is that boss's
 RN.MAX_M, RN.MAX_E, RN.MAX_L = 40, 60, 300
 RN.MIN_WIPE = 30                 -- a wipe shorter than this (seconds) is a reset, not kept
-RN.SHORT_SWEEP = 1               -- bump to take short wipes out of saved records again (RN.Fresh)
+RN.SHORT_SWEEP = 2               -- bump to take short wipes (and false kills, 2) out of saved records again (RN.Fresh)
 -- Guild raids only (Zacslip, 10 Dec): a record counts for the guild when it's linked to one of the
 -- guild's Discord raids (closest match, LinkDiscord). Every other record (pugs, other guilds' runs,
 -- trash farms) is private: kept on this PC for the You page, never sent.
@@ -178,10 +178,11 @@ local function SweepShortWipes(g)
     g.rnShortSweep = RN.SHORT_SWEEP                -- first: a bad record can't make it run every time
     local gone = 0
     for _, n in pairs(type(g.raidNights) == "table" and g.raidNights or {}) do gone = gone + RN.DropShortWipes(n) end
+    for _, n in pairs(type(g.raidNights) == "table" and g.raidNights or {}) do ns.Safe(RN.FillGaps, n) end
     for _, byKey in pairs(type(g.raidMe) == "table" and g.raidMe or {}) do
         for _, me in pairs(type(byKey) == "table" and byKey or {}) do gone = gone + RN.DropShortWipesMine(me) end
     end
-    if gone > 0 then ns.Log("raid record: took out " .. gone .. " wipe(s) shorter than " .. RN.MIN_WIPE .. " s") end
+    if gone > 0 then ns.Log("raid record: took out " .. gone .. " wipe(s) shorter than " .. RN.MIN_WIPE .. " s or false kill(s)") end
 end
 
 function RN.Fresh()
@@ -710,18 +711,48 @@ RN.CleanRows = CleanRows
 
 -- A copy without rows (its recorder runs an older version) keeps the rows my own copy has for the
 -- same pull (same boss, started within 10 s).
+-- 18 Dec (private PLAN_fight_readings.md step 4): raiders fill each other's gaps. A pull with no meter
+-- numbers (the meter's fight didn't match the pull on that raider's PC) takes them from another copy
+-- that has them for the same pull, marked fl = 1 ("from another raider's copy"). Returns how many.
+local GROUP_FIELDS = { "dd", "hd", "td", "dn", "md" }
 local function KeepRows(n, prev)
-    if not prev or prev == n or type(prev.e) ~= "table" then return end
+    if not prev or prev == n or type(prev.e) ~= "table" or type(n.e) ~= "table" then return 0 end
+    local got = 0
     for _, e in ipairs(n.e) do
-        if not e.pm then
+        if not e.pm or not e.dd then
             for _, pe in ipairs(prev.e) do
-                if pe.pm and pe.i == e.i and math.abs((pe.s or 0) - (e.s or 0)) <= 10 then
-                    e.pm = RN.EncodeRows(n, RN.DecodeRows(prev, pe))
+                -- Same pull: same boss, started or ended within 10 s (a copy that missed the start,
+                -- after a /reload, has s = f: 12 Dec Onyxia's kill showed 0 s on two copies).
+                if pe.i == e.i and (math.abs((pe.s or 0) - (e.s or 0)) <= 10 or math.abs((pe.f or 0) - (e.f or 0)) <= 10) then
+                    if not e.dd and pe.dd and pe.o == e.o then
+                        for _, f in ipairs(GROUP_FIELDS) do e[f] = pe[f] end
+                        if e.s == e.f and (pe.f or 0) > (pe.s or 0) then e.s = pe.s end
+                        if e.o == 1 and type(pe.cm) == "table" then e.cm = pe.cm end
+                        e.pm = nil                         -- rows go with the numbers they came with
+                        e.fl = 1
+                        got = got + 1
+                    end
+                    if not e.pm and pe.pm then
+                        e.pm = RN.EncodeRows(n, RN.DecodeRows(prev, pe))
+                    end
                     break
                 end
             end
         end
     end
+    return got
+end
+-- The other copies of the same raid (same Discord raid and team) fill each other's gaps.
+function RN.FillGaps(n)
+    if not RN.IsGuild(n) or type(n.e) ~= "table" then return 0 end
+    local got = 0
+    for _, o in pairs(RN.Nights()) do
+        if o ~= n and type(o) == "table" and o.p == n.p and o.r == n.r and type(o.e) == "table"
+            and math.abs((o.at or 0) - (n.at or 0)) <= DAY then
+            got = got + KeepRows(n, o) + KeepRows(o, n)
+        end
+    end
+    return got
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -946,11 +977,30 @@ local function ShortWipe(e)
     local secs = (s and f and f > s) and (f - s) or (md and md > 0 and md) or nil
     return secs ~= nil and secs < RN.MIN_WIPE
 end
+-- A false kill (17 Dec Hyjal): mid-wipe on Ala'ro the saved-raid list showed the boss "killed", so the
+-- backup added a 0 s kill inside a 360 s wipe, and the raid kept wiping on it after. A kill with no
+-- length (the backup's, or one whose start wasn't seen) that falls inside a wipe of the same boss is
+-- that wipe, not a kill.
+local function FalseKill(list, e)
+    if type(e) ~= "table" or e.o ~= 1 then return false end
+    local s, f = tonumber(e.s), tonumber(e.f)
+    if not f or (not e.b and s ~= f) then return false end
+    local want = Loose(e.n)
+    for _, x in ipairs(list) do
+        local xs, xf = type(x) == "table" and tonumber(x.s), type(x) == "table" and tonumber(x.f)
+        if x ~= e and x.o ~= 1 and not x.b and xs and xf and xf > xs and xs <= f and f <= xf
+            and Loose(x.n) == want then
+            return true
+        end
+    end
+    return false
+end
+local function DropIt(list, e) return ShortWipe(e) or FalseKill(list, e) end
 function RN.DropShortWipes(n)
     if type(n) ~= "table" or type(n.e) ~= "table" then return 0 end
     local out, at, gone = {}, {}, 0
     for i, e in ipairs(n.e) do
-        if ShortWipe(e) then gone = gone + 1 else out[#out + 1] = e; at[i] = #out end
+        if DropIt(n.e, e) then gone = gone + 1 else out[#out + 1] = e; at[i] = #out end
     end
     if gone == 0 then return 0 end
     n.e = out
@@ -962,9 +1012,11 @@ end
 -- The same for my own copy of a record (its loot names the boss, not the pull's place).
 function RN.DropShortWipesMine(me)
     if type(me) ~= "table" or type(me.p) ~= "table" then return 0 end
+    local drop = {}
+    for i, p in ipairs(me.p) do drop[i] = DropIt(me.p, p) end
     local gone = 0
     for i = #me.p, 1, -1 do
-        if ShortWipe(me.p[i]) then table.remove(me.p, i); gone = gone + 1 end
+        if drop[i] then table.remove(me.p, i); gone = gone + 1 end
     end
     return gone
 end
@@ -1126,6 +1178,9 @@ function RN.BackupKill(id, name, how)
     -- ENCOUNTER_END may still be on its way: a kill in the last 2 minutes with another name counts as it.
     local last = n.e[#n.e]
     if how == "saved" and last and last.o == 1 and Now() - last.f < 120 and not last.b then return false end
+    -- Mid-fight the saved-raid list isn't to be trusted (17 Dec: Ala'ro showed "killed" during a wipe);
+    -- the fight's own end says how it went.
+    if how == "saved" and pull then return false end
     local now = Now()
     local present, all = TakeGroup(n)
     n.e[#n.e + 1] = { i = (id and id > 0) and id or NameId(Loose(name)), n = ns.CutLetters(name, 40), s = now, f = now, o = 1,
@@ -1378,7 +1433,7 @@ function RN.Clean(msg)
                 o = e.o == 1 and 1 or 0, k = k, dd = Num(e.dd, 0, 2 ^ 40), hd = Num(e.hd, 0, 2 ^ 40),
                 td = Num(e.td, 0, 2 ^ 40), dn = Num(e.dn, 0, 200), md = Num(e.md, 0, 86400), b = e.b == 1 and 1 or nil,
                 pm = n.w and CleanRows(e.pm, #n.w) or nil,
-                mr = type(e.mr) == "string" and ns.CutLetters(e.mr, RN.MR_MAX) or nil }
+                mr = type(e.mr) == "string" and ns.CutLetters(e.mr, RN.MR_MAX) or nil, fl = e.fl == 1 and 1 or nil }
             if type(e.cm) == "table" and e.o == 1 then
                 local cm = {}
                 for j = 1, math.min(#e.cm, 16) do
@@ -1458,6 +1513,7 @@ function RN.Take(n, from)
         RN.cur = n.k
         n.mine = true
         if not list[n.k] or n.nv > list[n.k].nv then list[n.k] = n end
+        RN.FillGaps(list[n.k])
         ns.Log("raid record: joined " .. from .. "'s record of our raid")
         ns.Fire("RAID_NIGHT")
         return true
@@ -1469,6 +1525,8 @@ function RN.Take(n, from)
     if old then n.li, n.gl = n.li or old.li, n.gl or old.gl end   -- older recorders send no lockout ID / leader
     n.mine = old and old.mine or nil
     list[n.k] = n
+    local got = RN.FillGaps(n)
+    if got > 0 then ns.Log("raid record: " .. got .. " pull(s) got numbers from another raider's copy") end
     ns.Fire("RAID_NIGHT")
     return true
 end
