@@ -875,7 +875,10 @@ local function RefreshReport(s, n)
         -- 18 Dec: a pull the meter couldn't be read for says so (not "-"), and numbers taken from
         -- another raider's copy say that in the tooltip.
         local nr = (not pp.e.dd and not pp.e.dn and not pp.e.hd) and (ns.GREY .. L.RSTATS_NOT_READ .. "|r") or nil
-        local note = nr and (ns.GREY .. L.RSTATS_NOT_READ_TIP .. "|r") or (pp.e.fl and (ns.GREY .. L.RSTATS_FROM_COPY_TIP .. "|r")) or nil
+        -- 23 Dec: and numbers added up from the meter's pieces, or read by difference, say how.
+        local how = (pp.e.rv == "p" and L.RSTATS_PIECES_TIP) or (pp.e.rv == "o" and L.RSTATS_DIFF_TIP) or nil
+        if pp.e.fl then how = how and (L.RSTATS_FROM_COPY_TIP .. " " .. how) or L.RSTATS_FROM_COPY_TIP end
+        local note = nr and (ns.GREY .. L.RSTATS_NOT_READ_TIP .. "|r") or (how and (ns.GREY .. how .. "|r")) or nil
         local function PullTip(a, b) return { a, b, vsP, note } end
         T[3].Set(L.RSTATS_T_DEATHS, nr or (pp.deaths and tostring(pp.deaths) or "-"), Delta(pp.deaths, pv.deaths, true),
             PullTip(L.RSTATS_T_DEATHS, L.RSTATS_T_PULL_DEATHS_TIP))

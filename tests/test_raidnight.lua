@@ -362,8 +362,11 @@ FireEvent("ENCOUNTER_END", 1084, "Onyxia", 1, 40, 0)
 FAKE.combat = false
 Tick(3)
 local pp = cur.e[#cur.e]
-check(pp.o == 0 and pp.dd == nil, "a 300 s wipe doesn't take a 40 s meter fight")
-check(pp.mr and pp.mr:find("^b7 ") and pp.mr:find(" rlen", 1, true) and pp.mr:find(" n40", 1, true)
+-- 23 Dec (step 2): the two pieces (240 s) are about the pull's 300 s, so they're added up.
+local piece = RN.ReadMeter(8)
+check(pp.o == 0 and pp.rv == "p" and pp.dd == piece.dd * 2 and pp.md == 240,
+    "a 300 s wipe cut into 200 + 40 s: the pieces are added up (" .. tostring(pp.dd) .. ", " .. tostring(pp.md) .. " s)")
+check(pp.mr and pp.mr:find("^b7 ") and pp.mr:find(" rpc", 1, true) and pp.mr:find(" n40", 1, true)
     and pp.mr:find(" o5000 a", 1, true) and pp.mr:find("s8:Onyxia:200,9:Onyxian_Whelp:40", 1, true), "the note: " .. tostring(pp.mr))
 SESS[4] = { sessionID = 10, name = "Onyxia", durationSeconds = 12 }
 Tick(6)
@@ -371,7 +374,106 @@ check(pp.mr:find(" +8:Onyxia:200,9:Onyxian_Whelp:40,10:Onyxia:12", 1, true), "a 
 local fl = YeahNahMateDB.ideaprobe.fights
 check(fl and fl[#fl].mr == pp.mr and fl[#fl].b == "Onyxia", "kept on this PC too")
 packed = { t = "RN", n = cur.k, r = cur.r, at = cur.at, nv = cur.nv, m = cur.m, c = cur.c, ro = cur.ro, x = {}, e = cur.e, l = {} }
-check(RN.Clean(packed).e[#cur.e].mr == pp.mr, "the note survives the trip")
+check(RN.Clean(packed).e[#cur.e].mr == pp.mr and RN.Clean(packed).e[#cur.e].rv == "p", "the note and how it was read survive the trip")
+packed.e[#packed.e].rv = "junk"
+check(RN.Clean(packed).e[#cur.e].rv == nil, "a junk 'how' is dropped")
+packed.e[#packed.e].rv = "p"
+
+-- 23 Dec (step 2), from the second week of fight notes (private PLAN_fight_readings.md).
+-- A meter with real fights: each session has its own players; Overall is its own reading.
+local FIGHTS, OV = {}, {}
+local function Fight(id, name, secs, a, b, healA, deadA)
+    FIGHTS[id] = { [0] = { totalAmount = a + b, combatSources = {
+            { name = "A", classFilename = "MAGE", totalAmount = a, isLocalPlayer = true },
+            { name = "B", classFilename = "PRIEST", totalAmount = b } } },
+        [2] = { totalAmount = healA, combatSources = { { name = "A", classFilename = "MAGE", totalAmount = healA, isLocalPlayer = true } } },
+        [9] = { combatSources = deadA and { { name = "A", isLocalPlayer = true, deathTimeSeconds = deadA } } or {} } }
+    return { sessionID = id, name = name, durationSeconds = secs }
+end
+local function Overall(a, b, heal)
+    OV = { [0] = { totalAmount = a + b, combatSources = { { name = "A", classFilename = "MAGE", totalAmount = a, isLocalPlayer = true },
+            { name = "B", classFilename = "PRIEST", totalAmount = b } } },
+        [2] = { totalAmount = heal, combatSources = { { name = "A", classFilename = "MAGE", totalAmount = heal, isLocalPlayer = true } } },
+        [9] = { combatSources = {} } }
+end
+C_DamageMeter = { GetAvailableCombatSessions = function() return SESS end,
+    GetCombatSessionFromID = function(id, kind) return FIGHTS[id] and FIGHTS[id][kind] or nil end,
+    GetCombatSessionFromType = function(t, kind) return t == 0 and OV[kind] or nil end }
+-- AddMeter: pieces in order, players by name, my first death counted from the pull's start.
+local sum = RN.AddMeter(RN.AddMeter(nil, { dd = 10, md = 60, pr = { { name = "A", class = "MAGE", dd = 10, hd = 0, td = 0, dn = 0 } },
+        me = { dd = 10 } }),
+    { dd = 5, md = 30, dn = 1, pr = { { name = "A", class = "MAGE", dd = 3, hd = 0, td = 0, dn = 1 }, { name = "B", class = "PRIEST", dd = 2, hd = 0, td = 0, dn = 0 } },
+        me = { dd = 3, dead = 1, dt = 12 } })
+check(sum.dd == 15 and sum.md == 90 and sum.dn == 1 and #sum.pr == 2 and sum.pr[1].name == "A" and sum.pr[1].dd == 13
+    and sum.me.dd == 13 and sum.me.dead == 1 and sum.me.dt == 72, "pieces add up: totals, length, each player, my death 72 s in")
+local diff = RN.SubMeter({ dd = 900, hd = 50, dn = 3, pr = { { name = "A", class = "MAGE", dd = 600, hd = 50, td = 0, dn = 2 },
+        { name = "B", class = "PRIEST", dd = 300, hd = 0, td = 0, dn = 1 } }, me = { dd = 600, hd = 50, dead = 2 } },
+    { dd = 400, hd = 50, dn = 1, pr = { { name = "A", class = "MAGE", dd = 400, hd = 50, td = 0, dn = 1 } }, me = { dd = 400, hd = 50, dead = 1 } })
+check(diff.dd == 500 and diff.hd == 0 and diff.dn == 2 and #diff.pr == 2 and diff.pr[1].name == "B" and diff.pr[1].dd == 300
+    and diff.pr[2].dd == 200 and diff.me.dd == 200 and diff.me.dead == 1, "a difference: totals, each player (new ones too), mine")
+
+-- Sonya Darkhallow, Fri 18 Dec: a 236 s wipe the meter cut into 67 + 139 + 21 s (lost every time before).
+Overall(1000, 500, 100)
+FireEvent("PLAYER_REGEN_ENABLED"); Tick(3)
+check(RN.probe.ov and RN.probe.ov.dd == 1500, "Overall read between bosses (the 'before')")
+SESS = { Fight(39, "Trash", 30, 100, 100, 0) }
+FireEvent("ENCOUNTER_START", 2001, "Sonya Darkhallow", 1, 20)
+FAKE.combat = true
+Tick(236)
+SESS = { SESS[1], Fight(40, "(!) Sonya Darkhallow", 67, 3000, 1000, 500), Fight(41, "Sonya Darkhallow", 139, 6000, 2000, 900, 50.4),
+    Fight(42, "Sonya Darkhallow", 21, 900, 100, 50) }
+Overall(10900, 3600, 1550)
+FireEvent("ENCOUNTER_END", 2001, "Sonya Darkhallow", 1, 20, 0)
+FAKE.combat = false
+Tick(3)
+local sw = cur.e[#cur.e]
+local swRows = {}
+for _, r in ipairs(RN.DecodeRows(cur, sw)) do swRows[r.name] = r end
+check(sw.n == "Sonya Darkhallow" and sw.rv == "p" and sw.dd == 13000 and sw.hd == 1450 and sw.dn == 1 and sw.md == 227,
+    "Sonya: the three pieces added up (" .. tostring(sw.dd) .. ", " .. tostring(sw.md) .. " s)")
+check(swRows.A and swRows.A.dd == 9900 and swRows.B and swRows.B.dd == 3100, "and each player's row over all three")
+local smp = RN.Mine()[cur.k].p
+smp = smp[#smp]
+check(smp.dd == 9900 and smp.dead == 1 and smp.dt == 117, "my own row too, first died 117 s in (67 + 50)")
+check(sw.mr:find(" rpc", 1, true), "the note says pieces")
+-- The 'before' is taken again right after the read (Well of Sorrow, 18 Dec: the kill held the wipe too).
+check(RN.probe.ov and RN.probe.ov.dd == 14500, "the next pull's 'before' is taken right after this one's read")
+
+-- Well of Sorrow kill: the meter's pieces don't cover it (one 60 s piece of 222 s), but the running total
+-- before and after does.
+FireEvent("ENCOUNTER_START", 2002, "Well of Sorrow", 1, 20)
+FAKE.combat = true
+Tick(222)
+SESS = { SESS[1], SESS[2], SESS[3], SESS[4], Fight(43, "Add", 60, 100, 100, 0) }
+Overall(15900, 4100, 1600)
+FireEvent("ENCOUNTER_END", 2002, "Well of Sorrow", 1, 20, 1)
+FAKE.combat = false
+Tick(3)
+local wk = cur.e[#cur.e]
+check(wk.o == 1 and wk.rv == "o" and wk.dd == 5500 and wk.hd == 50 and wk.md == 222,
+    "Well of Sorrow: read by difference, only this pull (" .. tostring(wk.dd) .. ")")
+check(wk.mr:find(" rov", 1, true), "the note says difference")
+
+-- Ala'ro, Thu 17 Dec: one 215 s fight named after an add in a 343 s wipe, and no 'before': not read.
+RN.probe.ov = nil
+FireEvent("ENCOUNTER_START", 2003, "The Restoration of Ala'ro", 1, 20)
+FAKE.combat = true
+Tick(343)
+SESS = { SESS[5], Fight(44, "Elder Minderel", 215, 100, 100, 0) }
+FireEvent("ENCOUNTER_END", 2003, "The Restoration of Ala'ro", 1, 20, 0)
+FAKE.combat = false
+Tick(3)
+local al = cur.e[#cur.e]
+check(al.dd == nil and al.rv == nil and al.mr:find(" rlen", 1, true), "Ala'ro: too little of the fight read: left out")
+-- A pull whose start wasn't seen (a /reload mid-fight) never adds up pieces or a difference.
+RN.probe.at = 1
+local m2, how2 = RN.ReadPull({ s = GetServerTime() - 236, f = GetServerTime() })
+check(how2 == nil, "start not seen: only the newest fight, as before")
+-- Nor after the meter was reset during the pull.
+RN.probe.at, RN.probe.reset = GetServerTime() - 236, true
+m2, how2 = RN.ReadPull({ s = GetServerTime() - 236, f = GetServerTime() })
+check(how2 == nil and m2 ~= nil, "meter reset in the pull: only the newest fight")
+RN.probe.reset = false
 C_DamageMeter = nil
 
 -- A raid that isn't ours (or a name we didn't guess) is still recorded, as another raid with its name.

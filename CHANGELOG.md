@@ -4,6 +4,7 @@
 
 - Raid stats: when the game's damage meter couldn't be read for a fight on one raider's PC, the numbers now come from another raider's copy of the same raid (the fight's tooltip says so).
 - Raid stats: a fight with no meter numbers at all now says "Not read" instead of a dash.
+- Raid stats: fewer fights go unread. When the game's damage meter splits a boss fight into pieces (it did on every Sonya Darkhallow wipe), the pieces are now added up. When that isn't enough, the numbers come from the meter's running total before and after the fight. The fight's tooltip says which.
 - Fixed: a 0-second "kill" could appear in the middle of a wipe (the game's saved-raid list briefly showed the boss as killed). It's no longer added, and ones already saved are taken out.
 
 ## 0.39.2

@@ -96,6 +96,15 @@ ok, err = pcall(ns.RaidNight.ReadMeter)
 check(ok, "meter with a secret 'my row': no error (" .. tostring(err) .. ")")
 check(#SecretUnasked(mine) == 0 and #SecretUnasked(other) == 0 and #SecretUnasked(dead) == 0, "meter: asked before use")
 check(ok and err and err.dd == 8000, "meter: the group totals still read")
+-- 23 Dec: pieces and the Overall difference read the same rows; secret ones must not break them either.
+C_DamageMeter.GetCombatSessionFromType = function(t, kind) return t == 0 and READ[kind] or nil end
+ok, err = pcall(ns.RaidNight.ReadOverall)
+check(ok and err and err.dd == 8000, "Overall with a secret 'my row': no error, totals read (" .. tostring(err) .. ")")
+SESS = { { sessionID = 6, durationSeconds = 10 }, { sessionID = 7, durationSeconds = 88 } }
+ns.RaidNight.probe.at, ns.RaidNight.probe.base, ns.RaidNight.probe.reset = 1000, 5, false
+ok, err = pcall(ns.RaidNight.ReadPull, { s = 1000, f = 1300 })
+check(ok, "a pull read from pieces / difference with secret rows: no error (" .. tostring(err) .. ")")
+check(#SecretUnasked(mine) == 0 and #SecretUnasked(other) == 0 and #SecretUnasked(dead) == 0, "pieces: asked before use")
 C_DamageMeter = nil
 
 -- 5. Errors: shown once each, at most 3 a session; all saved and counted.

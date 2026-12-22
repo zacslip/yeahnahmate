@@ -714,7 +714,7 @@ RN.CleanRows = CleanRows
 -- 18 Dec (private PLAN_fight_readings.md step 4): raiders fill each other's gaps. A pull with no meter
 -- numbers (the meter's fight didn't match the pull on that raider's PC) takes them from another copy
 -- that has them for the same pull, marked fl = 1 ("from another raider's copy"). Returns how many.
-local GROUP_FIELDS = { "dd", "hd", "td", "dn", "md" }
+local GROUP_FIELDS = { "dd", "hd", "td", "dn", "md", "rv" }
 local function KeepRows(n, prev)
     if not prev or prev == n or type(prev.e) ~= "table" or type(n.e) ~= "table" then return 0 end
     local got = 0
@@ -791,16 +791,10 @@ end
 -- sent. ab/ic/dp/av = absorbs, interrupts, dispels, avoidable damage taken (only when the game gives
 -- that list: left out otherwise, so the You page shows nothing rather than a false 0); gd/gh = the
 -- whole group's damage / healing (for my share); dt = when I first died, seconds into the fight.
-function RN.ReadMeter()
-    local dm = C_DamageMeter
-    if type(dm) ~= "table" or not dm.GetAvailableCombatSessions or not dm.GetCombatSessionFromID then return nil end
-    local ok, list = pcall(dm.GetAvailableCombatSessions)
-    if not ok or type(list) ~= "table" or #list == 0 then return nil end
-    local last = list[#list]
-    local id = type(last) == "table" and Public(last.sessionID, "number")
-    if not id then return nil end
+-- One reading: get(type name, fallback number) gives the game's list for that meter type; md = its length.
+local function ReadFrom(get, md)
     local function Read(name, fallback)
-        local ok2, r = pcall(dm.GetCombatSessionFromID, id, MeterType(name, fallback))
+        local ok2, r = pcall(get, MeterType(name, fallback))
         if not ok2 or type(r) ~= "table" then return nil end
         return r
     end
@@ -808,7 +802,7 @@ function RN.ReadMeter()
         local v = r and Public(r.totalAmount, "number")
         return v and v >= 0 and math.floor(v) or nil
     end
-    local out = { md = Public(last.durationSeconds, "number") }
+    local out = { md = md }
     local rd, rh, rt = Read("DamageDone", 0), Read("HealingDone", 2), Read("DamageTaken", 7)
     out.dd, out.hd, out.td = Total(rd), Total(rh), Total(rt)
     local d = Read("Deaths", 9)                   -- one row per death (its total stays 0)
@@ -877,16 +871,112 @@ function RN.ReadMeter()
     return out
 end
 
+-- A fight on the meter by its id (the newest when id is nil). See ReadFrom for what comes back.
+function RN.ReadMeter(id)
+    local dm = C_DamageMeter
+    if type(dm) ~= "table" or not dm.GetAvailableCombatSessions or not dm.GetCombatSessionFromID then return nil end
+    local ok, list = pcall(dm.GetAvailableCombatSessions)
+    if not ok or type(list) ~= "table" or #list == 0 then return nil end
+    local entry = list[#list]
+    if id then
+        entry = nil
+        for _, x in ipairs(list) do
+            if type(x) == "table" and Public(x.sessionID, "number") == id then entry = x end
+        end
+        if not entry then return nil end
+    end
+    local sid = type(entry) == "table" and Public(entry.sessionID, "number")
+    if not sid then return nil end
+    return ReadFrom(function(kind) return dm.GetCombatSessionFromID(sid, kind) end,
+        Public(entry.durationSeconds, "number"))
+end
+
+-- The game's Overall reading (it counts across fights), out of combat only (secret in combat). No length.
+function RN.ReadOverall()
+    if InCombatLockdown and InCombatLockdown() then return nil end
+    local dm = C_DamageMeter
+    if type(dm) ~= "table" or type(dm.GetCombatSessionFromType) ~= "function" then return nil end
+    return ReadFrom(function(kind) return dm.GetCombatSessionFromType(0, kind) end, nil)
+end
+
+-- 23 Dec (private PLAN_fight_readings.md step 2). The second week of fight notes showed why pulls had no
+-- numbers: the meter cut each Sonya Darkhallow wipe into 2-3 fights (67 + 139 + 21 s for a 236 s wipe),
+-- and only the newest piece was read. And the Overall total before and after a pull matched the meter
+-- exactly on every clean pull. So a pull's numbers can come from three places:
+--   one fight   the meter's newest fight is the pull (about as long): as before;
+--   pieces      every fight the meter started after the pull began, added up (rv = "p");
+--   difference  Overall after the pull minus Overall before it (rv = "o"): everything done in between,
+--               however the meter cut it (may hold trash pulled with the boss).
+local function Plus(a, b) if a == nil then return b end if b == nil then return a end return a + b end
+local function Minus(a, b) if a == nil or b == nil then return nil end return math.max(0, a - b) end
+-- Two readings added up (pieces of one pull, in order: b came after a).
+function RN.AddMeter(a, b)
+    if not a then return b end
+    if not b then return a end
+    local out = { dd = Plus(a.dd, b.dd), hd = Plus(a.hd, b.hd), td = Plus(a.td, b.td), dn = Plus(a.dn, b.dn),
+        md = Plus(a.md, b.md) }
+    local by, pr = {}, {}
+    for _, list in ipairs({ a.pr or {}, b.pr or {} }) do
+        for _, p in ipairs(list) do
+            local q = by[p.name]
+            if not q then
+                q = { name = p.name, class = p.class, dd = 0, hd = 0, td = 0, dn = 0 }
+                by[p.name] = q
+                pr[#pr + 1] = q
+            end
+            q.dd, q.hd, q.td, q.dn = q.dd + p.dd, q.hd + p.hd, q.td + p.td, q.dn + p.dn
+        end
+    end
+    table.sort(pr, function(x, y) if x.dd ~= y.dd then return x.dd > y.dd end return x.name < y.name end)
+    if #pr > 0 then out.pr = pr end
+    if a.me or b.me then
+        local ma, mb, me = a.me or {}, b.me or {}, {}
+        for _, f in ipairs({ "dd", "hd", "td", "dead", "ab", "ic", "dp", "av", "gd", "gh" }) do me[f] = Plus(ma[f], mb[f]) end
+        -- When I first died: in the first piece I died in, counted from the pull's start.
+        me.dt = ma.dt or (mb.dt and mb.dt + (a.md or 0)) or nil
+        out.me = me
+    end
+    return out
+end
+-- What was done between two Overall readings (after minus before). Only the lists both readings have.
+function RN.SubMeter(after, before)
+    if not after or not before then return nil end
+    local out = { dd = Minus(after.dd, before.dd), hd = Minus(after.hd, before.hd), td = Minus(after.td, before.td),
+        dn = Minus(after.dn, before.dn) }
+    if not out.dd and not out.hd and not out.dn then return nil end
+    local was = {}
+    for _, p in ipairs(before.pr or {}) do was[p.name] = p end
+    local pr = {}
+    for _, p in ipairs(after.pr or {}) do
+        local w = was[p.name] or { dd = 0, hd = 0, td = 0, dn = 0 }
+        local q = { name = p.name, class = p.class, dd = math.max(0, p.dd - w.dd), hd = math.max(0, p.hd - w.hd),
+            td = math.max(0, p.td - w.td), dn = math.max(0, p.dn - w.dn) }
+        if q.dd + q.hd + q.td + q.dn > 0 then pr[#pr + 1] = q end
+    end
+    table.sort(pr, function(x, y) if x.dd ~= y.dd then return x.dd > y.dd end return x.name < y.name end)
+    if #pr > 0 then out.pr = pr end
+    if after.me and before.me then
+        local me = {}
+        for _, f in ipairs({ "dd", "hd", "td", "dead", "gd", "gh" }) do me[f] = Minus(after.me[f], before.me[f]) end
+        out.me = me
+    end
+    return out
+end
+
+-- Is a meter length about the pull's length (30 s or 30 %)?
+function RN.Fits(md, secs) return md ~= nil and secs ~= nil and math.abs(md - secs) <= math.max(30, secs * 0.3) end
 -- Put the meter's numbers on a pull, if the meter's newest fight is that pull (about as long).
--- n: the night (for the players' names).
-function RN.MeterOnPull(e, m, n)
+-- n: the night (for the players' names). how: "p" (pieces) or "o" (difference): already checked by
+-- RN.ReadPull, kept on the pull as rv.
+function RN.MeterOnPull(e, m, n, how)
     if not e or not m then return false end
     local secs = e.f - e.s
-    if m.md and math.abs(m.md - secs) > math.max(30, secs * 0.3) then
+    if not how and m.md and not RN.Fits(m.md, secs) then
         ns.Log("raid record: the meter's last fight (" .. m.md .. " s) isn't this pull (" .. secs .. " s), left out")
         return false
     end
-    e.dd, e.hd, e.td, e.dn, e.md = m.dd, m.hd, m.td, m.dn, m.md
+    e.dd, e.hd, e.td, e.dn, e.md = m.dd, m.hd, m.td, m.dn, m.md or (secs > 0 and secs or nil)
+    e.rv = how
     if n and m.pr then e.pm = RN.EncodeRows(n, m.pr) end
     return true
 end
@@ -1059,19 +1149,14 @@ local function FightsAfter(id)
     end
     return table.concat(out, ",")
 end
--- The game's Overall damage done (it counts across fights); only out of combat (secret in combat).
-local function OverallDamage()
-    if InCombatLockdown and InCombatLockdown() then return nil end
-    local dm = C_DamageMeter
-    if type(dm) ~= "table" or type(dm.GetCombatSessionFromType) ~= "function" then return nil end
-    local ok, r = pcall(dm.GetCombatSessionFromType, 0, MeterType("DamageDone", 0))
-    local v = ok and type(r) == "table" and Public(r.totalAmount, "number")
-    return (v and v >= 0) and math.floor(v) or nil
-end
+-- The Overall reading between bosses (probe.ov), the "before" of the next pull's difference. Taken 2 s
+-- after combat ends and (23 Dec) again right after each pull's read: dead raiders leave combat before
+-- the pull ends, so the first one is skipped then (pull still going), and on 18 Dec the Well of Sorrow
+-- kill's difference held the wipe before it too (792403 + 990067, exactly).
 function RN.ProbeOverall()
     if pull then return end                  -- between bosses only: a death mid-fight isn't "before"
-    local v = OverallDamage()
-    if v then probe.ov, probe.ovAt = v, Now() end
+    local v = RN.ReadOverall()
+    if v and v.dd then probe.ov, probe.ovAt = v, Now() end
 end
 function RN.ProbeReset() probe.reset = true; probe.ov = nil end
 local function Note(e, mr)
@@ -1086,7 +1171,7 @@ local function KeepNote(n, e)
     while #list > 60 do table.remove(list, 1) end
 end
 function RN.ProbeStart()
-    probe.base, probe.reset = NewestID(), false
+    probe.at, probe.base, probe.reset = Now(), NewestID(), false
     probe.ovBase, probe.ovAge = probe.ov, probe.ovAt and (Now() - probe.ovAt) or nil
 end
 -- After the read: what the meter showed, and why the numbers were or weren't taken.
@@ -1094,10 +1179,12 @@ function RN.ProbeNote(n, e, m, took)
     local parts = { "b" .. tostring(probe.base or "-"), "w" .. (Now() - e.f) }
     if UnitIsDeadOrGhost and ns.IsTrue(UnitIsDeadOrGhost("player")) then parts[#parts + 1] = "d1" end
     if probe.reset then parts[#parts + 1] = "x1" end
-    parts[#parts + 1] = "r" .. (took and "ok" or (m and "len" or "none"))
-    if m and m.md then parts[#parts + 1] = "n" .. m.md end
-    local ov = not probe.reset and probe.ovBase and OverallDamage()
-    if ov then parts[#parts + 1] = "o" .. (ov - probe.ovBase) .. " a" .. tostring(probe.ovAge) end
+    parts[#parts + 1] = "r" .. (took and ((e.rv == "p" and "pc") or (e.rv == "o" and "ov") or "ok") or (m and "len" or "none"))
+    local list = MeterList()                 -- n stays the newest fight's length (m may be pieces added up)
+    local nmd = type(list[#list]) == "table" and Public(list[#list].durationSeconds, "number")
+    if m and nmd then parts[#parts + 1] = "n" .. math.floor(nmd + 0.5) end
+    local ov = not probe.reset and probe.ovBase and RN.ReadOverall()
+    if ov and ov.dd and probe.ovBase.dd then parts[#parts + 1] = "o" .. (ov.dd - probe.ovBase.dd) .. " a" .. tostring(probe.ovAge) end
     local fights = FightsAfter(probe.base)
     parts[#parts + 1] = "s" .. fights
     Note(e, table.concat(parts, " "))
@@ -1107,6 +1194,30 @@ function RN.ProbeNote(n, e, m, took)
         if again ~= fights then Note(e, e.mr .. " +" .. again) end
         KeepNote(n, e)
     end)
+end
+
+-- The meter's reading for a pull that just ended (step 2, see RN.AddMeter): the newest fight if it is
+-- the pull; else every fight the meter started after the pull began, added up, if together they're
+-- about as long; else the Overall difference. Pieces and difference need this pull's start to have
+-- been seen (probe.at), and no meter reset since. Returns the reading and how (nil = one fight: then
+-- RN.MeterOnPull still checks its length, and leaves it out if it isn't the pull).
+function RN.ReadPull(e)
+    local secs = e.f - e.s
+    local newest = RN.ReadMeter()
+    if newest and RN.Fits(newest.md, secs) then return newest, nil end
+    if probe.reset or not probe.at or math.abs(probe.at - e.s) > 2 then return newest, nil end
+    local sum, pieces = nil, 0
+    for _, x in ipairs(MeterList()) do
+        local sid = type(x) == "table" and Public(x.sessionID, "number")
+        if sid and (not probe.base or sid > probe.base) then
+            local m = RN.ReadMeter(sid)
+            if m then sum, pieces = RN.AddMeter(sum, m), pieces + 1 end
+        end
+    end
+    if pieces >= 2 and RN.Fits(sum.md, secs) then return sum, "p" end
+    local d = probe.ovBase and RN.SubMeter(RN.ReadOverall(), probe.ovBase)
+    if d and (d.dd or 0) > 0 then return d, "o" end
+    return newest, nil
 end
 
 function RN.OnPullStart(id, name)
@@ -1139,14 +1250,15 @@ function RN.OnPullEnd(id, name, success)
     ns.Fire("RAID_NIGHT")
     AfterFight(function()
         RN.ReadGroup(n)                      -- names again, out of combat
-        local m = RN.ReadMeter()
-        local took = RN.MeterOnPull(e, m, n)
+        local m, how = RN.ReadPull(e)
+        local took = RN.MeterOnPull(e, m, n, how)
         if took then
             MeMeter(mine, m)
             n.nv = math.max(Now(), n.nv + 1)
             ns.Fire("RAID_NIGHT")
         end
         ns.Safe(RN.ProbeNote, n, e, m, took)
+        ns.Safe(RN.ProbeOverall)             -- the next pull's "before"
         Share(n)
     end)
 end
@@ -1433,7 +1545,8 @@ function RN.Clean(msg)
                 o = e.o == 1 and 1 or 0, k = k, dd = Num(e.dd, 0, 2 ^ 40), hd = Num(e.hd, 0, 2 ^ 40),
                 td = Num(e.td, 0, 2 ^ 40), dn = Num(e.dn, 0, 200), md = Num(e.md, 0, 86400), b = e.b == 1 and 1 or nil,
                 pm = n.w and CleanRows(e.pm, #n.w) or nil,
-                mr = type(e.mr) == "string" and ns.CutLetters(e.mr, RN.MR_MAX) or nil, fl = e.fl == 1 and 1 or nil }
+                mr = type(e.mr) == "string" and ns.CutLetters(e.mr, RN.MR_MAX) or nil, fl = e.fl == 1 and 1 or nil,
+                rv = (e.rv == "p" or e.rv == "o") and e.rv or nil }
             if type(e.cm) == "table" and e.o == 1 then
                 local cm = {}
                 for j = 1, math.min(#e.cm, 16) do
