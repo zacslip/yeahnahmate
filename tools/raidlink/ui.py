@@ -1451,9 +1451,10 @@ def app_running():
     return not first
 
 
-def installer_window(places):
+def installer_window(places, test=None):
     """The downloaded app's first screen: install it, or run this copy as it is.
-    Returns "run" to carry on here; anything else means stop (installed and started, or closed)."""
+    Returns "run" to carry on here; anything else means stop (installed and started, or closed).
+    test(root, install_button), if given, runs once the window is up (the tests drive it)."""
     have = appinstall.installed_version(places)
     root = _small_root("Install YNM Raid Link")
     result = [None]
@@ -1486,31 +1487,41 @@ def installer_window(places):
     desk = tk.BooleanVar(value=os.path.exists(lnk) if have and lnk else True)
     if places.desktop:
         ttk.Checkbutton(box, text="Put a shortcut on my desktop", variable=desk).pack(anchor="w")
+    # 23 Dec (Zacslip): a message shown after the window opened pushed the buttons out of sight, so the
+    # install was stuck. The buttons are packed first, at the bottom, so they always keep their room, and
+    # the window grows to fit every message (fit, through say).
+    row = ttk.Frame(box)
+    row.pack(side="bottom", fill="x")
     msg = ttk.Label(box, text="", style="Bad.TLabel", wraplength=460, justify="left")
     msg.pack(anchor="w", pady=(SPACE * 3, SPACE * 3))
-    row = ttk.Frame(box)
-    row.pack(fill="x")
+
+    def fit():
+        root.update_idletasks()
+        root.geometry(f"{max(560, root.winfo_reqwidth())}x{root.winfo_reqheight()}")
+
+    def say(text, style="Bad.TLabel"):
+        msg.configure(text=text, style=style)
+        fit()
 
     def install():
         if app_running():
-            msg.configure(text="Raid Link is open. Quit it first (right-click the crest by the clock and pick "
-                               "Quit, or close its window), then click Install again.")
+            say("Raid Link is open. Quit it first (right-click the crest by the clock and pick "
+                "Quit, or close its window), then click Install again.")
             return
-        msg.configure(text="Installing...", style="Muted.TLabel")
+        say("Installing...", "Muted.TLabel")
         root.update()
         try:
             exe = appinstall.install(places, raidlink.VERSION, desktop=desk.get())
         except (OSError, ValueError) as e:
             log.exception("Install failed.")
-            msg.configure(text=f"Couldn't install: {e}", style="Bad.TLabel")
+            say(f"Couldn't install: {e}")
             return
         log.info("Installed %s at %s.", raidlink.VERSION, exe)
         try:
             import subprocess
             subprocess.Popen([exe, appinstall.JUST_INSTALLED], cwd=os.path.dirname(exe), close_fds=True)
         except OSError as e:
-            msg.configure(text=f"Installed, but it didn't start ({e}). Open it from the Start menu.",
-                          style="Warn.TLabel")
+            say(f"Installed, but it didn't start ({e}). Open it from the Start menu.", "Warn.TLabel")
             return
         result[0] = "installed"
         root.destroy()
@@ -1531,6 +1542,8 @@ def installer_window(places):
     theme.dark_title_bar(root)
     root.deiconify()
     inst.focus_set()
+    if test:
+        root.after(50, lambda: test(root, inst))
     root.mainloop()
     return result[0]
 

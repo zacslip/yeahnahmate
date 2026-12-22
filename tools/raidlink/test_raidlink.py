@@ -912,6 +912,26 @@ def main():
                 with winreg.OpenKey(winreg.HKEY_CURRENT_USER, ukey + r"\Un") as k:
                     un = winreg.QueryValueEx(k, "UninstallString")[0]
                 check(un == f'"{exe}" --uninstall', "install: Installed apps removes it with --uninstall")
+                # 23 Dec: the "Quit it first" message pushed the buttons out of the installer window.
+                seen = []
+
+                def drive(root, inst):
+                    def inside(w):
+                        return (w.winfo_height() >= w.winfo_reqheight() and w.winfo_ismapped()
+                                and w.winfo_rooty() + w.winfo_height() <= root.winfo_rooty() + root.winfo_height())
+                    seen.append(inside(inst))
+                    inst.invoke()
+                    root.update()
+                    seen.append(inside(inst) and "Quit it first" in "".join(
+                        c.cget("text") for c in inst.master.master.winfo_children() if isinstance(c, ui.ttk.Label)))
+                    root.destroy()
+                real_running = ui.app_running
+                ui.app_running = lambda: True
+                try:
+                    ui.installer_window(pl, test=drive)
+                finally:
+                    ui.app_running = real_running
+                check(seen == [True, True], "installer: 'Quit it first' shown and the buttons still in the window")
                 try:
                     appinstall.install(pl, "9.9.9", source=exe)
                     check(False, "install: the installed copy can't install over itself")
