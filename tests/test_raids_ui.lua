@@ -280,7 +280,7 @@ do
     -- 23 Dec (Zacslip): each bar sits inside its own number's cell, so it's clear which numbers it shows;
     -- the sorted column's numbers are bright, the others dimmed.
     local dpsBar, hpsBar = r.meter.rows[2].bars[2], r.meter.rows[2].bars[3]
-    check(dpsBar and dpsBar:IsShown() and not hpsBar:IsShown() and dpsBar._pt and dpsBar._pt[1] == "TOPRIGHT" and dpsBar._pt[4] == 178 + 106 - 2,
+    check(dpsBar and dpsBar:IsShown() and not hpsBar:IsShown() and dpsBar._pt and dpsBar._pt[1] == "TOPLEFT" and dpsBar._pt[2] > 178 + 10,
         "sorted by DPS: the bar is in the DPS cell, none in the others")
     check(not r.meter.rows[2].cells[2]:GetText():find("|c", 1, true) and r.meter.rows[2].cells[3]:GetText():find("|c", 1, true),
         "the DPS numbers bright, the HPS numbers dimmed")

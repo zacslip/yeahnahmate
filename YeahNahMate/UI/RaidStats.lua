@@ -32,6 +32,7 @@ local RAIDS = { "bd", "hy", "on" }
 local PERIOD_LABELS = { "reset", "4", "12", "all" }
 local GOOD, BAD = "|cff6fc08a", "|cffe07a66"
 local DIM = "|cffa8a8a8"                 -- numbers in a column the table isn't sorted by
+local CELLBAR_GAP = 24                   -- a cell's bar starts this far in: clear of the column before
 
 local TREND_BARS = 3                     -- groups shown side by side in a Progress week (more: in the tip)
 local RS = function() return ns.RaidStats end
@@ -268,10 +269,11 @@ local function Table(parent, x, y, w, nrows, cols, rowH)
                 r.ticks[j] = tk
                 r.cells[j] = Text(r, "", "GameFontHighlightSmall", c[2] + c[3] - 52, -2, 50, "RIGHT")
             elseif c.cellbar then
-                -- Grows from the right, behind the number: even a short bar sits under its own number,
-                -- never next to the column before.
+                -- Grows left to right inside its own cell, behind the number (Zacslip: right to left
+                -- "looks backwards"). It starts CELLBAR_GAP into the cell, so a short bar is never
+                -- read as part of the column before.
                 local b = r:CreateTexture(nil, "ARTWORK")
-                b:SetPoint("TOPRIGHT", r, "TOPLEFT", c[2] + c[3] - 2, -1)
+                b:SetPoint("TOPLEFT", c[2] + CELLBAR_GAP, -1)
                 b:SetSize(1, RH - 3)
                 r.bars[j] = b
                 r.cells[j] = Text(r, "", "GameFontHighlightSmall", c[2] + 4, ty, c[3] - 10, "RIGHT")
@@ -348,7 +350,7 @@ local function Table(parent, x, y, w, nrows, cols, rowH)
                         r.bars[j]:SetShown(frac ~= nil)
                         if frac then
                             local rgb = v.rgb or { 0.9, 0.76, 0.36 }
-                            r.bars[j]:SetWidth(math.max(1, (c[3] - 6) * math.max(0, math.min(1, frac))))
+                            r.bars[j]:SetWidth(math.max(1, (c[3] - CELLBAR_GAP - 2) * math.max(0, math.min(1, frac))))
                             r.bars[j]:SetColorTexture(rgb[1], rgb[2], rgb[3], 0.45)
                         end
                         if t.sortKey and c.sort ~= t.sortKey and text ~= "" then text = DIM .. text .. "|r" end
