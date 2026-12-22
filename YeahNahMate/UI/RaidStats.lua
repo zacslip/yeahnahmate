@@ -32,7 +32,7 @@ local RAIDS = { "bd", "hy", "on" }
 local PERIOD_LABELS = { "reset", "4", "12", "all" }
 local GOOD, BAD = "|cff6fc08a", "|cffe07a66"
 local DIM = "|cffa8a8a8"                 -- numbers in a column the table isn't sorted by
-local CELLBAR_GAP = 24                   -- a cell's bar starts this far in: clear of the column before
+local CELLBAR_NUM = 36                   -- room for a cell's number ("1.2M") before its bar
 
 local TREND_BARS = 3                     -- groups shown side by side in a Progress week (more: in the tip)
 local RS = function() return ns.RaidStats end
@@ -220,10 +220,11 @@ end
 -- cols: { head, x, width [, justify] }, plus bar = true (a bar with the text; no bar when the cell has
 -- no bar number) or icon = true (an item icon before the text; the cell is { text, icon }), and
 -- sort = key (the heading can be clicked: t.onSort(key); t.sortKey's heading shows white), or
--- cellbar = true: a number column whose bar is drawn inside its own cell, behind its number, with the
--- heading right above the numbers (23 Dec, Zacslip: on the players table the bar sat between two
--- columns' numbers, so it wasn't clear which numbers it showed). Its cell is { text, bar = 0..1, rgb };
--- when the table is sorted by another column its numbers are dimmed.
+-- cellbar = true: a number column with its own bar: heading, number, then the bar growing right from
+-- the number, all inside the column's cell (23 Dec, Zacslip: on the players table the bar sat between
+-- two columns' numbers, so it wasn't clear which numbers it showed; then "the number should be at the
+-- left side of the bar"). Its cell is { text, bar = 0..1, rgb }; when the table is sorted by another
+-- column its numbers are dimmed.
 -- rowH: row height (default ROW_H).
 local function Table(parent, x, y, w, nrows, cols, rowH)
     local RH = rowH or ROW_H
@@ -234,7 +235,7 @@ local function Table(parent, x, y, w, nrows, cols, rowH)
     t.heads = {}
     for i, c in ipairs(cols) do
         if c.cellbar then
-            t.heads[i] = Text(f, "", "GameFontNormalSmall", c[2] + 4, 0, c[3] - 10, "RIGHT")
+            t.heads[i] = Text(f, "", "GameFontNormalSmall", c[2] + 4, 0, c[3] - 8)
         else
             t.heads[i] = Text(f, "", "GameFontNormalSmall", c[2] + 4, 0, c[3] - 4, c[4])
         end
@@ -269,14 +270,12 @@ local function Table(parent, x, y, w, nrows, cols, rowH)
                 r.ticks[j] = tk
                 r.cells[j] = Text(r, "", "GameFontHighlightSmall", c[2] + c[3] - 52, -2, 50, "RIGHT")
             elseif c.cellbar then
-                -- Grows left to right inside its own cell, behind the number (Zacslip: right to left
-                -- "looks backwards"). It starts CELLBAR_GAP into the cell, so a short bar is never
-                -- read as part of the column before.
+                -- The number at the cell's left, the bar after it growing right (as the old bars did).
+                r.cells[j] = Text(r, "", "GameFontHighlightSmall", c[2] + 4, ty, CELLBAR_NUM)
                 local b = r:CreateTexture(nil, "ARTWORK")
-                b:SetPoint("TOPLEFT", c[2] + CELLBAR_GAP, -1)
-                b:SetSize(1, RH - 3)
+                b:SetPoint("TOPLEFT", c[2] + 6 + CELLBAR_NUM, -4)
+                b:SetSize(1, 8)
                 r.bars[j] = b
-                r.cells[j] = Text(r, "", "GameFontHighlightSmall", c[2] + 4, ty, c[3] - 10, "RIGHT")
             elseif c.icon then
                 local ic = r:CreateTexture(nil, "ARTWORK")
                 ic:SetSize(ICON_SIZE, ICON_SIZE)
@@ -350,8 +349,8 @@ local function Table(parent, x, y, w, nrows, cols, rowH)
                         r.bars[j]:SetShown(frac ~= nil)
                         if frac then
                             local rgb = v.rgb or { 0.9, 0.76, 0.36 }
-                            r.bars[j]:SetWidth(math.max(1, (c[3] - CELLBAR_GAP - 2) * math.max(0, math.min(1, frac))))
-                            r.bars[j]:SetColorTexture(rgb[1], rgb[2], rgb[3], 0.45)
+                            r.bars[j]:SetWidth(math.max(1, (c[3] - CELLBAR_NUM - 14) * math.max(0, math.min(1, frac))))
+                            r.bars[j]:SetColorTexture(rgb[1], rgb[2], rgb[3], 0.85)
                         end
                         if t.sortKey and c.sort ~= t.sortKey and text ~= "" then text = DIM .. text .. "|r" end
                     end

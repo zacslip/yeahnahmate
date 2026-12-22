@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Raid stats: the players tables are easier to read. Each bar now sits behind the number it shows, headings line up over their numbers, and the numbers of the column you sorted by stand out.
+- Raid stats: the players tables are easier to read. Each column now shows its number with its bar right after it, headings line up over their numbers, and the numbers of the column you sorted by stand out.
 
 ## 0.40.0
 
