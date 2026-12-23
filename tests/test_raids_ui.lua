@@ -275,7 +275,16 @@ do
     local function Who(i) return r.meter.rows[i]:IsShown() and r.meter.rows[i].cells[1]:GetText() or "" end
     check(Who(1):find("Chilli Outsider", 1, true) and Who(2):find("Bluey Heeler", 1, true) and Who(3):find("Bingo Heeler", 1, true)
         and not r.meter.rows[4]:IsShown(), "damage & healing: everyone by name, best DPS first (490, then 287)")
-    check(r.meter.rows[2].cells[4]:GetText() == "46k" and r.meter.rows[2].cells[6]:GetText() == "80k", "Bluey: 46k damage, 80k taken")
+    local function Plain(t) return ((t or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+    local function Cell(i, j) return Plain(r.meter.rows[i].cells[j]:GetText()) end
+    check(Cell(2, 4) == "46k" and Cell(2, 6) == "80k", "Bluey: 46k damage, 80k taken")
+    -- 23 Dec (option D): every number has its own bar, the sorted column bright, the rest grey.
+    local allBars = true
+    for j = 2, 6 do allBars = allBars and r.meter.rows[1].bars[j]:IsShown() end
+    check(allBars, "every number column has its own bar")
+    check(r.meter.rows[1].cells[2]:GetText():find("|cffffffff", 1, true) and r.meter.rows[1].cells[3]:GetText():find("|cffb0b0b0", 1, true),
+        "the sorted column (DPS) is bright, the others grey")
+    check(#r.meter.seps == 5 and r.meter.seps[1]:IsShown(), "thin lines split the number columns")
     r.meter.heads[3].button:Click(); Tick(1)
     check(ns.settings.raidPlayerSort == "hps" and Who(1):find("Bingo Heeler", 1, true), "a click on HPS sorts by it")
     r.meter.heads[2].button:Click(); Tick(1)

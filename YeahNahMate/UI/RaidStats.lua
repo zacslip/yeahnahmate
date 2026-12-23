@@ -115,6 +115,22 @@ local BOSS_SORTS = { bestDps = true, avgDps = true, bestHps = true, avgHps = tru
 local function PlayerSort() return PLAYER_SORTS[ns.settings.raidPlayerSort or ""] and ns.settings.raidPlayerSort or "dps" end
 local function BossSort() return BOSS_SORTS[ns.settings.raidBossSort or ""] and ns.settings.raidBossSort or "bestDps" end
 
+-- A players-table cell (nb columns): every number has its own bar, scaled to that column's biggest;
+-- the sorted column's number and bar are bright, the others faint (Zacslip 23 Dec, option D).
+local function NumBar(R, k, v, key, most, rgb)
+    local on = k == key
+    return { text = (on and "|cffffffff" or "|cffb0b0b0") .. R.Big(v) .. "|r",
+        bar = (most[k] or 0) > 0 and (v or 0) / most[k] or 0, rgb = rgb, alpha = on and 0.95 or 0.3 }
+end
+local function ColumnMost(list, keys)
+    local most = {}
+    for _, k in ipairs(keys) do
+        most[k] = 0
+        for _, p in ipairs(list) do most[k] = math.max(most[k], p[k] or 0) end
+    end
+    return most
+end
+
 -- Who a drop went to: their name in their class colour (Zacslip, 9 Dec), else the class (older
 -- records kept only that).
 local function LooterText(w, c)
@@ -218,6 +234,8 @@ end
 -- cols: { head, x, width [, justify] }, plus bar = true (a bar with the text; no bar when the cell has
 -- no bar number) or icon = true (an item icon before the text; the cell is { text, icon }), and
 -- sort = key (the heading can be clicked: t.onSort(key); t.sortKey's heading shows white).
+-- nb = true on a bar column: the number at the cell's left, its bar right after it, a thin line
+-- before the column (players tables, Zacslip 23 Dec: every number has its own bar; cell alpha = bar alpha).
 -- rowH: row height (default ROW_H).
 local function Table(parent, x, y, w, nrows, cols, rowH)
     local RH = rowH or ROW_H
@@ -238,6 +256,16 @@ local function Table(parent, x, y, w, nrows, cols, rowH)
             t.heads[i].button = hb
         end
     end
+    t.seps = {}
+    for _, c in ipairs(cols) do
+        if c.nb then
+            local sep = f:CreateTexture(nil, "BACKGROUND")
+            sep:SetColorTexture(1, 1, 1, 0.12)
+            sep:SetPoint("TOPLEFT", c[2] - 2, 0)
+            sep:SetSize(1, 16 + nrows * RH)
+            t.seps[#t.seps + 1] = sep
+        end
+    end
     local line = f:CreateTexture(nil, "ARTWORK")
     line:SetColorTexture(0.9, 0.76, 0.36, 0.5)
     line:SetPoint("TOPLEFT", 0, -13)
@@ -249,15 +277,24 @@ local function Table(parent, x, y, w, nrows, cols, rowH)
         for j, c in ipairs(cols) do
             if c.bar then
                 local b = r:CreateTexture(nil, "ARTWORK")
-                b:SetPoint("TOPLEFT", c[2] + 4, -4)
-                b:SetSize(1, 8)
+                if c.nb then
+                    b:SetPoint("TOPLEFT", c[2] + 46, -5)
+                    b:SetSize(1, 7)
+                else
+                    b:SetPoint("TOPLEFT", c[2] + 4, -4)
+                    b:SetSize(1, 8)
+                end
                 r.bars[j] = b
                 local tk = r:CreateTexture(nil, "OVERLAY")
                 tk:SetPoint("TOPLEFT", c[2] + 4, -2)
                 tk:SetSize(2, 12)
                 tk:SetColorTexture(1, 1, 1, 0.9)
                 r.ticks[j] = tk
-                r.cells[j] = Text(r, "", "GameFontHighlightSmall", c[2] + c[3] - 52, -2, 50, "RIGHT")
+                if c.nb then
+                    r.cells[j] = Text(r, "", "GameFontHighlightSmall", c[2] + 4, ty, 40, "LEFT")
+                else
+                    r.cells[j] = Text(r, "", "GameFontHighlightSmall", c[2] + c[3] - 52, -2, 50, "RIGHT")
+                end
             elseif c.icon then
                 local ic = r:CreateTexture(nil, "ARTWORK")
                 ic:SetSize(ICON_SIZE, ICON_SIZE)
@@ -307,6 +344,10 @@ local function Table(parent, x, y, w, nrows, cols, rowH)
         t.offset = off
         t.empty:SetText(emptyText or "")
         t.empty:SetShown(n == 0)
+        for _, sep in ipairs(t.seps) do               -- column lines stop at the last row shown
+            sep:SetShown(n > 0)
+            sep:SetHeight(16 + math.min(n - off, nrows) * RH)
+        end
         for i, r in ipairs(t.rows) do
             local d = list[off + i]
             r.data = d
@@ -314,15 +355,15 @@ local function Table(parent, x, y, w, nrows, cols, rowH)
                 for j, c in ipairs(cols) do
                     local v = d.cells[j]
                     if c.bar then
-                        local bw = c[3] - 58
+                        local bx, bw = c.nb and c[2] + 46 or c[2] + 4, c.nb and c[3] - 54 or c[3] - 58
                         local frac = type(v) == "table" and v.bar or 0
                         r.bars[j]:SetShown(type(v) == "table" and v.bar ~= nil)
                         r.bars[j]:SetWidth(math.max(1, bw * math.max(0, math.min(1, frac or 0))))
                         local rgb = type(v) == "table" and v.rgb or { 0.9, 0.76, 0.36 }
-                        r.bars[j]:SetColorTexture(rgb[1], rgb[2], rgb[3], 0.85)
+                        r.bars[j]:SetColorTexture(rgb[1], rgb[2], rgb[3], type(v) == "table" and v.alpha or 0.85)
                         local tk = type(v) == "table" and v.tick
                         r.ticks[j]:SetShown(tk ~= nil)
-                        if tk then r.ticks[j]:SetPoint("TOPLEFT", c[2] + 4 + math.floor(bw * math.max(0, math.min(1, tk))), -2) end
+                        if tk then r.ticks[j]:SetPoint("TOPLEFT", bx + math.floor(bw * math.max(0, math.min(1, tk))), -2) end
                     end
                     if c.icon then r.icons[j]:SetTexture(type(v) == "table" and v.icon or NO_ICON) end
                     r.cells[j]:SetText(type(v) == "table" and (v.text or "") or (v or ""))
@@ -795,11 +836,11 @@ local function BuildReport(s)
     r.bosses = Table(r, 10, PY, PAGE_W - 20, 10, {
         { L.RSTATS_COL_BOSS, 0, 220 }, { L.RSTATS_COL_KILLTIME, 222, 90 }, { L.RSTATS_COL_WIPES, 314, 60 },
         { L.RSTATS_COL_DEATHS, 376, 60 }, { L.RSTATS_COL_VSLAST, 438, 140 }, { L.RSTATS_COL_BEST, 580, 136 } })
-    -- Every player by name (Zacslip 12 Dec), sortable by any number; the sorted column gets the bars.
+    -- Every player by name (Zacslip 12 Dec), sortable by any number; every number has its own bar, the sorted column bright (23 Dec).
     r.meter = Table(r, 10, PY, PAGE_W - 20, 9, {
-        { L.RSTATS_COL_NAME, 0, 176 }, { L.RSTATS_COL_DPS, 178, 106, bar = true, sort = "dps" },
-        { L.RSTATS_COL_HPS, 286, 106, bar = true, sort = "hps" }, { L.RSTATS_COL_DAMAGE, 394, 106, bar = true, sort = "dd" },
-        { L.RSTATS_COL_HEALING, 502, 106, bar = true, sort = "hd" }, { L.RSTATS_COL_TAKEN, 610, 106, bar = true, sort = "td" } })
+        { L.RSTATS_COL_NAME, 0, 176 }, { L.RSTATS_COL_DPS, 178, 106, bar = true, nb = true, sort = "dps" },
+        { L.RSTATS_COL_HPS, 286, 106, bar = true, nb = true, sort = "hps" }, { L.RSTATS_COL_DAMAGE, 394, 106, bar = true, nb = true, sort = "dd" },
+        { L.RSTATS_COL_HEALING, 502, 106, bar = true, nb = true, sort = "hd" }, { L.RSTATS_COL_TAKEN, 610, 106, bar = true, nb = true, sort = "td" } })
     r.meter.onSort = function(key) ns.settings.raidPlayerSort = key; UI.Dirty() end
     r.meterNote = Text(r, ns.GREY .. L.RSTATS_PLAYERS_WHOLE .. "|r", "GameFontDisableSmall", 10, -352, PAGE_W - 220)
     r.loot = Table(r, 10, PY, PAGE_W - 20, 7, {
@@ -973,14 +1014,12 @@ local function RefreshReport(s, n)
         local key = PlayerSort()
         r.meter.SetSort(key)
         local players = R.SortPlayers(R.Players(n, pick), key)
-        local most = 0
-        for _, p in ipairs(players) do most = math.max(most, p[key] or 0) end
+        local most = ColumnMost(players, { "dps", "hps", "dd", "hd", "td" })
         local rows = {}
         for _, p in ipairs(players) do
             local cr, cg, cb = ClassRGB(p.class)
-            local function Cell(k, v)
-                return { text = R.Big(v), bar = (k == key and most > 0) and (v or 0) / most or nil, rgb = { cr, cg, cb } }
-            end
+            local rgb = { cr, cg, cb }
+            local function Cell(k, v) return NumBar(R, k, v, key, most, rgb) end
             rows[#rows + 1] = { cells = { NameText(p.name, p.class), Cell("dps", p.dps), Cell("hps", p.hps), Cell("dd", p.dd),
                 Cell("hd", p.hd), Cell("td", p.td) },
                 mine = p.name == ns.me or nil,
@@ -1129,8 +1168,8 @@ local function BuildBoss(s)
         { L.RSTATS_COL_RAID_DPS, 436, 140 }, { L.RSTATS_COL_DEATHS, 578, 138 } })
     b.players = Table(b, 10, -166, PAGE_W - 20, 10, {
         { L.RSTATS_COL_NAME, 0, 176 }, { L.RSTATS_COL_KILLS, 178, 70, sort = "kills" },
-        { L.RSTATS_COL_BEST_DPS, 250, 116, bar = true, sort = "bestDps" }, { L.RSTATS_COL_AVG_DPS, 368, 116, bar = true, sort = "avgDps" },
-        { L.RSTATS_COL_BEST_HPS, 486, 116, bar = true, sort = "bestHps" }, { L.RSTATS_COL_AVG_HPS, 604, 112, bar = true, sort = "avgHps" } })
+        { L.RSTATS_COL_BEST_DPS, 250, 116, bar = true, nb = true, sort = "bestDps" }, { L.RSTATS_COL_AVG_DPS, 368, 116, bar = true, nb = true, sort = "avgDps" },
+        { L.RSTATS_COL_BEST_HPS, 486, 116, bar = true, nb = true, sort = "bestHps" }, { L.RSTATS_COL_AVG_HPS, 604, 112, bar = true, nb = true, sort = "avgHps" } })
     b.players.onSort = function(key) ns.settings.raidBossSort = key; UI.Dirty() end
 end
 
@@ -1153,14 +1192,12 @@ local function RefreshBossPage(s, period)
     local key = BossSort()
     b.players.SetSort(key)
     local list = R.SortPlayers(d.players, key)
-    local most = 0
-    for _, p in ipairs(list) do most = math.max(most, p[key] or 0) end
+    local most = ColumnMost(list, { "bestDps", "avgDps", "bestHps", "avgHps" })
     local prow = {}
     for _, p in ipairs(list) do
         local cr, cg, cb = ClassRGB(p.class)
-        local function Cell(k, v)
-            return { text = R.Big(v), bar = (k == key and most > 0) and (v or 0) / most or nil, rgb = { cr, cg, cb } }
-        end
+        local rgb = { cr, cg, cb }
+        local function Cell(k, v) return NumBar(R, k, v, key, most, rgb) end
         prow[#prow + 1] = { cells = { NameText(p.name, p.class), tostring(p.kills), Cell("bestDps", p.bestDps), Cell("avgDps", p.avgDps),
             Cell("bestHps", p.bestHps), Cell("avgHps", p.avgHps) },
             mine = p.name == ns.me or nil,

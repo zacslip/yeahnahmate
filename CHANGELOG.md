@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Raid stats: the players tables (a raid's Damage & healing, and a boss page) are easier to read. Every number now has its own bar right after it, the column it's sorted by is bright and the others faint, and thin lines split the columns.
+
 ## 0.40.0
 
 - Raid stats: when the game's damage meter couldn't be read for a fight on one raider's PC, the numbers now come from another raider's copy of the same raid (the fight's tooltip says so).
