@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.40.1
 
 - Raid stats: the players tables (a raid's Damage & healing, and a boss page) are easier to read. Every number now has its own bar right after it, the column it's sorted by is bright and the others faint, and thin lines split the columns.
 
