@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.40.2
 
 - Fixed: an "integer overflow" error for some players when opening the game's profession window, which could leave our tab there missing or half drawn. A picture the game won't let us copy is now skipped. The same goes for our tab on the Looking For Group window.
 
