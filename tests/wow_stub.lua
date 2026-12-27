@@ -123,7 +123,11 @@ function methods.SetFocus(self) FAKE.focus = self end
 function methods.ClearFocus(self) if FAKE.focus == self then FAKE.focus = nil end end
 function GetCurrentKeyBoardFocus() return FAKE.focus end
 function methods.CreateTexture(self) return Obj("Texture", nil, self) end
-function methods.SetTexture(self, t) self._texture = t end
+function methods.SetTexture(self, t)
+    -- The game stores IDs in 32 bits and errors on a bigger one (seen 27 Dec).
+    if type(t) == "number" and t > 2147483647 then error("integer overflow attempting to store " .. string.format("%.0f", t)) end
+    self._texture = t
+end
 function methods.GetTexture(self) return self._texture end
 function methods.SetAtlas(self, a) self._atlas = a end
 function methods.GetAtlas(self) return self._atlas end

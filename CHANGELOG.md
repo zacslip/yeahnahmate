@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: an "integer overflow" error for some players when opening the game's profession window, which could leave our tab there missing or half drawn. A picture the game won't let us copy is now skipped. The same goes for our tab on the Looking For Group window.
+
 ## 0.40.1
 
 - Raid stats: the players tables (a raid's Damage & healing, and a boss page) are easier to read. Every number now has its own bar right after it, the column it's sorted by is bright and the others faint, and thin lines split the columns.

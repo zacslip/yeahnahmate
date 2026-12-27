@@ -40,16 +40,17 @@ local function FirstName(name) return (name or ""):match("^%S+") or name end
 ---------------------------------------------------------------------------------------------------
 -- Copying their look onto our frames (reads only)
 
--- One texture of theirs onto one of ours: atlas or file, coordinates, colour, size.
+-- One texture of theirs onto one of ours: atlas or file, coordinates, colour, size. False if there's
+-- nothing to copy or the game refuses it (27 Dec: a texture ID over 2^31 is an "integer overflow" error).
 local function CopyTexture(from, to)
     if type(from) ~= "table" or not to then return false end
     local atlas = ns.Public(Call(from, "GetAtlas"), "string")
     if atlas and atlas ~= "" then
-        to:SetAtlas(atlas)
+        if not pcall(to.SetAtlas, to, atlas) then return false end
     else
         local file = Call(from, "GetTexture")
         if file == nil then return false end
-        to:SetTexture(file)
+        if not pcall(to.SetTexture, to, file) then return false end
         local a, b, c, d, e = Call(from, "GetTexCoord")
         if type(a) == "number" then pcall(to.SetTexCoord, to, a, b, c, d, e) end
     end
@@ -365,6 +366,7 @@ local function MakeTab(win)
     -- Every texture of their tab, in their look (the background, the gold rim and glow, the highlight),
     -- except the icon (ours) and the "picked" look (shown only while our panel is open).
     local icon, selected
+    local copied = 0
     local ok, regions = pcall(function() return { ref:GetRegions() } end)
     for _, rg in ipairs(ok and regions or {}) do
         local kind = Call(rg, "GetObjectType")
@@ -377,6 +379,7 @@ local function MakeTab(win)
                 t:SetPoint("CENTER", TAB_ICON_X, TAB_ICON_Y)
                 icon = t
             elseif CopyTexture(rg, t) then
+                copied = copied + 1
                 CopyPoints(rg, t, ref, tab)
                 if rg == ref.SelectedTexture then selected = t
                 elseif not Call(rg, "IsShown") then t:Hide() end
@@ -390,7 +393,10 @@ local function MakeTab(win)
         icon:SetTexture(TAB_ICON)
         icon:SetPoint("CENTER", TAB_ICON_X, TAB_ICON_Y)
         icon:SetSize(TAB_ICON_SIZE, TAB_ICON_SIZE)
+    end
+    if copied == 0 then                  -- none of their look: a plain one
         local bg = tab:CreateTexture(nil, "BACKGROUND")
+        tab.plain = bg
         bg:SetAllPoints()
         bg:SetColorTexture(0.1, 0.1, 0.1, 0.9)
         local hl = tab:CreateTexture(nil, "HIGHLIGHT")
