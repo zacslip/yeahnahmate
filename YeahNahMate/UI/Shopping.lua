@@ -185,8 +185,12 @@ local function SavePos(f)
 end
 
 local function Apply(row)
-    local box = row.amount
-    if row.entry then ns.Shop.SetCount(row.entry, box:GetText()) end
+    -- The recipe the amount was typed for: the row may show another by now (scrolled, or the list changed).
+    local rid = row.typing or (row.line and row.line.e and row.line.e.rid)
+    row.typing = nil
+    for i, e in ipairs(ns.Shop.List()) do
+        if e.rid == rid then ns.Shop.SetCount(i, row.amount:GetText()) break end
+    end
     SU.Refresh()
 end
 
@@ -239,6 +243,7 @@ local function BuildRow(f, i)
         if e then self:SetText(tostring(e.n)) end
         self:ClearFocus()
     end)
+    box:SetScript("OnEditFocusGained", function() r.typing = r.line and r.line.e and r.line.e.rid end)
     box:SetScript("OnEditFocusLost", function() Apply(r) end)
     WithTip(box, function() return { string.format(L.SHOP_AMOUNT_TIP, ns.Shop.MAX) } end)
     r.amount = box
@@ -415,6 +420,15 @@ function SU.Refresh()
     win.lines = lines
     local max = math.max(0, #lines - ROWS)
     win.offset = math.max(0, math.min(win.offset or 0, max))
+    -- An amount still being typed when its row is about to show something else: save it first.
+    for i, r in ipairs(win.rows) do
+        local line = lines[win.offset + i]
+        if r.typing and not (line and line.kind == "amount" and line.e.rid == r.typing) then
+            if r.amount:HasFocus() then r.amount:ClearFocus() end
+            if r.typing then Apply(r) end           -- (losing focus does it already, in the game)
+            return SU.Refresh()
+        end
+    end
     for i, r in ipairs(win.rows) do
         local line = lines[win.offset + i]
         r:SetShown(line ~= nil)

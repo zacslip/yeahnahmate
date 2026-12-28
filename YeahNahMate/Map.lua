@@ -329,7 +329,7 @@ local function ReadGroup()
         local raid = IsInRaid and IsInRaid()
         for i = 1, raid and 40 or 4 do
             local unit = (raid and "raid" or "party") .. i
-            local key = ns.UnitKey(unit)
+            local key = ns.Guild.UnitMember(unit)
             if key and key ~= ns.me then groupUnit[key] = unit end
         end
     end

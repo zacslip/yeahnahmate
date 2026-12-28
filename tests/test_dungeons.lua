@@ -230,9 +230,11 @@ Tick(10)
 apps = D.Applicants()
 check(#apps == 2 and ns.Sim.IsFake(apps[1].name), "two fake guildies signed up")
 local invitesBefore = #INVITES
-ns.UI.Invite(ns.Guild.Get(apps[1].name))
+local invited = apps[1].name
+ns.UI.Invite(ns.Guild.Get(invited))
 Tick(4)
-check(#INVITES == invitesBefore and D.Applicants()[1].joined, "Invite on a fake: no real invite, counts as joined")
+local after = D.Applicants()
+check(#INVITES == invitesBefore and after[2].name == invited and after[2].joined and not after[1].joined, "Invite on a fake: no real invite, counts as joined")
 
 -- Click everything.
 ns.UI.Open("dungeons")

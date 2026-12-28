@@ -602,7 +602,7 @@ def main():
                     out += texts(c)
                 return out
 
-            def pump(until, secs=5):
+            def pump(until, secs=20):         # stops as soon as it is true; long for a busy PC
                 end = _time.time() + secs
                 while _time.time() < end and not until():
                     app.root.update()
@@ -1244,7 +1244,7 @@ def main():
                          startup=winsys.Startup(skey + r"\Run"), places=up, update_get=gh(rels))
             app.root.withdraw()
 
-            def pump(until, secs=5):
+            def pump(until, secs=20):         # stops as soon as it is true; long for a busy PC
                 end = _time.time() + secs
                 while _time.time() < end and not until():
                     app.root.update()

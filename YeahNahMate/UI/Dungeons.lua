@@ -361,9 +361,8 @@ local function BuildMyGroup(p)
     Text(f, L.IN_GROUP_NOW, "GameFontHighlightSmall", 2, -134)
     f.slots = UI.RoleSlots(f, 4, -150, 28)
     Header(f, L.APPLICANTS, CX, -26, CW)
-    f.apps = {}
-    for i = 1, 5 do
-        local r = Row(f, CX, -48 - (i - 1) * 26, CW, 24)
+    f.apps = UI.ScrollList(f, CX, -48, CW - 22, 5 * 26, 26, function(child)
+        local r = Row(child, 0, 0, CW - 22, 24)
         r.name = Text(r, "", "GameFontHighlightSmall", 4, -6, 128)
         r.invite = Button(r, L.INVITE, 56, 136, -1, function()
             local m = r.who and ns.Guild.Get(r.who)
@@ -371,8 +370,8 @@ local function BuildMyGroup(p)
         end, 22)
         r.decline = Button(r, "x", 24, 196, -1, function() if r.who then ns.Dungeons.Decline(r.who) end end, 22)
         r.joined = Text(r, "", "GameFontHighlightSmall", 136, -6, 106)
-        f.apps[i] = r
-    end
+        return r
+    end)
     f.noApps = Text(f, L.NO_APPLICANTS, "GameFontDisableSmall", CX + 4, -52, CW - 8)
     f.noApps:SetWordWrap(true)
     f.noApps:SetHeight(40)
@@ -536,20 +535,15 @@ local function RefreshMyGroup(f)
     if shown then SetSlots(f.slots, shown) end
     local apps = D.Applicants()
     f.noApps:SetShown(#apps == 0)
-    for i, r in ipairs(f.apps) do
+    f.apps.Set(#apps, 5 * 26, g.id, function(r, i)
         local a = apps[i]
-        r.who = a and a.name
-        if a then
-            r.name:SetText(ROLE_ICON[a.r] .. " " .. MemberLine(a.name))
-            r.invite:SetShown(not a.joined)
-            r.decline:SetShown(not a.joined)
-            r.joined:SetText(a.joined and (ns.GREEN .. L.JOINED .. "|r") or "")
-            r.stripe:SetColorTexture(1, 1, 1, (i % 2 == 0) and 0.04 or 0)
-            r:Show()
-        else
-            r:Hide()
-        end
-    end
+        r.who = a.name
+        r.name:SetText(ROLE_ICON[a.r] .. " " .. MemberLine(a.name))
+        r.invite:SetShown(not a.joined)
+        r.decline:SetShown(not a.joined)
+        r.joined:SetText(a.joined and (ns.GREEN .. L.JOINED .. "|r") or "")
+        r.stripe:SetColorTexture(1, 1, 1, (i % 2 == 0) and 0.04 or 0)
+    end)
 end
 
 -- The sidebar: the action (Start a group, or Looking for more while I lead one), the views with counts, and

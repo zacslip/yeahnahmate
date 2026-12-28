@@ -106,6 +106,60 @@ function UI.Row(parent, x, y, w, h)
     return r
 end
 
+-- A list with a scroll bar on the right (shown when it doesn't all fit; it needs 22 beside the rows). Only
+-- the rows in view exist: they move along with the scrolling, so a guild of hundreds costs no more than a
+-- small one. make(child) builds a row.
+function UI.ScrollList(p, x, y, w, h, rowH, make)
+    local l = { rows = {}, n = 0, h = h }
+    local sf = CreateFrame("ScrollFrame", nil, p, "UIPanelScrollFrameTemplate")
+    sf:SetPoint("TOPLEFT", x, y)
+    sf:SetSize(w, h)
+    sf.scrollBarHideable = true
+    local bar = type(sf.ScrollBar) == "table" and sf.ScrollBar or nil
+    if bar then
+        bar:ClearAllPoints()
+        bar:SetPoint("TOPLEFT", sf, "TOPRIGHT", 5, -16)
+        bar:SetPoint("BOTTOMLEFT", sf, "BOTTOMRIGHT", 5, 16)
+        bar.scrollStep = rowH * 3
+    end
+    local child = CreateFrame("Frame", nil, sf)
+    child:SetSize(w, rowH)
+    sf:SetScrollChild(child)
+    l.scroll, l.child = sf, child
+    for i = 1, math.ceil(h / rowH) + 1 do l.rows[i] = make(child) end
+
+    -- The first row in view, never past the last screenful.
+    local function First()
+        local at = sf:GetVerticalScroll() or 0
+        return math.floor(math.max(0, math.min(at, l.n * rowH - l.h)) / rowH)
+    end
+    local function Draw()
+        l.first = First()
+        for i, r in ipairs(l.rows) do
+            local k = l.first + i
+            r:SetShown(k <= l.n)
+            if k <= l.n then
+                r:ClearAllPoints()
+                r:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -(k - 1) * rowH)
+                l.fill(r, k)
+            end
+        end
+    end
+    sf:HookScript("OnVerticalScroll", function() if l.fill and First() ~= l.first then Draw() end end)
+    function l.Hide() sf:SetShown(false); if bar then bar:SetShown(false) end end
+    -- n rows, fill(r, k) sets row k; another key is another list, from the top.
+    function l.Set(n, height, key, fill)
+        l.n, l.h, l.fill = n, height, fill
+        sf:SetShown(n > 0)
+        sf:SetHeight(height)
+        child:SetHeight(math.max(rowH, n * rowH))
+        if bar then bar:SetShown(n * rowH > height) end
+        if l.key ~= key then l.key = key; sf:SetVerticalScroll(0) end
+        Draw()
+    end
+    return l
+end
+
 -- One choice out of several buttons: the chosen one stays lit with a gold underline.
 -- Returns Pick(i), which selects i and calls onPick(i), and the buttons. w is one width for all, or a list (one each).
 function UI.Choice(parent, labels, x, y, w, onPick)

@@ -7,6 +7,15 @@
 - Removed: the Legends tab, with the Lore Master and Crafty Bugger titles and their icons next to names. Ask still shows whose answers helped, and craft requests still show who made it.
 - Removed: milestone cards (guild chat shout-outs for levels, professions, riding, legendaries and titles). Cards your guild made are deleted. Guildies on older versions can still post theirs until they update.
 - The welcome message for new members works as before. Its two switches in Settings are now called "Welcomes for new guildies" and "Post welcomes from my character", and keep what you picked.
+- Fixed: "I'll make it" on a craft request now reaches a poster who was offline when you clicked, once you're both on.
+- Fixed: a dungeon group's leader only saw the first five sign-ups. The list now scrolls, with those still waiting first. Same on the Looking For Group window's page.
+- Fixed: a clan meeting or event gathering now carries on when its organiser does a /reload. Before, guildies could still ask for an invite but the organiser never saw it.
+- Fixed: "In a dungeon", "Group" and the like next to guildies went away after five minutes, even when still true.
+- Fixed: on the shopping list, an amount could land on another recipe if you scrolled while typing it.
+- Fixed: All clans only showed the first five clans. With more, a bar under the lists slides them along.
+- Fixed: a raid recorded by several guildies would have counted several times in the all-time totals once it was six months old.
+- Fixed: group members are matched to the guild roster everywhere, also if the game only gives a first name.
+- Recruiters: nobody else's addon can change who you said recruited you. The menu for taking off a wrong claim no longer runs off the panel, and scrolls.
 
 ## 0.40.2
 

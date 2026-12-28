@@ -177,7 +177,7 @@ local function PartyKeys()
     local keys = {}
     local raid = IsInRaid and IsInRaid()
     for i = 1, raid and 40 or 4 do
-        local k = ns.UnitKey((raid and "raid" or "party") .. i)
+        local k = ns.Guild.UnitMember((raid and "raid" or "party") .. i)    -- matched to the roster
         if k and k ~= ns.me then keys[k] = true end
     end
     if ns.Sim and ns.Sim.Joined then for k in pairs(ns.Sim.Joined()) do keys[k] = true end end
@@ -352,14 +352,18 @@ function D.Decline(name)
     Changed()
 end
 
--- Applicants for my group, oldest first.
+-- Applicants for my group: those still waiting, then those who joined; oldest first.
 function D.Applicants()
     local g = D.MyGroup()
     local list = {}
     if not g then return list end
     Have(g)
     for name, a in pairs(g.apps or {}) do list[#list + 1] = { name = name, r = a.r, at = a.at, joined = a.joined } end
-    table.sort(list, function(a, b) if a.at ~= b.at then return a.at < b.at end return a.name < b.name end)
+    table.sort(list, function(a, b)
+        if (a.joined or false) ~= (b.joined or false) then return not a.joined end
+        if a.at ~= b.at then return a.at < b.at end
+        return a.name < b.name
+    end)
     return list
 end
 

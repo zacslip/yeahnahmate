@@ -12,7 +12,9 @@ local L = ns.L
 local Status = {}
 ns.Status = Status
 
-local FRESH = 300               -- an ST counts over the roster's values for 5 minutes
+local FRESH = 300               -- an ST's level and zone count over the roster's for 5 minutes; its status
+                                -- until the next one (they only send changes) or until they log off
+local GONE = 60                 -- offline and nothing heard for this long: forgotten
 local GAP = 30                  -- at most one ST every 30 s
 local CODES = { i = true, g = true, r = true, t = true, [""] = true }
 
@@ -37,12 +39,15 @@ end
 -- Put a guildie's latest status onto their roster entry (called by Guild.Scan for every member).
 function Status.Apply(m)
     local e = Status.extra[m.name]
-    if not e or not m.online or GetTime() - e.at > FRESH then
+    if not e or not m.online then
+        if e and GetTime() - e.at > GONE then Status.extra[m.name] = nil end
         m.st, m.stn = nil, nil
         return
     end
-    if e.l then m.level = e.l end
-    if e.z and e.z ~= "" then m.zone = e.z end
+    if GetTime() - e.at <= FRESH then
+        if e.l then m.level = e.l end
+        if e.z and e.z ~= "" then m.zone = e.z end
+    end
     m.st, m.stn = e.st, e.n
 end
 
@@ -94,15 +99,23 @@ local function Same(a, b)
     return a and b and a.l == b.l and a.z == b.z and a.st == b.st and a.n == b.n
 end
 
-local function SendNow()
+local SendNow
+function SendNow()
     pending = false
     if not ready or not IsInGuild() then return end
-    if ns.Comm.OthersOnline() == 0 and not (ns.Sim and ns.Sim.IsOn()) then return end
+    if ns.Comm.OthersOnline() == 0 and not (ns.Sim and ns.Sim.IsOn()) then
+        -- Whoever logs in next hears how I am now in our HI, so what I sent last no longer counts.
+        lastSent = nil
+        return
+    end
     local s = Status.Mine()
     if Same(s, lastSent) then return end
     s.t = "ST"
     if ns.Comm.Send(s, "GUILD") then
         lastSent, lastAt = s, GetTime()
+    else
+        pending = true                  -- it couldn't go: again later, or the old one would stay up
+        C_Timer.After(GAP, function() ns.Safe(SendNow) end)
     end
 end
 

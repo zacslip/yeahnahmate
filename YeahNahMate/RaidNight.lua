@@ -1861,9 +1861,21 @@ end
 
 function RN.Prune()
     local list, cut, n = RN.Nights(), Now() - RN.KEEP_DAYS * DAY, 0
+    -- Several guildies record the same raid (same p): it counts once, from the fullest copy (as RN.List
+    -- shows it), and only when every copy is old enough, so a later one can't be counted again.
+    local raids = {}
+    for _, night in pairs(list) do
+        if not night.dev and RN.IsGuild(night) then
+            local r = raids[night.p] or { at = 0 }
+            raids[night.p] = r
+            r.at = math.max(r.at, night.at or 0)
+            if RN.HasNews(night) and (not r.best or Fuller(night, r.best)) then r.best = night end
+        end
+    end
+    for _, r in pairs(raids) do if r.at < cut and r.best then RN.Fold(r.best) end end
     for k, night in pairs(list) do
-        if (night.at or 0) < cut then
-            if not night.dev and RN.IsGuild(night) then RN.Fold(night) end
+        local r = not night.dev and RN.IsGuild(night) and raids[night.p]
+        if (r and r.at or night.at or 0) < cut then
             list[k] = nil
             n = n + 1
         end

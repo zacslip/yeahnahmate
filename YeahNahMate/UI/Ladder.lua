@@ -93,59 +93,6 @@ local function Bar(parent, x, y, w)
     return b
 end
 
--- A list with a scroll bar on the right (shown when it doesn't all fit). Only the rows in view exist: they
--- move along with the scrolling, so a guild of hundreds costs no more than a small one.
-local function List(p, rowH, make)
-    local l = { rows = {}, n = 0, h = VIEW }
-    local sf = CreateFrame("ScrollFrame", nil, p, "UIPanelScrollFrameTemplate")
-    sf:SetPoint("TOPLEFT", RX, TOP)
-    sf:SetSize(LW, VIEW)
-    sf.scrollBarHideable = true
-    local bar = type(sf.ScrollBar) == "table" and sf.ScrollBar or nil
-    if bar then
-        bar:ClearAllPoints()
-        bar:SetPoint("TOPLEFT", sf, "TOPRIGHT", 5, -16)
-        bar:SetPoint("BOTTOMLEFT", sf, "BOTTOMRIGHT", 5, 16)
-        bar.scrollStep = rowH * 3
-    end
-    local child = CreateFrame("Frame", nil, sf)
-    child:SetSize(LW, rowH)
-    sf:SetScrollChild(child)
-    l.scroll, l.child = sf, child
-    for i = 1, math.ceil(VIEW / rowH) + 1 do l.rows[i] = make(child) end
-
-    -- The first row in view, never past the last screenful.
-    local function First()
-        local at = sf:GetVerticalScroll() or 0
-        return math.floor(math.max(0, math.min(at, l.n * rowH - l.h)) / rowH)
-    end
-    local function Draw()
-        l.first = First()
-        for i, r in ipairs(l.rows) do
-            local k = l.first + i
-            r:SetShown(k <= l.n)
-            if k <= l.n then
-                r:ClearAllPoints()
-                r:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -(k - 1) * rowH)
-                l.fill(r, k)
-            end
-        end
-    end
-    sf:HookScript("OnVerticalScroll", function() if l.fill and First() ~= l.first then Draw() end end)
-    function l.Hide() sf:SetShown(false); if bar then bar:SetShown(false) end end
-    -- n rows, fill(r, k) sets row k; another key is another list, from the top.
-    function l.Set(n, h, key, fill)
-        l.n, l.h, l.fill = n, h, fill
-        sf:SetShown(n > 0)
-        sf:SetHeight(h)
-        child:SetHeight(math.max(rowH, n * rowH))
-        if bar then bar:SetShown(n * rowH > h) end
-        if l.key ~= key then l.key = key; sf:SetVerticalScroll(0) end
-        Draw()
-    end
-    return l
-end
-
 local function Build(p)
     p.cards = {}
     for i, b in ipairs(BOARDS) do
@@ -194,7 +141,7 @@ local function Build(p)
     line:SetSize(RW, 1)
 
     -- My levels, or a guildie's.
-    p.lv = List(p, LV_H, function(child)
+    p.lv = UI.ScrollList(p, RX, TOP, LW, VIEW, LV_H, function(child)
         local r = UI.Row(child, 0, 0, LW, LV_H - 1)
         r.level = Text(r, "", "GameFontNormal", 8, -9, 66)
         r.took = Text(r, "", "GameFontHighlightSmall", 78, -3, 110)
@@ -210,7 +157,7 @@ local function Build(p)
         return r
     end)
     -- A board, or everyone on one level.
-    p.rows = List(p, ROW_H, function(child)
+    p.rows = UI.ScrollList(p, RX, TOP, LW, VIEW, ROW_H, function(child)
         local r = UI.Row(child, 0, 0, LW, ROW_H - 1)
         r.place = Text(r, "", "GameFontHighlightSmall", 4, -7, 24, "RIGHT")
         r.name = NameButton(r, 38, -6, 140, ShowPlayer)

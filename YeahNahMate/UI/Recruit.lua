@@ -441,6 +441,8 @@ local function BuildPicker(p)
 end
 
 -- Managers: right-click a leaderboard row to take one of that recruiter's claims off.
+-- It opens upwards (the rows are near the panel's bottom, which cuts off anything below) and scrolls.
+local HIDE_ROWS = 12
 local function BuildHideMenu(p)
     local m = CreateFrame("Frame", nil, p, BackdropTemplateMixin and "BackdropTemplate" or nil)
     m:SetSize(WIDTH - 40, 40)
@@ -448,33 +450,37 @@ local function BuildHideMenu(p)
     Backdrop(m, 12)
     m:EnableMouse(true)
     m.title = UI.Text(m, "", "GameFontNormalSmall", 10, -8, WIDTH - 60)
-    m.rows = {}
+    local list = UI.ScrollList(m, 6, -26, WIDTH - 72, HIDE_ROWS * 18, 18, function(child)
+        local r = UI.Row(child, 0, 0, WIDTH - 72, 17)
+        r.text = UI.Text(r, "", "GameFontHighlightSmall", 6, -2, WIDTH - 86)
+        r:SetScript("OnClick", function(self)
+            if m.armed == self.who then
+                ns.Recruit.Hide(self.who); m:Hide(); UI.RecruitRefresh()
+            else
+                m.armed = self.who
+                m.Draw()
+            end
+        end)
+        return r
+    end)
+    m.rows, m.list = list.rows, list
+    function m.Draw()
+        local e = m.e
+        list.Set(#e.recruits, math.min(HIDE_ROWS, #e.recruits) * 18, e.name, function(r, i)
+            r.who = e.recruits[i]
+            r.text:SetText(m.armed == r.who and ("|cffff6060" .. string.format(L.RECRUIT_HIDE_SURE, r.who) .. "|r")
+                or string.format(L.RECRUIT_HIDE_ROW, r.who))
+        end)
+    end
     m:Hide()
     function m.Open(anchor, e)
         m.title:SetText(ns.GOLD .. string.format(L.RECRUIT_HIDE_TITLE, Short(e.name)) .. "|r")
-        for _, r in ipairs(m.rows) do r:Hide() end
-        for i, who in ipairs(e.recruits) do
-            local r = m.rows[i]
-            if not r then
-                r = UI.Row(m, 6, -26 - (i - 1) * 18, WIDTH - 52, 17)
-                r.text = UI.Text(r, "", "GameFontHighlightSmall", 6, -2, WIDTH - 70)
-                r:SetScript("OnClick", function(self)
-                    if self.armed then
-                        ns.Recruit.Hide(self.who); m:Hide(); UI.RecruitRefresh()
-                    else
-                        self.armed = true
-                        self.text:SetText("|cffff6060" .. string.format(L.RECRUIT_HIDE_SURE, self.who) .. "|r")
-                    end
-                end)
-                m.rows[i] = r
-            end
-            r.who, r.armed = who, nil
-            r.text:SetText(string.format(L.RECRUIT_HIDE_ROW, who))
-            r:Show()
-        end
-        m:SetHeight(34 + #e.recruits * 18)
+        m.e, m.armed = e, nil
+        list.key = nil                  -- from the top
+        m.Draw()
+        m:SetHeight(34 + math.min(HIDE_ROWS, #e.recruits) * 18)
         m:ClearAllPoints()
-        m:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 10, -2)
+        m:SetPoint("BOTTOMLEFT", anchor, "TOPLEFT", 10, 2)
         m:Show()
     end
     return m

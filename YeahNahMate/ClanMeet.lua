@@ -24,6 +24,7 @@ ns.ClanMeet = M
 local LIVE = 2 * 3600           -- a meeting ends by itself after 2 hours
 local INVITE_GAP = 60           -- Invite next skips someone invited in the last minute
 local WAS_HERE = 1800           -- Disband remembers who was in the group for 30 minutes
+local BACK = 300                -- away for longer than this (a /reload is seconds): the meeting is over
 local CLOSE = 200               -- yards: "close by"
 
 M.active = {}                   -- race -> { organiser, since }
@@ -312,6 +313,14 @@ ns.Comm.On("CMT", function(msg, from, channel, isSelf)
         if isNew then
             M.asked[race] = nil         -- a new organiser: I can ask them
             ns.Fire("CLANMEET_STARTED", race, from)
+        elseif M.asked[race] then
+            -- The same organiser again: they were reloading, so my ask may have been lost.
+            C_Timer.After(1 + math.random() * 4, function()
+                local a = M.ActiveFor(race)
+                if a and a.organiser == from and M.asked[race] and not (ns.Sim and ns.Sim.IsFake(from)) then
+                    ns.Comm.Send({ t = "CAK", r = race }, "WHISPER", from)
+                end
+            end)
         end
     elseif M.active[race] and M.active[race].organiser == from then
         M.active[race] = nil
@@ -347,6 +356,33 @@ local function Tidy()
 end
 ns.Listen("ROSTER", function() ns.Safe(Tidy) end)
 ns.Listen("LOGIN", function() C_Timer.NewTicker(30, function() ns.Safe(Tidy) end) end)
+
+-- My meeting is kept through a /reload (guildies still see it, so their asks must count), not through a
+-- longer absence: their addons ended it when I went offline.
+ns.OnEvent("PLAYER_LOGOUT", function()
+    if ns.me then
+        ns.Dungeons.Mine().meet = mine and { race = mine.race, since = mine.since, asks = mine.asks, out = GetServerTime() } or nil
+    end
+end)
+local function Resume()
+    if not mine or not mine.back then return end
+    if not ns.Guild.loaded then C_Timer.After(5, function() ns.Safe(Resume) end) return end
+    mine.back = nil
+    if M.ICanRun(mine.race) then Announce(true) return end
+    M.active[mine.race], mine = nil, nil        -- my rank changed, or test mode went off
+    Changed()
+end
+ns.Listen("LOGIN", function()
+    local c = ns.Dungeons.Mine()
+    local was = c.meet
+    c.meet = nil
+    if mine or type(was) ~= "table" or type(was.since) ~= "number" or type(was.out) ~= "number" or not ns.Clans.CleanRace(was.race) then return end
+    local now = GetServerTime()
+    if now - was.out > BACK or now >= was.since + LIVE then return end
+    mine = { race = was.race, since = was.since, asks = type(was.asks) == "table" and was.asks or {}, invited = {}, back = true }
+    M.active[mine.race] = { organiser = ns.me, since = mine.since }
+    C_Timer.After(12, function() ns.Safe(Resume) end)
+end)
 ns.OnEvent("GROUP_ROSTER_UPDATE", Changed)
 
 -- Dev only: the CurseForge build leaves this out (BigWigs packager's do-not-package markers).

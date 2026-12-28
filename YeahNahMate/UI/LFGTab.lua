@@ -595,18 +595,17 @@ local function MakeMyGroup(p)
     f.slots = UI.RoleSlots(f, 4, -142, 26)
     f.close = UI.Button(f, L.CLOSE_GROUP, 120, 2, -184, function() ns.Dungeons.Close() end, 24)
     UI.Header(f, L.APPLICANTS, FX, -42, FW)
-    f.apps = {}
-    for i = 1, 5 do
-        local r = UI.Row(f, FX, -62 - (i - 1) * 26, FW, 24)
-        r.name = UI.Text(r, "", "GameFontHighlightSmall", 4, -6, 112)
-        r.invite = UI.Button(r, L.INVITE, 56, 120, -1, function()
+    f.apps = UI.ScrollList(f, FX, -62, FW - 22, 5 * 26, 26, function(child)
+        local r = UI.Row(child, 0, 0, FW - 22, 24)
+        r.name = UI.Text(r, "", "GameFontHighlightSmall", 4, -6, 94)
+        r.invite = UI.Button(r, L.INVITE, 56, 102, -1, function()
             local m = r.who and ns.Guild.Get(r.who)
             if m then UI.Invite(m) end
         end, 22)
-        r.decline = UI.Button(r, "x", 24, 180, -1, function() if r.who then ns.Dungeons.Decline(r.who) end end, 22)
-        r.joined = UI.Text(r, "", "GameFontHighlightSmall", 120, -6, 86)
-        f.apps[i] = r
-    end
+        r.decline = UI.Button(r, "x", 24, 162, -1, function() if r.who then ns.Dungeons.Decline(r.who) end end, 22)
+        r.joined = UI.Text(r, "", "GameFontHighlightSmall", 102, -6, 84)
+        return r
+    end)
     f.noApps = Wrapped(f, L.NO_APPLICANTS, FX + 4, -66, FW - 8, 40)
 end
 
@@ -921,19 +920,14 @@ local function RefreshMyGroup(f)
     if shown then K.SetSlots(f.slots, shown) end
     local apps = D.Applicants()
     f.noApps:SetShown(#apps == 0)
-    for i, r in ipairs(f.apps) do
+    f.apps.Set(#apps, 5 * 26, g.id, function(r, i)
         local a = apps[i]
-        r.who = a and a.name
-        if a then
-            r.name:SetText(K.ROLE_ICON[a.r] .. " " .. K.MemberLine(a.name))
-            r.invite:SetShown(not a.joined)
-            r.decline:SetShown(not a.joined)
-            r.joined:SetText(a.joined and (ns.GREEN .. L.JOINED .. "|r") or "")
-            r:Show()
-        else
-            r:Hide()
-        end
-    end
+        r.who = a.name
+        r.name:SetText(K.ROLE_ICON[a.r] .. " " .. K.MemberLine(a.name))
+        r.invite:SetShown(not a.joined)
+        r.decline:SetShown(not a.joined)
+        r.joined:SetText(a.joined and (ns.GREEN .. L.JOINED .. "|r") or "")
+    end)
 end
 
 function LT.Refresh()

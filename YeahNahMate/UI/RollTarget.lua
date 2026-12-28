@@ -32,7 +32,7 @@ function T.UnitFor(key)
     if n == 0 then return nil end
     local prefix = (IsInRaid and IsInRaid()) and "raid" or "party"
     for i = 1, math.max(n, 4) do
-        if ns.UnitKey(prefix .. i) == key then return prefix .. i end
+        if (ns.Guild.UnitMember(prefix .. i)) == key then return prefix .. i end
     end
     return nil
 end

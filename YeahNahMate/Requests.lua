@@ -311,6 +311,7 @@ function R.Claim(key, on)
     if not r or r.x or r.owner == ns.me then return end
     r.cl = r.cl or {}
     r.cl[ns.me] = on and GetServerTime() or nil
+    r.uncl = not on or nil          -- taken back: the poster hears that too when they're next on
     ns.Comm.Send({ t = "CL", o = r.owner, id = r.id, x = (not on) or nil }, "GUILD")
     Changed()
 end
@@ -489,9 +490,11 @@ ns.Comm.On("RQX", function(msg, from, channel, isSelf)
 end)
 
 ns.Comm.On("CL", function(msg, from, channel, isSelf)
-    if isSelf or channel ~= "GUILD" then return end
+    if isSelf then return end
     local store = R.Store()
     local owner = type(msg.o) == "string" and ns.Key(msg.o) or nil
+    -- A whisper: only about my own request, from a crafter who claimed it while I was offline.
+    if channel ~= "GUILD" and not (channel == "WHISPER" and owner == ns.me) then return end
     local r = store and owner and type(msg.id) == "number" and store[owner .. ":" .. msg.id]
     if not r or r.x or from == owner then return end
     r.cl = r.cl or {}
@@ -499,7 +502,8 @@ ns.Comm.On("CL", function(msg, from, channel, isSelf)
         r.cl[from] = nil
     else
         local isNew = r.cl[from] == nil
-        r.cl[from] = GetServerTime()
+        local relayed = r.clRelayed and r.clRelayed[from]
+        if isNew or relayed then r.cl[from] = GetServerTime() end
         if r.clRelayed then r.clRelayed[from] = nil end
         if isNew and owner == ns.me then ns.Fire("REQUEST_CLAIMED", from, r) end
     end
@@ -574,6 +578,26 @@ ns.Listen("HI_IN", function(msg, from)
     if msg.ask ~= true or (ns.Sim and ns.Sim.IsFake(from)) then return end
     C_Timer.After(5 + math.random() * 4, function()
         for _, m in ipairs(MyRequestMessages()) do ns.Comm.Send(m, "WHISPER", from, "BULK") end
+    end)
+end)
+
+-- The poster of a request I claimed is on (they logged in, or I did and they answered my hello): tell them,
+-- in case they were offline when I clicked.
+local told = {}
+ns.Listen("HI_IN", function(_, from)
+    if ns.Sim and ns.Sim.IsFake(from) then return end
+    if told[from] and GetTime() - told[from] < 60 then return end
+    told[from] = GetTime()
+    C_Timer.After(5 + math.random() * 4, function()
+        for _, r in pairs(R.Store() or {}) do
+            if r.owner == from and not r.x and r.u > GetServerTime() then
+                if r.cl and r.cl[ns.me] then
+                    ns.Comm.Send({ t = "CL", o = from, id = r.id }, "WHISPER", from, "BULK")
+                elseif r.uncl then
+                    ns.Comm.Send({ t = "CL", o = from, id = r.id, x = true }, "WHISPER", from, "BULK")
+                end
+            end
+        end
     end)
 end)
 

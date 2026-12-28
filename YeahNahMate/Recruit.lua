@@ -368,8 +368,11 @@ local function TakeShare(author, msg)
     return true
 end
 
-local function TakeClaim(owner, msg)
+-- direct = from the recruit themselves. Their own word beats a copy and no copy replaces it: a copy can't
+-- prove who wrote it. Nobody else's copy speaks for me or my characters.
+local function TakeClaim(owner, msg, direct)
     local s = R.Store()
+    if not direct and Same(owner, ns.me) then return false end
     if type(msg.by) ~= "string" or ns.Future(msg.at, true) or not Member(owner) then return false end
     local by = msg.by == "" and "" or ns.Key(msg.by)
     if not by or (by ~= "" and (not Member(by) or Same(owner, by))) then
@@ -378,14 +381,15 @@ local function TakeClaim(owner, msg)
     end
     local fx = msg.fx == 1 and 1 or nil
     local old = s.claims[owner]
-    if old then
+    if old and old.d and not direct then return false end
+    if old and (old.d or not direct) then
         -- A correction beats a first answer, whichever arrives first (an old copy can't undo it).
         if old.fx and not fx then return false end
         -- Otherwise the earliest stays (an earlier one replaces a later one if they crossed).
         if (old.fx and true or false) == (fx and true or false) and old.at <= msg.at then return false end
     end
     local ft = fx and type(msg.ft) == "number" and msg.ft > 0 and msg.ft <= msg.at and msg.ft or nil
-    s.claims[owner] = { by = by, at = msg.at, fx = fx, ft = ft }
+    s.claims[owner] = { by = by, at = msg.at, fx = fx, ft = ft, d = direct or nil }
     return true
 end
 
@@ -418,7 +422,7 @@ local function Handler(take)
                 return
             end
         end
-        if take(author, msg) then Changed() end
+        if take(author, msg, msg.o == nil) then Changed() end
     end
 end
 ns.Comm.On("RSH", Handler(TakeShare))

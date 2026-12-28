@@ -19,6 +19,7 @@ local G = {}
 ns.Gather = G
 
 local LIVE = 3 * 3600           -- a gathering ends by itself 3 hours after the event's start
+local BACK = 300                -- away for longer than this (a /reload is seconds): the gathering is over
 local INVITE_GAP = 60           -- "Invite next" skips someone invited in the last minute
 
 G.active = {}                   -- "owner:id@at" -> { organiser, key, at, since }
@@ -242,7 +243,17 @@ local function OnGather(msg, from, channel, isSelf)
         if not G.Today(msg.at) then return end
         local isNew = G.active[id] == nil
         G.active[id] = { organiser = from, key = key, at = msg.at, since = GetServerTime() }
-        if isNew then ns.Fire("GATHER_STARTED", G.active[id], e) end
+        if isNew then
+            ns.Fire("GATHER_STARTED", G.active[id], e)
+        elseif G.asked[id] then
+            -- Started again: the organiser was reloading, so my ask may have been lost.
+            C_Timer.After(1 + math.random() * 4, function()
+                local a = G.ActiveFor(key, msg.at)
+                if a and a.organiser == from and G.asked[id] and not (ns.Sim and ns.Sim.IsFake(from)) then
+                    ns.Comm.Send({ t = "GAK", o = owner, id = msg.id, at = msg.at }, "WHISPER", from)
+                end
+            end)
+        end
     else
         if G.active[id] and G.active[id].organiser == from then G.active[id] = nil end
     end
@@ -299,6 +310,34 @@ end
 ns.Listen("ROSTER", function() ns.Safe(Tidy) end)
 ns.Listen("LOGIN", function() C_Timer.NewTicker(30, function() ns.Safe(Tidy) end) end)
 ns.OnEvent("GROUP_ROSTER_UPDATE", Changed)
+
+-- My gathering is kept through a /reload (guildies still see it, so their asks must count), not through a
+-- longer absence: their addons ended it when I went offline.
+ns.OnEvent("PLAYER_LOGOUT", function()
+    if ns.me then
+        ns.Dungeons.Mine().gather = mine and { key = mine.key, at = mine.at, since = mine.since, asks = mine.asks, out = GetServerTime() } or nil
+    end
+end)
+local function Resume()
+    if not mine or not mine.back then return end
+    if not ns.Guild.loaded then C_Timer.After(5, function() ns.Safe(Resume) end) return end
+    mine.back = nil
+    local e = Event(mine.key)
+    if e and G.CanGather(ns.me, e) then Announce(true) return end
+    G.active[Id(mine.key, mine.at)], mine = nil, nil       -- the event was cancelled, or my rank changed
+    Changed()
+end
+ns.Listen("LOGIN", function()
+    local c = ns.Dungeons.Mine()
+    local was = c.gather
+    c.gather = nil
+    if mine or type(was) ~= "table" or type(was.key) ~= "string" or type(was.at) ~= "number" or type(was.out) ~= "number" then return end
+    local now = GetServerTime()
+    if now - was.out > BACK or now >= was.at + LIVE then return end
+    mine = { key = was.key, at = was.at, since = was.since or now, asks = type(was.asks) == "table" and was.asks or {}, invited = {}, back = true }
+    G.active[Id(mine.key, mine.at)] = { organiser = ns.me, key = mine.key, at = mine.at, since = mine.since }
+    C_Timer.After(12, function() ns.Safe(Resume) end)
+end)
 
 -- Dev only: the CurseForge build leaves this out (BigWigs packager's do-not-package markers).
 -- A copy installed from source keeps it.

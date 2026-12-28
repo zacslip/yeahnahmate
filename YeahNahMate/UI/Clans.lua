@@ -22,6 +22,7 @@ local Text, Button, Row = UI.Text, UI.Button, UI.Row
 local COLS = 5
 local COL_W, GAP = 140, 9            -- 5 x 140 + 4 x 9 = 736, the whole page
 local COL_H = 372
+local SLIDE_H = 12                   -- more clans than columns: the lists make room for a scroll bar under them
 local BAR_H = 32                     -- the bar along the top (24) and a gap; the lists start under it
 local ROW_H = 17
 local ROWS = 16
@@ -314,6 +315,28 @@ local function Build(p)
     end
     p.cols = {}
     for i = 1, COLS do p.cols[i] = BuildColumn(p, i) end
+    -- More clans than fit: a bar under the lists slides them along.
+    p.colOff = 0
+    local s = CreateFrame("Slider", nil, p)
+    s:SetOrientation("HORIZONTAL")
+    s:SetPoint("TOPLEFT", 0, -BAR_H - COL_H + SLIDE_H - 2)
+    s:SetSize(PAGE_W, SLIDE_H - 2)
+    local back = s:CreateTexture(nil, "BACKGROUND")
+    back:SetAllPoints()
+    back:SetColorTexture(1, 1, 1, 0.08)
+    s:SetThumbTexture("Interface\\Buttons\\WHITE8X8")
+    s.thumb = s:GetThumbTexture()
+    if s.thumb then s.thumb:SetVertexColor(1, 0.82, 0, 0.6) end
+    s:SetValueStep(1)
+    s:SetObeyStepOnDrag(true)
+    s:SetScript("OnValueChanged", function(_, v)
+        v = math.floor((v or 0) + 0.5)
+        if v ~= p.colOff then p.colOff = v; UI.Dirty() end
+    end)
+    s:EnableMouseWheel(true)
+    s:SetScript("OnMouseWheel", function(_, d) p.colOff = p.colOff - d; UI.Dirty() end)
+    s:Hide()
+    p.slide = s
     BuildBar(p)
     BuildMenu(p)
     p.roll = ns.ClanRollUI.Build(p, COL_W + GAP, -BAR_H)
@@ -329,6 +352,7 @@ local function RefreshColumn(p, c, info, picked)
     c:SetShown(info ~= nil)
     if not info then return end
     local race = info.race
+    if c.race ~= race then c.offset = 0 end         -- another clan in this column: from its top
     c.race = race
     local mineClan = race == Cl.MyRace()
     c.title:SetText(string.format(L.CLAN_NAME, Cl.RaceName(race)) .. (mineClan and (ns.GREY .. "  " .. L.CLAN_YOU .. "|r") or ""))
@@ -379,11 +403,12 @@ local function RefreshColumn(p, c, info, picked)
     else
         for _, m in ipairs(Cl.Members(race, p.sortKey, p.sortDesc)) do rows[#rows + 1] = { m = m } end
     end
-    local off = math.min(c.offset, math.max(0, #rows - ROWS))
+    local fits = c.fits or ROWS
+    local off = math.min(c.offset, math.max(0, #rows - fits))
     c.offset = off
     c.empty:SetShown(#rows == 0)
     for j, r in ipairs(c.rows) do
-        local row = rows[off + j]
+        local row = j <= fits and rows[off + j] or nil
         r.m = row and row.m
         r.meet = myMeeting and row or nil
         if row then
@@ -404,7 +429,7 @@ local function RefreshColumn(p, c, info, picked)
             r:Hide()
         end
     end
-    c.shown:SetText(#rows > ROWS and string.format(L.SHOWN, off + 1, math.min(#rows, off + ROWS), #rows) or "")
+    c.shown:SetText(#rows > fits and string.format(L.SHOWN, off + 1, math.min(#rows, off + fits), #rows) or "")
 end
 
 -- The bar's buttons, left to right after the roles: what I can do for the picked clan.
@@ -516,6 +541,14 @@ local function Refresh(p)
     local mineView = ns.settings.clanView == "mine" and picked ~= nil
     p.allCol:SetShown(rollView)
     p.allPanel:SetShown(rollView)
+    local extra = (rollView or mineView) and 0 or math.max(0, #list - COLS)
+    p.slide:SetShown(extra > 0)
+    for _, c in ipairs(p.cols) do
+        c.fits = extra > 0 and ROWS - 1 or ROWS
+        c:SetHeight(extra > 0 and COL_H - SLIDE_H or COL_H)
+        c.shown:ClearAllPoints()
+        c.shown:SetPoint("TOPLEFT", 8, -TOP - c.fits * ROW_H - 2)
+    end
     if rollView then
         -- All clans roll: the clans on the left, the roll beside them.
         for _, c in ipairs(p.cols) do c:Hide() end
@@ -532,7 +565,13 @@ local function Refresh(p)
         p.roll.Refresh(picked)
     else
         p.roll:Hide()
-        for i, c in ipairs(p.cols) do RefreshColumn(p, c, list[i], picked) end
+        p.colOff = math.max(0, math.min(p.colOff, extra))
+        if extra > 0 then
+            if p.slide.thumb then p.slide.thumb:SetSize(PAGE_W * COLS / #list, SLIDE_H - 2) end
+            p.slide:SetMinMaxValues(0, extra)
+            p.slide:SetValue(p.colOff)
+        end
+        for i, c in ipairs(p.cols) do RefreshColumn(p, c, list[i + p.colOff], picked) end
     end
 
     local roles = Cl.MyRoles()

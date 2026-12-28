@@ -62,12 +62,14 @@ function Raids.GameLootMaster()
         if raidIndex and GetRaidRosterInfo then
             local ok2, name = pcall(GetRaidRosterInfo, raidIndex)
             name = ok2 and ns.Public(name, "string")
-            if name then return ns.Key(name) end
+            local key = name and ns.Key(name)
+            if key and not ns.Guild.IsMember(key) then key = ns.Guild.UnitMember("raid" .. raidIndex) or key end
+            if key then return key end
         end
         return nil
     end
     if partyIndex == 0 then return ns.me end
-    if partyIndex then return ns.UnitKey("party" .. partyIndex) end
+    if partyIndex then return (ns.Guild.UnitMember("party" .. partyIndex)) end
     return nil
 end
 
