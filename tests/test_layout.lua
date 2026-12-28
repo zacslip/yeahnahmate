@@ -41,7 +41,7 @@ local function Inside(page, what, shownOnly)
     check(#bad == 0, what .. ": nothing past the right edge " .. table.concat(bad, "; "))
 end
 
--- Professions: New request, the views (Recipes, Requests, History), the Crafty Bugger box.
+-- Professions: New request, the views (Recipes, Requests, History).
 UI.Open("professions")
 Tick(1)
 local pp
@@ -51,7 +51,6 @@ check(pp.newBtn:GetText() == L.NEW_REQUEST and #pp.viewCards == 3 and pp.viewCar
 check(pp.viewCards[1].text:GetText() == L.PROF_ALL and pp.viewCards[1].pts:GetText():find("recipes", 1, true), "the Recipes card: all professions, how many recipes")
 check(pp.viewCards[3].text:GetText():find("finished", 1, true), "the History card: how many finished")
 check(pp.viewTitle:GetText() == L.WHO_MAKES_TAB and pp.whoView:IsShown(), "the Recipes view, titled")
-check(pp.bugger == nil, "no Crafty Bugger box here (it's on Legends)")
 -- The profession menu (was the list down the left).
 check(not pp.profMenu:IsShown() and pp.profBtn:GetText():find(L.PROF_ALL, 1, true), "the profession button says all professions")
 pp.profBtn:Click()
@@ -229,16 +228,7 @@ dp.myGroup.close:Click()
 Tick(1)
 check(ns.Dungeons.MyGroup() == nil and dp.mode == nil and dp.groupCard.text:GetText():find(L.DUNGEON_NO_GROUP, 1, true) and not dp.groupCard.green:IsShown(), "closing the group: back to the list")
 
--- Legends and Ask fit too.
-UI.Open("legends")
-Tick(1)
-local lp
-for _, o in ipairs(CREATED) do if o.titles and o.titleCards then lp = o end end
-check(lp:IsShown() and #lp.titleCards == 2 and lp.titleCards[1].bar:IsShown() and lp.viewTitle:GetText() == L.LORE_MASTER, "Legends: two titles, the Lore Master first")
-lp.titleCards[2]:Click()
-Tick(1)
-check(lp.viewTitle:GetText() == L.CRAFTY_BUGGER and lp.who:GetText():find("Shazza", 1, true), "the Crafty Bugger's page")
-Inside(lp, "Legends")
+-- Ask fits too.
 UI.Open("ask")
 Tick(1)
 local ap

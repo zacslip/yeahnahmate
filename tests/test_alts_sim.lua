@@ -1,5 +1,4 @@
--- Sim mode shows alt links and the Crafty Bugger (0.12.0): Mick is Shazza's alt, and between them
--- they made three requests. Nothing about the fakes goes out.
+-- Sim mode shows alt links (0.12.0): Mick is Shazza's alt. Nothing about the fakes goes out.
 math.randomseed(53)
 YeahNahMateDB = nil
 local ns = LoadAddon("YeahNahMate", "YeahNahMate")
@@ -13,8 +12,6 @@ local A, R, UI = ns.Alts, ns.Requests, ns.UI
 ns.devCommands.sim("on")
 Tick(70)
 check(A.Person("Mick Larrikin") == "Shazza Kettle", "sim: Mick is Shazza's alt")
-check(R.CraftyBugger() == "Shazza Kettle" and R.Points("Mick Larrikin") == 3, "sim: Shazza is the Crafty Bugger (3 made between them)")
-check(UI.Badges("Mick Larrikin"):find("Wrench", 1, true), "sim: the wrench shows on Mick too")
 
 -- My request: Shazza (fake) says she'll make it; Done names her on my screen, but not in the message.
 local key = R.Post(nil, "Linen Bag", 1, "")
@@ -32,6 +29,6 @@ check(not leaked, "sim: her name doesn't go out")
 
 ns.devCommands.sim("off")
 Tick(1)
-check(next(A.Store()) == nil and R.CraftyBugger() == nil, "sim off: the fakes' links and points are gone")
+check(next(A.Store()) == nil, "sim off: the fakes' links are gone")
 check(R.Store()[key].mk == nil, "sim off: and Shazza's name is off my request")
 check(#ERRORS == 0, "no errors", ERRORS[1])

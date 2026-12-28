@@ -73,7 +73,4 @@ D.pretendFaction = nil
 -- A group for a new dungeon can be posted and is accepted from a guildie.
 check(D.Post("dal", "t", { t = 1, h = 1, d = 3 }, ""), "a City of Dalaran group can be posted")
 
--- Milestones: Forever's level cap.
-check(ns.Milestones.MAX_LEVEL == 60, "level milestones stop at 60")
-
 check(#ERRORS == 0, "no errors (" .. (ERRORS[1] or "none") .. ")")

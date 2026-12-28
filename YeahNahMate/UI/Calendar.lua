@@ -722,11 +722,11 @@ local function RefreshDetails(p, evs, past)
             b.edit:SetShown(own and not over and not raid)
             b.remove:SetShown(own)
             if b.sureOwn ~= b.key then b.sureOwn = nil end
-            b.remove:SetText(b.sureOwn and L.MS_SURE or L.REMOVE)
+            b.remove:SetText(b.sureOwn and L.SURE or L.REMOVE)
             local mod = not own and C.CanRemove()
             if b.sure ~= b.key then b.sure = nil end
             b.modRemove:SetShown(mod)
-            b.modRemove:SetText(b.sure and L.MS_SURE or L.CAL_REMOVE)
+            b.modRemove:SetText(b.sure and L.SURE or L.CAL_REMOVE)
             b.modEdit:SetShown(mod and not over and not raid)
             b.title:SetWidth(mod and 114 or IW)
             b.mute:SetShown(own)

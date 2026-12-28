@@ -31,7 +31,7 @@ end
 local function CheckRow(what)
     UI.TabsChanged(); UI.Dirty(); Tick(1)
     local tabs = Tabs()
-    check(#tabs >= 12, what .. ": " .. #tabs .. " tabs showing")
+    check(#tabs >= 11, what .. ": " .. #tabs .. " tabs showing")
     local x, ok, fits = 12, true, true
     for _, b in ipairs(tabs) do
         if math.abs(X(b) - x) > 0.01 then ok = false end
@@ -44,10 +44,10 @@ local function CheckRow(what)
 end
 
 CheckRow("normal")
--- As guild master the GM tab shows too: 13 tabs in the same row.
+-- As guild master the GM tab shows too: 12 tabs in the same row.
 SlashCmdList.YEAHNAHMATE("dev rank 0")
 CheckRow("with the GM tab")
-check(#Tabs() == 13, "with the GM tab: 13 tabs (" .. #Tabs() .. ")")
+check(#Tabs() == 12, "with the GM tab: 12 tabs (" .. #Tabs() .. ")")
 -- Much longer labels (a translation): the font steps down rather than running off.
 PER = 8.0
 CheckRow("long labels")

@@ -367,7 +367,7 @@ check(#SyncAsks(before + 1) == 0, "an older version's hello (no checksum) works 
 YeahNahMateDB.guilds = {}
 ns.Sim.Start(true)
 Tick(20)
-check(#Q.List("open") == 2 and #Q.List("answered") == 3, "sim: two open fake questions and three answered (Davo helped on all three)")
+check(#Q.List("open") == 2 and #Q.List("answered") == 1, "sim: two open fake questions and one answered")
 local sfk = Q.Get("Bazza Stubbs:" .. (GetServerTime() - 20 + 17 - 17))
 for _, c in ipairs(Q.List("open")) do if c.owner == "Bazza Stubbs" then sfk = c end end
 check(sfk and Q.AnswerCount(sfk) == 1 and #Q.Thread(sfk) == 2, "Bazza's has Davo's answer and his own follow-up")

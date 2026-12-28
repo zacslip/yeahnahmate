@@ -91,7 +91,7 @@ for _, b in ipairs(cal.details) do if b:IsShown() and b.key == bk then card = b 
 check(card and card.modRemove:IsShown() and not card.remove:IsShown(), "Remove shows on Bluey's event, not Cancel")
 card.modRemove:Click()
 Tick(1)
-check(not store[bk].x and card.modRemove:GetText() == ns.L.MS_SURE, "first click asks Sure?")
+check(not store[bk].x and card.modRemove:GetText() == ns.L.SURE, "first click asks Sure?")
 card.modRemove:Click()
 Tick(1)
 check(store[bk].x and store[bk].rm == ns.me, "second click removes it")

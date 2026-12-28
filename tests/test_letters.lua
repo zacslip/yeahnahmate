@@ -32,14 +32,13 @@ check(C("caf" .. E, 4) == "caf" and C("caf" .. E, 5) == "caf" .. E, "an accented
 check(C("ab" .. EMOJI, 3) == "ab" and C("ab" .. EMOJI, 5) == "ab" and C("ab" .. EMOJI, 6) == "ab" .. EMOJI, "an emoji is kept whole or left out")
 check(C(E .. E, 1) == "" and C("", 3) == "", "nothing left is fine")
 
--- 2. A milestone line at the chat limit.
-local MS = ns.Milestones
+-- 2. A welcome at the chat limit.
 local w0 = #WHISPERS + 1
-local card = { id = "t1", ty = "lvl", v = 10, m = string.rep(E, 120), gc = true }
-MS.Fire(card, {}, nil, false)
+ns.Board.Store().wel = { m = string.rep(E, 120), gc = true, on = true, wr = 1, by = "Bluey Heeler", ev = GetServerTime() }
+ns.GuildWelcome.PostFor("Newbie Person", "live")
 Tick(1)
 local line = WHISPERS[w0] and WHISPERS[w0].text
-check(line ~= nil and #line <= 255 and Whole(line), "a long milestone line with accents is cut to whole letters (" .. tostring(line and #line) .. " bytes)")
+check(line ~= nil and #line <= 255 and Whole(line), "a long welcome with accents is cut to whole letters (" .. tostring(line and #line) .. " bytes)")
 
 -- 3. A calendar title at its limit (40 bytes).
 local key = ns.Calendar.Save(nil, { title = string.rep("a", 39) .. E .. "zz", at = GetServerTime() + 3600, k = "s" })

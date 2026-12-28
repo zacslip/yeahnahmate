@@ -180,23 +180,6 @@ check(p and p.answers and p.answers["has C_PartyInfo.InviteUnit"] == "function" 
 check(p and p.answers["UnitFullName"] == '"Ned" | "Jones"', "probe records name format (" .. tostring(p and p.answers["UnitFullName"]) .. ")")
 check(p and p.answers["raw senders of our messages"]:find("Ned Jones", 1, true), "probe saw the raw sender name of our own message")
 
--- The milestones probe (Phase 9): reads, then records only while on; the chat test sends one GUILD line.
-SlashCmdList.YEAHNAHMATE("dev msprobe")
-local mp = YeahNahMateDB.msprobe
-check(mp and mp.answers and mp.answers["has GuildInvite"] and mp.answers.recorder == "on" and ns.settings.msprobe == true, "msprobe read and recorder on")
-FireEvent("PLAYER_LEVEL_UP", 13)
-FireEvent("CHAT_MSG_SYSTEM", "Bingo Heeler has joined the guild.")
-FireEvent("CHAT_MSG_SYSTEM", "You have learned a new spell.")
-check(mp.seen.PLAYER_LEVEL_UP and #mp.seen.PLAYER_LEVEL_UP == 1 and #mp.seen.system == 1, "recorder kept the level-up and only the guild system line")
-local sentBefore = #WHISPERS
-SlashCmdList.YEAHNAHMATE("dev msprobe chat")
-Tick(3)
-check(#WHISPERS == sentBefore + 1 and WHISPERS[#WHISPERS].kind == "GUILD" and WHISPERS[#WHISPERS].text:find("[Yeah Nah Mate]", 1, true)
-    and mp.chat and mp.chat.sent == "no error", "msprobe chat sent one tagged GUILD line")
-SlashCmdList.YEAHNAHMATE("dev msprobe off")
-FireEvent("PLAYER_LEVEL_UP", 14)
-check(#mp.seen.PLAYER_LEVEL_UP == 1 and ns.settings.msprobe == nil, "recorder off: nothing more kept")
-
 -- Errors in our code are caught and saved, not lost.
 ns.Listen("TEST_BOOM", function() error("boom") end)
 local shown = #ERRORS

@@ -104,7 +104,7 @@ for kind, c in pairs(set.pops) do
     check(ns.settings.pop[kind] == false, "Settings tick turns off " .. kind)
     c:SetChecked(true); c._scripts.OnClick(c)
 end
-check(ticks == 8, "eight pop-up switches in Settings (Phase 9: guildies' milestones)")
+check(ticks == 8, "eight pop-up switches in Settings (the last: the guild's welcomes)")
 
 -- Nothing in our code changes the game's sound settings.
 check(#UISpecialFrames == 0 and PanelManagerCalls == 0, "no taint tripwires touched")

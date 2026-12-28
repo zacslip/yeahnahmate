@@ -1,6 +1,6 @@
 -- Ask the Guild: a guildie posts a question ("what level is Deadmines?") as a
 -- card; anyone with the addon answers. The asker gets a pop-up for each answer, can reply, and marks
--- the card answered, ticking the answers that helped (those count towards the Lore Master, 8b).
+-- the card answered, ticking the answers that helped.
 --
 -- Times: a question takes answers for 48 hours. With no answers by then it's gone. With
 -- answers it stays open for replies until the asker marks it, up to 7 more days ("waiting").
@@ -36,7 +36,7 @@ ns.Questions = Q
 
 Q.OPEN = 48 * 3600              -- a question takes answers this long
 Q.WAIT = 7 * 86400              -- then, with answers, this long for the asker to mark it
-Q.KEEP = 30 * 86400             -- finished cards stay this long (Answered view, Lore Master points)
+Q.KEEP = 30 * 86400             -- finished cards stay this long (Answered view)
 Q.MAX_OPEN = 3                  -- open questions per guildie
 Q.GAP = 60                      -- seconds between my questions
 Q.MAX_Q, Q.MAX_A = 200, 300     -- characters in a question / a post
@@ -356,110 +356,6 @@ function Q.Similar(text, max)
     return out
 end
 
----------------------------------------------------------------------------------------------------
--- Points and the Lore Master (8b)
---
--- 1 point per finished card (marked answered in the last 30 days) where the asker ticked your answer.
--- Counted from the cards everyone holds, so every client agrees. The Lore Master has the most points
--- (at least LORE_MIN); on a tie, whoever got to that many first. Points go to the person (0.12.0,
--- Alts.lua: all their characters count as one, named by their main), never for your own questions.
-
-Q.LORE_MIN = 3
-local board, boardAt = nil, -1000
-
--- firstHand: only questions heard from their askers themselves (or mine), and alt links heard first-hand.
-local function Tally(now, firstHand)
-    local store = Q.Store()
-    local cards = {}
-    for _, q in pairs(store or {}) do
-        -- First-hand: the helpers in the asker's own "done" (fhHp, which no copy can overwrite), or mine.
-        local hp, e
-        if not firstHand or q.owner == ns.me then
-            if q.x == "done" and q.hp then hp, e = q.hp, Q.EndTime(q, now) or 0 end
-        elseif q.fhHp then
-            hp, e = q.fhHp, q.fhAt or 0
-        end
-        if hp and not q.stub and Visible(q) then
-            if e > now - Q.KEEP then cards[#cards + 1] = { q = q, e = e, hp = hp } end
-        end
-    end
-    table.sort(cards, function(a, b)
-        if a.e ~= b.e then return a.e < b.e end
-        return a.q.owner .. a.q.id < b.q.owner .. b.q.id
-    end)
-    local pts, reached = {}, {}
-    local Person = firstHand and ns.Alts.FirstHandPerson or ns.Alts.Person
-    for _, c in ipairs(cards) do
-        local owner, got = Person(c.q.owner), {}
-        for name in pairs(c.hp) do
-            local who = Person(name)
-            if who ~= owner and not got[who] and (name == ns.me or ns.Guild.IsMember(name)) and not Q.PostsRemoved(c.q, name) then
-                got[who] = true
-                pts[who] = (pts[who] or 0) + 1
-                reached[who] = c.e
-            end
-        end
-    end
-    local list = {}
-    for name, n in pairs(pts) do list[#list + 1] = { name = name, n = n, at = reached[name] } end
-    table.sort(list, function(a, b)
-        if a.n ~= b.n then return a.n > b.n end
-        if a.at ~= b.at then return a.at < b.at end
-        return a.name < b.name
-    end)
-    local lore = list[1] and list[1].n >= Q.LORE_MIN and list[1].name or nil
-    return { list = list, pts = pts, lore = lore }
-end
-
-local function Board()
-    local now = GetServerTime()
-    if board and now - boardAt < 60 then return board end
-    board, boardAt = Tally(now, false), now
-    return board
-end
-
--- Records saved before 0.39.1 have no fhHp: take the helpers of done questions heard from their asker.
--- Once per guild, as Requests.
-local function FillFirstHand()
-    local g = ns.GuildData()
-    if not g or g.fhMigratedQ then return end
-    for _, q in pairs(Q.Store() or {}) do
-        if q.fhHp == nil and q.direct and q.x == "done" and q.hp then q.fhHp, q.fhAt = q.hp, q.endAt or q.ev end
-    end
-    g.fhMigratedQ = true
-end
--- At log-in, or once the guild is known (often not yet at log-in), before copies are taken.
-ns.Listen("LOGIN", FillFirstHand)
-ns.Listen("ROSTER", FillFirstHand)
-ns.Listen("QUESTIONS", function() board = nil end)
-ns.Listen("ROSTER", function() board = nil end)
-ns.Listen("ALTS", function() board = nil end)
-
--- Everyone with points, most first: { { name, n, at } }.
-function Q.Top(max)
-    local list, out = Board().list, {}
-    for i = 1, math.min(#list, max or 10) do out[i] = list[i] end
-    return out
-end
-
-function Q.Points(name) return Board().pts[ns.Alts.Person(name)] or 0 end
-
--- The Lore Master (the person's main), or nil.
-function Q.LoreMaster() return Board().lore end
-
--- Would I hold the title on questions heard first-hand alone (as R.EarnedByMe)? Only then does its card,
--- which can post in guild chat, fire.
-function Q.EarnedByMe()
-    local lore = Tally(GetServerTime(), true).lore
-    return lore ~= nil and lore == ns.Alts.FirstHandPerson(ns.me)
-end
-
--- Is this character the Lore Master (or one of their characters)?
-function Q.IsLoreMaster(name)
-    local lore = Board().lore
-    return lore ~= nil and name ~= nil and ns.Alts.Person(name) == lore
-end
-
 function Q.Get(key)
     local store = Q.Store()
     local q = store and store[key]
@@ -662,8 +558,6 @@ local function TakeQuestion(owner, msg, direct)
         end
         q.x, q.ev, q.direct, q.endAt = msg.x, msg.ev, direct or nil, math.min(msg.ev, now)
         q.hp = msg.x == "done" and CleanHelpers(msg.hp, owner) or nil
-        -- The helpers in the asker's own message, kept apart from copies (as Requests' fhMk).
-        if direct then q.fhHp, q.fhAt = q.hp, q.hp and q.endAt or nil end
         q.stub, q.hay = nil, nil
         store[key] = q
         return true, not old
@@ -689,7 +583,6 @@ local function TakeQuestion(owner, msg, direct)
     q.at = type(msg.at) == "number" and math.min(msg.at, now) or (old and old.at) or now
     q.u = math.min(msg.u, q.at + Q.OPEN, now + Q.OPEN)
     q.ev, q.x, q.hp, q.direct, q.stub, q.hay = msg.ev, nil, nil, direct or nil, nil, nil
-    if direct then q.fhHp, q.fhAt = nil, nil end
     store[key] = q
     return true, not old
 end

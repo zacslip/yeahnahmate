@@ -116,9 +116,9 @@ check(Count("soon", "Late one") == 2, "nothing more")
 now = GetServerTime()
 INJECT("YNM", Msg({ v = 1, t = "EVT", id = 14, ti = "Weekly meet!", at = now + 86400, k = "s", w = true, im = 1, ev = now }), "GUILD", "Bluey Heeler")
 fired = {}
-Tick(86400 - 14 * 60)
+Tick(86400 - 14 * 60, 1)
 check(Count("soon", "Weekly meet!") == 1, "first week: reminded")
-Tick(7 * 86400)
+Tick(7 * 86400, 1)
 check(Count("soon", "Weekly meet!") == 2, "next week: reminded again")
 
 -- In a fight: it waits until the fight's over (and is dropped if the event has started).

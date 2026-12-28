@@ -357,7 +357,7 @@ local function BuildQuestion(p)
     end, 22)
     Tip(other, { L.RECRUIT_SOMEONE_ELSE, L.RECRUIT_SOMEONE_ELSE_TIP })
     local skip = UI.Button(q, L.RECRUIT_SKIP, w2, PAD + w2 + 4, -42, function(self)
-        if self.armed then Answer("") else self.armed = true; self:SetText(L.MS_SURE) end
+        if self.armed then Answer("") else self.armed = true; self:SetText(L.SURE) end
     end, 22)
     skip:HookScript("OnHide", function(self) self.armed = nil; self:SetText(L.RECRUIT_SKIP) end)
     Tip(skip, { L.RECRUIT_SKIP, L.RECRUIT_SKIP_TIP })

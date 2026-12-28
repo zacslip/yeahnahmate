@@ -20,8 +20,8 @@ Load order is the `.toc`. Each feature is one module (logic) plus one UI file.
 | `Map.lua` | Guildies' dots on the world map and minimap (`POS`, HereBeDragons). |
 | `Professions.lua`, `Data/RecipeItems.lua` | Everyone's recipes and the guild's search index (`PROF`, `IDX`). `RecipeItems.lua` is generated from the game's files: the item each recipe makes and the skill it needs (exact or estimated). |
 | `Trainers.lua` | Recipe levels read from profession trainers when a guildie opens one, shared with the guild (`TRN`); they replace the estimates. Newest reading wins. No names in the messages, the saved levels or the message log (receiving addons still see who sent a message, as with any other). |
-| `Requests.lua` | Craft requests and the Crafty Bugger title (`RQ`, `CL`, `RQX`). |
-| `Questions.lua` | Ask the Guild and the Lore Master title (`QQ`, `QA`, `QM`). |
+| `Requests.lua` | Craft requests and who made them (`RQ`, `CL`, `RQX`). |
+| `Questions.lua` | Ask the Guild (`QQ`, `QA`, `QM`). |
 | `Dungeons.lua` | Group posts, sign-ups and "I'm available" (`GRP`, `SIGN`, `ANS`, `AVL`, `DMX`). |
 | `Data/LevelGuide.lua` | The leveling guide: zones and dungeons for my level and faction, dungeon quests and their chains. Local only, sends nothing. Quest lists come from `Data/LiveQuests.lua`, which reads the optional QuestieDB addon's public API and stores none of its data. |
 | `Calendar.lua`, `Gather.lua` | Guild events and answers (`EVT`, `RSVP`, `EVR`, `EVM`); gathering for an event (`GTH`, `GAK`). |
@@ -29,7 +29,7 @@ Load order is the `.toc`. Each feature is one module (logic) plus one UI file.
 | `Clans.lua`, `ClanMeet.lua` | Clans by race: guildies' race and roles (in `HI`, `ME`), each clan's leader rank (`BRD` kind `clr`); clan meetings (`CMT`, `CAK`, and "inv" whispers read on the organiser's side). |
 | `ClanRoll.lua`, `UI/ClanRoll.lua`, `UI/ClanRollAll.lua` | The clan roll on the Clans tab's My Clan view: only the game's own roll lines (1-100, first roll, my group, the clan), ties and rerolls, past winners, history; Start / Announce lines and the one no-click "Roll over" line to party or raid chat; `CRS` / `CRE` so group members follow; the all-clans roll (its own view for the guild master and managers, laid out like My Clan: the ticked clans on the left, the roll on the right; the setup goes to each leader and locks theirs; `CRA`, `CRK`, `CRP`, `CRW`, `CRX` (cancel, or handed on to someone in a group) by whisper between the starter and each clan's leader; its own history; group members follow only their own clan's roll). |
 | `ClanChallenge.lua` | Leadership challenges (`CHG`; results only from those who settle them) and second in command (`DEP`). |
-| `Milestones.lua` | Milestone and welcome cards (`BRD` kinds `ms`, `wel`), posting them (`MSF`, `MSW`). |
+| `GuildWelcome.lua` | The welcome card (`BRD` kind `wel`), posting it (`MSF`, `MSW`). |
 | `Comm.lua` whispers | Skips offline guildies, sends bulk whispers one at a time per person, and stops (and hides the game's line) when the server says they've gone. |
 | `Report.lua` | `/ynm errors` (version on each error, old ones marked, `clear`) and the copyable error report in the About panel. |
 | `VoiceCleanup.lua` | Proximity voice was removed in 0.22.0: puts back volumes it left turned down and deletes its old settings. |
@@ -97,7 +97,7 @@ can't prove the author really wrote it: there's no signing, and WoW's addon API 
 practical. So since 0.39.1 a copy is never trusted with a right, or with anything that sets off a
 pop-up or a guild chat post:
 
-- Board kinds that carry a right (managers, tab ranks, milestone, welcome and clan rank cards) count in
+- Board kinds that carry a right (managers, tab ranks, the welcome and clan rank cards) count in
   a copy only from the guild master or a manager, the guild info only from someone who may edit it.
   Only the kinds listed in `Board.OPEN` (streamer cards, the raid list and links) pass through anyone;
   a new kind needs a manager until it's listed. When the guildie asked for the board isn't a manager,
@@ -110,8 +110,6 @@ pop-up or a guild chat post:
 - A moderator's removal of an event, request or question, a Streamers moderator's change to a card,
   a hidden recruiter claim and a clan challenge result count in a copy only from someone who holds
   that right.
-- The Lore Master and Crafty Bugger title cards (which can post in guild chat) fire only if I'd hold
-  the title on records and alt links heard first-hand.
 
 A relayer's right only counts when their addon checks its own copies (0.39.1 on, from the version in
 their hello, `ns.ChecksCopies`): an older one may hold something a forged copy gave it.
@@ -145,7 +143,7 @@ at the same local time instead would make players in different time zones disagr
 ## Saved data
 
 `YeahNahMateDB` (per account): `settings`, `window`, `chars` (per character: my group, my
-availability, my recipes, milestones done), `guilds[<guild name>]` (everything shared, and `raidLinks`: Discord id -> character for Raids > Teams, kept on this PC), `errors` and
+availability, my recipes), `guilds[<guild name>]` (everything shared, and `raidLinks`: Discord id -> character for Raids > Teams, kept on this PC), `errors` and
 `log` (the last 50 errors and 300 message log lines, for bug reports), `voice` (only until `VoiceCleanup.lua` has put old volumes back).
 Positions are never saved.
 

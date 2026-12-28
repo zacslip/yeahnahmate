@@ -144,7 +144,7 @@ local k4, why4 = Q.Ask("My fourth question", "other")
 check(k4 == nil and why4 == "full", "it still counts towards my 3 open questions")
 for _, k in ipairs({ k2, k3 }) do Q.Cancel(k) end
 Tick(61)
--- Points: a removed answer that helped doesn't count; a removed question's don't either.
+-- A moderator can remove an answer that helped, and a finished question.
 for i = 1, 3 do
     Ask("Bandit Heeler", 110 + i, "Thing " .. i)
     Post("Bandit Heeler", 110 + i, "Bluey Heeler", "Answer " .. i)
@@ -152,11 +152,10 @@ for i = 1, 3 do
 end
 Tick(1)
 ns.Fire("QUESTIONS")
-check(Q.Points("Bluey Heeler") == 3 and Q.LoreMaster() == "Bluey Heeler", "three points: Lore Master")
 Q.Remove("Bandit Heeler:111", "Bluey Heeler")
-check(Q.Points("Bluey Heeler") == 2 and Q.LoreMaster() == nil, "a removed answer loses its point")
+check(Q.PostsRemoved(Q.Get("Bandit Heeler:111"), "Bluey Heeler"), "an answer that helped can be removed")
 Q.Remove("Bandit Heeler:112")
-check(Q.Points("Bluey Heeler") == 1, "a removed question loses its points")
+check(Q.RemovedBy(Q.Get("Bandit Heeler:112")) ~= nil, "a finished question can be removed")
 
 -- Sync: an officer's removals are counted and sent at log-in, as copies to whoever asks.
 local vers = ns.Sync.Versions("questions", "Ned Jones")

@@ -7,7 +7,7 @@
 -- runs tainted, so /cast and /use get blocked (seen on launch week; with the gamepad UI it froze the
 -- game). This box is ours, so the game's chat is never touched.
 --
--- Apart from milestone posts (Milestones.lua, GUILD), this is the only file allowed to send chat
+-- Apart from the guild's welcome (GuildWelcome.lua, GUILD), this is the only file allowed to send chat
 -- (test_rules), and only as WHISPER.
 local ADDON, ns = ...
 local L = ns.L

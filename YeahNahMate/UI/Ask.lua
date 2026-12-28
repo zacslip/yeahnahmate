@@ -30,9 +30,9 @@ local function Left(secs)
 end
 
 local function MemberName(name)
-    if name == ns.me then return L.YOU .. UI.Badges(name) end
+    if name == ns.me then return L.YOU end
     local m = ns.Guild.Get(name)
-    return m and UI.Name(m, true) or (name .. UI.Badges(name))
+    return m and UI.Name(m, true) or name
 end
 
 local function TopicName(tp) return L["Q_TOPIC_" .. strupper(tp or "other")] or tp end
@@ -212,7 +212,7 @@ UI.AskPicker = function() return picker end
 -- Build
 
 -- The list page (the row of buttons was a wall, Ask got lost in it). A sidebar on the left:
--- a big "Ask a question", the views as a short list with counts, the Lore Master and the alert tick.
+-- a big "Ask a question", the views as a short list with counts and the alert tick.
 -- On the right: the view's title, one Topic button (a small menu) and the search box, then the cards.
 local SIDE_W = 168
 local RX = 184                          -- where the right-hand side starts
@@ -225,7 +225,7 @@ local function BuildList(p)
     p.view, p.topic, p.offset = "open", nil, 0
 
     -- Sidebar (cards like the Dungeons and Professions tabs). Ask a question; the views as
-    -- cards; a line; the alert as a card (click to turn it on or off). The Lore Master is on Legends.
+    -- cards; a line; the alert as a card (click to turn it on or off).
     p.askBtn = Button(v, L.Q_ASK_BIG, SIDE_W, 0, 0, function()
         p.form = { links = {}, topic = "other" }
         p.formFrame.text:SetText("")
@@ -572,7 +572,7 @@ local function StatusText(q, now, noLeft)
     return string.format(L.Q_N_ANSWERS, n) .. left
 end
 
--- The sidebar: which view is picked, how many in each, the Lore Master, the alert tick.
+-- The sidebar: which view is picked, how many in each, the alert tick.
 local function RefreshSide(p)
     local Q = ns.Questions
     local c = Q.Counts()

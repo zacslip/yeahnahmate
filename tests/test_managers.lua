@@ -1,6 +1,6 @@
 -- Managers: the guild master names guildies who may run things. Only the guild master's
 -- list counts (checked against each reader's own roster); managers count as editors; the GM tab shows
--- only for the guild master and managers. Plus the new tab row: Calendar before Dungeons, Legends.
+-- only for the guild master and managers. Plus the tab row.
 math.randomseed(12)
 YeahNahMateDB = nil
 local ns = LoadAddon("YeahNahMate", "YeahNahMate")
@@ -28,15 +28,15 @@ local function Tab(label)
     end
 end
 
--- The tab row: Calendar before Dungeons, Legends after Ask; no GM tab for a member.
+-- The tab row: Calendar before Dungeons, Streamers after Ask; no GM tab for a member.
 UI.Open("home")
 Tick(1)
 local function X(label) return Tab(label)._pt[2] end
-check(X("Calendar") < X("Dungeons") and X("Roster") < X("Calendar") and X("Ask") < X("Legends") and X("Legends") < X("Streamers"),
-    "Home, Roster, Calendar, Dungeons, ... Ask, Legends, Streamers")
+check(X("Calendar") < X("Dungeons") and X("Roster") < X("Calendar") and X("Ask") < X("Streamers") and Tab("Legends") == nil,
+    "Home, Roster, Calendar, Dungeons, ... Ask, Streamers; no Legends")
 check(Tab("GM") and not Tab("GM"):IsShown(), "no GM tab for a member")
 local right = 0
-for _, label in ipairs({ "Home", "Roster", "Calendar", "Dungeons", "Professions", "Ask", "Legends", "Streamers", "Info", "Leveling" }) do
+for _, label in ipairs({ "Home", "Roster", "Calendar", "Dungeons", "Professions", "Ask", "Streamers", "Info", "Leveling" }) do
     local b = Tab(label)
     right = math.max(right, X(label) + b._w)
 end
@@ -73,13 +73,13 @@ for _, o in ipairs(CREATED) do if o.mgrView and o.modRows then gm = o end end
 check(gm:IsShown() and gm.rows[1]:IsShown() and gm.rows[1].name:GetText():find("Bingo Heeler", 1, true)
     and gm.rows[2]:IsShown() and not gm.rows[3]:IsShown(), "the managers are listed")
 check(gm.addBtn:IsShown() and gm.rows[1].remove:IsShown() and ns.Board.CanSetRank(), "a manager can change the list and the ranks")
-check(gm.viewCards[1].pts:GetText() == ns.L.GM_YOU_MANAGER_TIP and gm.viewCards[1].bar:IsShown() and #gm.viewCards == 4, "four cards; Managers picked, says I was named")
+check(gm.viewCards[1].pts:GetText() == ns.L.GM_YOU_MANAGER_TIP and gm.viewCards[1].bar:IsShown() and #gm.viewCards == 3, "three cards; Managers picked, says I was named")
 gm.powersBtn:Click()
 Tick(1)
 check(gm.powersBtn:IsShown() and gm.mgrView:IsShown(), "What can managers do? sits on the Managers view")
 gm.viewCards[3]:Click()
 Tick(1)
-check(gm.milestonesView:IsShown() and not gm.mgrView:IsShown() and gm.viewTitle:GetText() == ns.L.GM_VIEW_MILESTONES, "Milestones (blank for now)")
+check(gm.welcomeView:IsShown() and not gm.mgrView:IsShown() and gm.viewTitle:GetText() == ns.L.GM_VIEW_WELCOME, "the third card opens Welcome")
 gm.viewCards[1]:Click()
 Tick(1)
 

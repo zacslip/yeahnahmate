@@ -1,6 +1,6 @@
 # Yeah Nah Mate
 
-**Zug zug, mate.** The best part of WoW is who you play it with, so this addon is all about your guild. See your guildies on the map, find a dungeon group without leaving guild chat, plan guild nights, find out who can craft what, ask the guild a question, and give people a proper shout-out when they hit a milestone.
+**Zug zug, mate.** The best part of WoW is who you play it with, so this addon is all about your guild. See your guildies on the map, find a dungeon group without leaving guild chat, plan guild nights, find out who can craft what, ask the guild a question, and give new members a proper welcome.
 
 Made in the WoW Forever guild *Loktar Yeah Nah*, where it's community first, no drama, and a spot at the fire for everyone: min-maxing raiders, fishing enthusiasts, and anyone still getting lost in Orgrimmar. It works for any guild.
 
@@ -76,12 +76,7 @@ Everything is shared only with guildmates who also run the addon. Open it with *
 - Ask a question with quest, item or dungeon links, and guildies answer it. Questions take answers for 48 hours.
 - The asker ticks the answers that helped, and resolved questions stay 30 days so the next person can find them.
 
-**Legends**
-- Two titles that go to whoever's helped the guild most in the last 30 days: the **Lore Master** (most answers that helped) and the **Crafty Bugger** (most craft requests made).
-- Their icon shows next to their name everywhere in the addon.
-
-**Milestones and welcomes**
-- Officers set up shout-outs for when a guildie hits a level, reaches a profession skill, learns to ride, loots a legendary or earns a title. They post in guild chat, as a pop-up for guildies with the addon, or both.
+**Welcomes**
 - A welcome line in guild chat for new members, posted by an officer who's online with the addon.
 
 **Clans**
@@ -106,7 +101,7 @@ Everything is shared only with guildmates who also run the addon. Open it with *
 - Sharing your professions also shares the **recipe levels you see at profession trainers**. Names aren't saved with them, but guildies' addons can see who sent them. With it off, new levels you read stay with you, and levels you've already shared stay with the guild.
 - What's in your bags and bank (for the shopping list) stays on your computer and is never sent.
 - Whatever you choose, your addon compares some of what the guild has already shared (like trainer levels) with guildies' addons, and passes it on to those who missed it.
-- No automation: every invite, whisper and sign-up is your own click. The only thing it ever says in guild chat by itself is a milestone or welcome your officers set up, and you can switch off your own milestone posts in Settings.
+- No automation: every invite, whisper and sign-up is your own click. The only thing it ever says in guild chat by itself is the welcome your officers set up, and officers can stop it posting from their own character in Settings.
 
 ## Light on your game
 

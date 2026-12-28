@@ -48,10 +48,10 @@ and the WoW Terms of Use:
 - **No automation.** Every invite, whisper, sign-up, trade or chat line is the player's own click or
   Enter. No auto-accept, no auto-invite, no auto-reply, nothing on a timer that plays the game for
   them. There are two deliberate exceptions:
-  - Milestone and welcome posts in guild chat, which the guild's managers switch on per card
-    (`Milestones.lua`, tagged `[Yeah Nah Mate]`, rate-limited). A welcome is posted from an online
+  - The welcome for a new member in guild chat, which the guild's managers switch on
+    (`GuildWelcome.lua`, tagged `[Yeah Nah Mate]`, rate-limited). It's posted from an online
     officer's character; each player can stop the addon posting from theirs with the Settings tick
-    "Post milestones & welcomes from my character".
+    "Post welcomes from my character".
   - The clan roll's "Roll over" line (`ClanRoll.lua`): one line to party or raid chat when a roll the
     player started with a click ends, by its timer or Stop. Once per roll, never anywhere else.
     Starting a roll, announcing the winner and whispering them stay the player's own clicks, and so
@@ -116,7 +116,7 @@ roster, and frames that record what they show so a test can click through the UI
 to your change and copy its shape. Tests use made-up names only.
 
 `tests/multi.py` runs six real copies of the addon talking through a fake server for a few game hours
-(log in and out, events, requests, questions, milestones) and checks everyone ends up agreeing. Any
+(log in and out, events, requests, questions, the welcome) and checks everyone ends up agreeing. Any
 change to how data is shared between guildmates must keep it passing. `run.py` runs eight short
 sessions; `python tests/multi.py 100 360` is the long soak.
 

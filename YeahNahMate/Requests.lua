@@ -21,11 +21,7 @@
 -- History view lists them and sums up one guildie's record. Guildies who log in later get the last
 -- week's finished ones in the copies.
 --
--- The Crafty Bugger (0.12.0): 1 point for each request marked done in the last 30 days that
--- names you as the one who made it. Points go to the person (Alts.lua: all their characters count
--- as one), never for your own requests. Counted from the requests everyone holds, so every client
--- agrees: done requests with makers stay in the copies for the full 30 days (others for a week).
--- The most points (at least BUGGER_MIN) wins; a tie goes to whoever got there first.
+-- Done requests that name who made them stay in the copies for the full 30 days (others for a week).
 local ADDON, ns = ...
 local L = ns.L
 
@@ -228,107 +224,6 @@ function R.Claimers(r)
 end
 
 ---------------------------------------------------------------------------------------------------
--- The Crafty Bugger (see the top)
-
-local board, boardAt = nil, -1000
-
--- firstHand: only requests whose makers came in the poster's own message, and alt links heard first-hand.
-local function Tally(now, firstHand)
-    local done = {}
-    for _, r in pairs(R.Store() or {}) do
-        -- First-hand: the makers in the poster's own "done" (fhMk, which no copy can overwrite), or mine.
-        local mk, e
-        if not firstHand or r.owner == ns.me then
-            if r.x == "done" and r.mk then mk, e = r.mk, R.EndTime(r, now) or 0 end
-        elseif r.fhMk and not r.rm then           -- not one a moderator removed
-            mk, e = r.fhMk, r.fhAt or 0
-        end
-        if mk and (r.owner == ns.me or ns.Guild.IsMember(r.owner)) then
-            if e > now - R.KEEP_LOG then done[#done + 1] = { r = r, e = e, mk = mk } end
-        end
-    end
-    table.sort(done, function(a, b)
-        if a.e ~= b.e then return a.e < b.e end
-        if a.r.owner ~= b.r.owner then return a.r.owner < b.r.owner end
-        return a.r.id < b.r.id
-    end)
-    local pts, reached = {}, {}
-    local Person = firstHand and ns.Alts.FirstHandPerson or ns.Alts.Person
-    for _, d in ipairs(done) do
-        local owner = Person(d.r.owner)
-        local got = {}
-        for name in pairs(d.mk) do
-            local who = Person(name)
-            if who ~= owner and not got[who] and (name == ns.me or ns.Guild.IsMember(name)) then
-                got[who] = true
-                pts[who] = (pts[who] or 0) + 1
-                reached[who] = d.e
-            end
-        end
-    end
-    local list = {}
-    for name, n in pairs(pts) do list[#list + 1] = { name = name, n = n, at = reached[name] } end
-    table.sort(list, function(a, b)
-        if a.n ~= b.n then return a.n > b.n end
-        if a.at ~= b.at then return a.at < b.at end
-        return a.name < b.name
-    end)
-    local top = list[1] and list[1].n >= R.BUGGER_MIN and list[1].name or nil
-    return { list = list, pts = pts, top = top }
-end
-
-local function Board()
-    local now = GetServerTime()
-    if board and now - boardAt < 60 then return board end
-    board, boardAt = Tally(now, false), now
-    return board
-end
-
--- Records saved before 0.39.1 have no fhMk: take the makers of done requests heard from their poster.
--- Once per guild (afterwards a copy can fill in makers on a first-hand record, which mustn't count).
-local function FillFirstHand()
-    local g = ns.GuildData()
-    if not g or g.fhMigrated then return end
-    for _, r in pairs(R.Store() or {}) do
-        if r.fhMk == nil and r.direct and r.x == "done" and r.mk then r.fhMk, r.fhAt = r.mk, r.endAt or r.ev end
-    end
-    g.fhMigrated = true
-end
--- At log-in, or once the guild is known (often not yet at log-in), before copies are taken.
-ns.Listen("LOGIN", FillFirstHand)
-ns.Listen("ROSTER", FillFirstHand)
-ns.Listen("REQUESTS", function() board = nil end)
-ns.Listen("ROSTER", function() board = nil end)
-ns.Listen("ALTS", function() board = nil end)
-
--- Everyone with points, most first: { { name (the person's main), n, at } }.
-function R.Top(max)
-    local list, out = Board().list, {}
-    for i = 1, math.min(#list, max or 10) do out[i] = list[i] end
-    return out
-end
-
--- A character's points (their person's).
-function R.Points(name) return Board().pts[ns.Alts.Person(name)] or 0 end
-
--- The Crafty Bugger (the person's main), or nil.
-function R.CraftyBugger() return Board().top end
-
--- Would I hold the title on records heard first-hand alone (Tally)? A copy can't prove who wrote it,
--- and the title's card can post in guild chat from my character, so only then does it fire
--- (Milestones.lua; reported 15 Dec). Copies can't add points for me or take a rival's (fhMk).
-function R.EarnedByMe()
-    local top = Tally(GetServerTime(), true).top
-    return top ~= nil and top == ns.Alts.FirstHandPerson(ns.me)
-end
-
--- Is this character the Crafty Bugger (or one of their characters)?
-function R.IsCraftyBugger(name)
-    local top = Board().top
-    return top ~= nil and name ~= nil and ns.Alts.Person(name) == top
-end
-
----------------------------------------------------------------------------------------------------
 -- Mine
 
 local function RequestMessage(r)
@@ -457,7 +352,6 @@ local function Take(owner, msg, direct, relayer)
             local mk = ReadMakers(owner, msg)
             if mk then
                 old.mk = mk
-                if direct then old.fhMk, old.fhAt = mk, old.endAt or old.ev end
                 return true
             end
         end
@@ -498,9 +392,6 @@ local function Take(owner, msg, direct, relayer)
         end
         r.x, r.ev, r.direct, r.endAt = msg.x, msg.ev, direct or nil, math.min(msg.ev, now)
         r.mk = ReadMakers(owner, msg)
-        -- The makers in the poster's own message, kept apart: a copy can't add to them or take them away
-        -- (the title cards count only these; reported 15 Dec).
-        if direct then r.fhMk, r.fhAt = r.mk, r.mk and r.endAt or nil end
         local rm = msg.x == "cancel" and type(msg.rm) == "string" and ns.Key(msg.rm) or nil
         if rm and ns.Board.CanModerate(rm, "prof") and (direct or (ns.Board.CanModerate(relayer, "prof") and ns.ChecksCopies(relayer))) then
             r.rm = rm
@@ -536,7 +427,6 @@ local function Take(owner, msg, direct, relayer)
     r.n = math.max(1, math.min(20, math.floor(tonumber(msg.n) or 1)))
     r.u = math.min(msg.u, now + R.LASTS)
     r.ev, r.x, r.direct, r.mk = msg.ev, nil, direct or nil, nil
-    if direct then r.fhMk, r.fhAt = nil, nil end
     if type(msg.cl) == "table" then
         for _, name in ipairs(msg.cl) do
             name = type(name) == "string" and ns.Key(name)
@@ -617,7 +507,8 @@ ns.Comm.On("CL", function(msg, from, channel, isSelf)
 end)
 
 -- Shared with guildies who log in later (copies, my own at log-in, Sync's counts): open ones, those
--- finished in the last week, and done ones with makers for the full 30 days (the Crafty Bugger).
+-- finished in the last week, and done ones with makers for the full 30 days (versions before 0.41.0 count
+-- them, and Sync compares counts, so this has to stay the same on both sides).
 local function Shared(r, now)
     local ended = R.EndTime(r, now)
     if not ended then return true end

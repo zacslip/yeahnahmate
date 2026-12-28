@@ -2,8 +2,8 @@
 -- the tab for everyone else). Hidden isn't secret: the list itself goes to the guild like the guild
 -- info does (Board.lua), so every client can check who may edit.
 -- Sidebar: Edit guild info on top, then three cards: Managers (the guild master names
--- managers from a picker and picks which ranks may also edit; a manager sees the list), Milestones
--- and Welcome (GMMilestones.lua). What managers can do: a button by the Managers title.
+-- managers from a picker and picks which ranks may also edit; a manager sees the list), Moderators
+-- and Welcome (GMWelcome.lua). What managers can do: a button by the Managers title.
 local ADDON, ns = ...
 local L = ns.L
 local UI = ns.UI
@@ -11,8 +11,8 @@ local Text, Button, Row = UI.Text, UI.Button, UI.Row
 local RX, RW = UI.RX, UI.RW
 
 local ROWS = 8
-local VIEW_NAMES = { L.GM_VIEW_MANAGERS, L.GM_VIEW_MODERATORS, L.GM_VIEW_MILESTONES, L.GM_VIEW_WELCOME }
-local MS_VIEW, WEL_VIEW, MOD_VIEW = 3, 4, 2
+local VIEW_NAMES = { L.GM_VIEW_MANAGERS, L.GM_VIEW_MODERATORS, L.GM_VIEW_WELCOME }
+local MOD_VIEW, WEL_VIEW = 2, 3
 
 local function MemberName(name)
     local m = ns.Guild.Get(name)
@@ -362,12 +362,8 @@ local function BuildPowers(p)
     b:SetScript("OnClick", Show)
 end
 
--- Milestones and Welcome: built in GMMilestones.lua.
-local function BuildMilestones(p)
-    local v = CreateFrame("Frame", nil, p)
-    v:SetAllPoints()
-    p.milestonesView = v
-    UI.GMBuildMilestones(p, v)
+-- Welcome: built in GMWelcome.lua.
+local function BuildWelcome(p)
     local w = CreateFrame("Frame", nil, p)
     w:SetAllPoints()
     p.welcomeView = w
@@ -376,13 +372,13 @@ end
 
 local function Build(p)
     p.view = 1
-    function p.pickView(i) p.view = i; p.picking = false; p.msEdit = nil; p.welT = nil; UI.Dirty() end
-    -- Sidebar: cards like the other tabs. Edit guild info on top; Managers and
-    -- Milestones as cards.
+    function p.pickView(i) p.view = i; p.picking = false; p.welT = nil; UI.Dirty() end
+    -- Sidebar: cards like the other tabs. Edit guild info on top; Managers,
+    -- Moderators and Welcome as cards.
     p.editInfo = Button(p, L.GM_EDIT_INFO, UI.SIDE_W, 0, 0, function() UI.EditInfo() end, 34)
     if p.editInfo.SetNormalFontObject and GameFontNormalLarge then p.editInfo:SetNormalFontObject(GameFontNormalLarge) end
     local icons = { "Interface\\GroupFrame\\UI-Group-LeaderIcon", "Interface\\GroupFrame\\UI-Group-MainTankIcon",
-                    "Interface\\Icons\\INV_Banner_02", "Interface\\Icons\\INV_Misc_Note_01" }
+                    "Interface\\Icons\\INV_Misc_Note_01" }
     p.viewCards = {}
     for i, name in ipairs(VIEW_NAMES) do
         p.viewCards[i] = UI.SideBox(p, -46 - (i - 1) * 72, icons[i], name, function() p.pickView(i) end)
@@ -394,7 +390,7 @@ local function Build(p)
     p.viewTitle = UI.ViewTitle(p, 400)
     BuildManagers(p)
     BuildModerators(p)
-    BuildMilestones(p)
+    BuildWelcome(p)
     BuildPowers(p)
 end
 
@@ -407,26 +403,19 @@ local function Refresh(p)
     cm.text:SetText(#list > 0 and string.format(L.GM_CARD_MANAGERS, #list) or (ns.GREY .. L.GM_NONE .. "|r"))
     local isGM = B.ShownGuildMaster()
     cm.pts:SetText(isGM and L.GM_YOU_GM_TIP or L.GM_YOU_MANAGER_TIP)
-    local MS = ns.Milestones
-    local nCards, nOn = #MS.List(), MS.ActiveCount()
     local nRanks = 0
     for _, rk in ipairs(B.Ranks()) do if rk.index ~= 0 and B.RankModeratesAny(rk.index) then nRanks = nRanks + 1 end end
     p.viewCards[MOD_VIEW].text:SetText(string.format(nRanks == 1 and L.GM_CARD_MOD_ONE or L.GM_CARD_MOD, nRanks))
     p.viewCards[MOD_VIEW].pts:SetText(L.GM_CARD_MOD_TIP)
-    p.viewCards[MS_VIEW].text:SetText(nCards == 0 and (ns.GREY .. L.GM_CARD_MILESTONES_NONE .. "|r") or string.format(L.MS_CARD_ACTIVE, nOn))
-    p.viewCards[MS_VIEW].pts:SetText(L.GM_CARD_MILESTONES_TIP)
-    p.viewCards[MS_VIEW].SetActive(nOn > 0)
-    local wel = MS.Welcome()
-    p.viewCards[WEL_VIEW].text:SetText(wel.on and (ns.GREEN .. L.MS_CARD_WEL_ON .. "|r") or (ns.GREY .. L.MS_CARD_WEL_OFF .. "|r"))
-    p.viewCards[WEL_VIEW].pts:SetText(L.MS_CARD_WEL_TIP)
+    local wel = ns.GuildWelcome.Get()
+    p.viewCards[WEL_VIEW].text:SetText(wel.on and (ns.GREEN .. L.WEL_CARD_ON .. "|r") or (ns.GREY .. L.WEL_CARD_OFF .. "|r"))
+    p.viewCards[WEL_VIEW].pts:SetText(L.WEL_CARD_TIP)
     p.viewCards[WEL_VIEW].SetActive(wel.on)
     p.viewTitle:SetText(VIEW_NAMES[p.view])
     p.mgrView:SetShown(p.view == 1)
     p.modView:SetShown(p.view == MOD_VIEW)
-    p.milestonesView:SetShown(p.view == MS_VIEW)
     p.welcomeView:SetShown(p.view == WEL_VIEW)
     if p.view == MOD_VIEW then RefreshModerators(p) return end
-    if p.view == MS_VIEW then UI.GMRefreshMilestones(p) return end
     if p.view == WEL_VIEW then UI.GMRefreshWelcome(p) return end
 
     -- Picking someone to add: the picker takes the whole view.

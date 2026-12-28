@@ -41,12 +41,12 @@ FireEvent("PLAYER_LOGIN")
 Tick(5)
 
 check(next(ns.devCommands) == nil, "the player version has no dev commands")
-for _, cmd in ipairs({ "dev rank 0", "dev editor on", "dev gm on", "dev sim on", "dev wipe yes", "dev msprobe chat", "dev console" }) do
+for _, cmd in ipairs({ "dev rank 0", "dev editor on", "dev gm on", "dev sim on", "dev wipe yes", "dev console" }) do
     SlashCmdList.YEAHNAHMATE(cmd)
 end
 Tick(3)
 check(ns.Board.simRank == nil and not ns.Board.devEditor and not ns.settings.devGM and not (ns.Sim and ns.Sim.IsOn())
-    and YeahNahMateDB ~= nil and not ns.settings.msprobe, "typing them does nothing")
+    and YeahNahMateDB ~= nil, "typing them does nothing")
 local guildLines = 0
 for _, w in ipairs(WHISPERS or {}) do if w.kind == "GUILD" then guildLines = guildLines + 1 end end
 check(guildLines == 0, "no test line in guild chat")
@@ -55,7 +55,7 @@ check(guildLines == 0, "no test line in guild chat")
 SlashCmdList.YEAHNAHMATE("")
 SlashCmdList.YEAHNAHMATE("reset")
 SlashCmdList.YEAHNAHMATE("errors")
-for _, tab in ipairs({ "home", "roster", "calendar", "dungeons", "professions", "ask", "legends", "streamers", "info", "settings" }) do
+for _, tab in ipairs({ "home", "roster", "calendar", "dungeons", "professions", "ask", "streamers", "info", "settings" }) do
     ns.UI.Select(tab)
     Tick(1)
 end

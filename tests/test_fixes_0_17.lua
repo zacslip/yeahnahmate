@@ -1,6 +1,6 @@
 -- Fixes from the review of 0.17.1 (Nov 2026), one block per finding: Ask's Post clicked twice, up to five
 -- "who made it" ticks, cancelling my own event asks first, the request form opens empty, the first-run
--- questions after joining a guild, the milestone/welcome switch says what it covers.
+-- questions after joining a guild, the welcome switch says what it covers.
 YeahNahMateDB = nil
 local ns = LoadAddon("YeahNahMate", "YeahNahMate")
 LOGGED_IN = true
@@ -73,13 +73,13 @@ for _, b in ipairs(cal.details) do if b:IsShown() and b.key == ek then box = b e
 check(box and box.remove:IsShown(), "my event shows Remove")
 box.remove:Click()
 Tick(1)
-check(not ns.Calendar.Store()[ek].x and box.remove:GetText() == L.MS_SURE, "first click asks Sure?")
+check(not ns.Calendar.Store()[ek].x and box.remove:GetText() == L.SURE, "first click asks Sure?")
 box.remove:Click()
 Tick(1)
 check(ns.Calendar.Store()[ek].x == true, "second click cancels it")
 
--- 5. The milestone switch names welcomes too.
-check(L.SET_MS_POST:find("welcomes", 1, true) and L.SET_MS_POST_TIP:find("welcome", 1, true), "the switch says it covers welcomes")
+-- 5. The posting switch says what it covers.
+check(L.SET_WEL_POST:find("welcomes", 1, true) and L.SET_WEL_POST_TIP:find("welcome", 1, true), "the switch says it covers welcomes")
 
 -- 6. Joining a guild mid-session asks the two sharing questions.
 local guild = FAKE.guild

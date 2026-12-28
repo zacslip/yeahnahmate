@@ -7,9 +7,8 @@ saved data (YeahNahMateDB), the way the game does.
 
 Random players log in and out and make, edit and cancel events, answer them, post and finish craft
 requests (say "I'll make it", tick who made it), ask, answer and mark questions (Ask tab) and edit the
-guild info. Managers (Ned, the guild master, names Bluey) make, edit, switch and delete milestone
-cards and the welcome card (Phase 9); new members join (exactly one welcome must be posted, by
-one client) and players level up (only they post their milestone). Bingo and Bandit share one WoW account (one saved file, never online together), so their
+guild info. Managers (Ned, the guild master, names Bluey) change the welcome
+card; new members join (exactly one welcome must be posted, by one client). Bingo and Bandit share one WoW account (one saved file, never online together), so their
 characters link up (Alts.lua) and pick mains. A ledger here records each author's own latest version. After
 quiet spells it checks what every online client holds against the ledger:
 
@@ -17,7 +16,7 @@ quiet spells it checks what every online client holds against the ledger:
   2. the same version always means the same content;
   3. while an author is online (and so are you), you have their current version;
   4. at the end everyone logs in and waits: every client must agree with the ledger, and on who's
-     who (alt links), the Lore Master and the Crafty Bugger.
+     who (alt links), and who made and answered what.
 
 Offline only: nothing here touches the game. Run: python tests/multi.py [seeds] [minutes]
 """
@@ -142,14 +141,12 @@ class World:
         self.saved = {}           # name -> saved data (Lua source) while offline
         self.ledger = {}          # ("evt"|"rq", key) -> {v, x, title, at, at_time}; ("ans", key, name) -> {v, a}
         self.info = None          # newest guild info: {ev, motd, by}
-        self.ms = {}              # milestone card id -> {v, x, m, n, on, tie}
         self.wel = None           # newest welcome card: {v, m, on, wr, tie}
         self.claims = {}          # recruiter answers (Phase 13): character -> {by, at}
         self.trainer = {}         # recipe ID -> the last level read at a trainer (Trainers.lua)
         self.trng = random.Random(seed + 1000)   # its own, so it doesn't change the other actions
         self.welcomes = 0         # welcomes posted (each join must give exactly one, when it should)
         self.joins = 0
-        self.levelups = 0
         self.fails = []
         self.actions = 0
         self.routed = 0
@@ -224,8 +221,8 @@ class World:
         if rng.random() < 0.06:
             self.act_recruit(c, name)
             return
-        if ns.Board.IsManager(name) and rng.random() < 0.35:
-            self.act_milestone(c, name)
+        if ns.Board.IsManager(name) and rng.random() < 0.08:
+            self.act_welcome(c, name)
             return
         if account(name) != name or name in ACCOUNT.values():
             if rng.random() < 0.08:
@@ -319,63 +316,23 @@ class World:
             self.claims[name] = {"by": mine.by, "at": mine.at, "t": self.now}
             self.note("%s says %s got them onto it" % (name, by or "nobody (skip)"))
 
-    def act_milestone(self, c, name):
-        rng, MS = self.rng, c.ns.Milestones
-        cards = sorted(card.id for card in MS.List().values())
-        roll = rng.random()
-        t = c.lua.table_from
-        if roll < 0.35 or not cards:
-            card = MS.Save(t({"ty": "lvl", "v": rng.randint(2, 60), "m": "M%d {name} {level}" % self.actions,
-                              "gc": True, "pu": rng.random() < 0.5, "on": rng.random() < 0.8}))
-            if isinstance(card, tuple):
-                card = card[0]
-            if card:
-                self.record_ms(c, card.id)
-                self.note("%s makes milestone %s" % (name, card.id))
-        elif roll < 0.55:
-            cid = rng.choice(cards)
-            old = MS.Get(cid)
-            card = MS.Save(t({"id": cid, "ty": "lvl", "v": rng.randint(2, 60), "m": old.m + "+", "gc": True, "pu": old.pu, "on": old.on}))
-            if isinstance(card, tuple):
-                card = card[0]
-            if card:
-                self.record_ms(c, cid)
-                self.note("%s edits milestone %s" % (name, cid))
-        elif roll < 0.70:
-            cid = rng.choice(cards)
-            MS.SetOn(cid, not MS.Get(cid).on)
-            self.record_ms(c, cid)
-            self.note("%s switches milestone %s" % (name, cid))
-        elif roll < 0.82:
-            cid = rng.choice(cards)
-            MS.Delete(cid)
-            self.record_ms(c, cid)
-            self.note("%s deletes milestone %s" % (name, cid))
-        else:
-            ok = MS.SetWelcome(t({"m": "Welcome {name} %d" % self.actions, "on": rng.random() < 0.8, "gc": True, "wr": rng.choice([0, 1])}))
-            if ok:
-                w = MS.Store().wel
-                self.record_slot("wel", None, {"v": w.ev, "m": w.m, "on": bool(w.on), "wr": w.wr})
-                self.note("%s sets the welcome (v%d, on=%s, wr=%d)" % (name, w.ev, w.on, w.wr))
+    def act_welcome(self, c, name):
+        rng, W = self.rng, c.ns.GuildWelcome
+        ok = W.Set(c.lua.table_from({"m": "Welcome {name} %d" % self.actions, "on": rng.random() < 0.8, "gc": True, "wr": rng.choice([0, 1])}))
+        if ok:
+            w = c.ns.Board.Store().wel
+            self.record_welcome({"v": w.ev, "m": w.m, "on": bool(w.on), "wr": w.wr})
+            self.note("%s sets the welcome (v%d, on=%s, wr=%d)" % (name, w.ev, w.on, w.wr))
 
-    def record_ms(self, c, cid):
-        card = c.ns.Milestones.Store().ms[cid]
-        if card is not None:
-            self.record_slot("ms", cid, {"v": card.ev, "x": bool(card.x), "m": card.m, "n": card.v, "on": bool(card.on)})
-
-    # Milestone cards and the welcome are shared slots (any manager writes): newest wins. Two edits in
-    # the same second by different managers are a tie; content isn't compared for a tied version.
-    def record_slot(self, kind, cid, truth):
-        truth["t"] = self.now
-        old = self.ms.get(cid) if kind == "ms" else self.wel
+    # The welcome is a shared slot (any manager writes it): newest wins. Two edits in the same second by
+    # different managers are a tie; content isn't compared for a tied version.
+    def record_welcome(self, truth):
+        old = self.wel
         if old is not None and truth["v"] < old["v"]:
             return
-        if old is not None and truth["v"] == old["v"] and {k: old[k] for k in truth if k != "t"} != {k: v for k, v in truth.items() if k != "t"}:
+        if old is not None and truth["v"] == old["v"] and {k: old[k] for k in truth} != truth:
             truth["tie"] = True
-        if kind == "ms":
-            self.ms[cid] = truth
-        else:
-            self.wel = truth
+        self.wel = truth
 
     # A new member joins: every online client sees the game's line. After a minute, exactly one
     # welcome must have gone to guild chat (when everyone agrees the card is on and someone of those
@@ -386,7 +343,7 @@ class World:
         marks = {n: len(c.lua.globals().WHISPERS) for n, c in self.online.items()}
         views = set()
         for c in self.online.values():
-            w = c.ns.Milestones.Welcome()
+            w = c.ns.GuildWelcome.Get()
             views.add((bool(w.on), w.wr, w.m))
         for c in self.online.values():
             c.lua.globals().FireEvent("CHAT_MSG_SYSTEM", newbie + " has joined the guild.")
@@ -408,37 +365,6 @@ class World:
             self.fail("Newbie%d: %d welcomes posted (%s), want exactly 1" % (self.joins, len(posts), ",".join(posts)))
         if (not on or not eligible) and posts:
             self.fail("Newbie%d: welcome posted by %s while it's off or nobody of rank <= %d is on" % (self.joins, ",".join(posts), wr))
-
-    # Someone levels up to a card's level: only they post, at most once per card.
-    def event_level(self):
-        name = self.rng.choice(sorted(self.online))
-        c = self.online[name]
-        cards = [card for card in c.ns.Milestones.List().values() if card.on and card.ty == "lvl" and card.gc]
-        if not cards:
-            return
-        card = self.rng.choice(cards)
-        marks = {n: len(o.lua.globals().WHISPERS) for n, o in self.online.items()}
-        ch = c.ns.db.chars[name]
-        done = ch is not None and ch.msDone is not None and ch.msDone[card.id] is not None
-        recent = 0
-        if ch is not None and ch.msPosts is not None:
-            recent = sum(1 for t in ch.msPosts.values() if self.server_time() - t < 3600)
-        others = sum(1 for o in c.ns.Milestones.List().values() if o.on and o.ty == "lvl" and o.gc and o.v == card.v and o.id != card.id)
-        c.lua.globals().FireEvent("PLAYER_LEVEL_UP", card.v)
-        self.run(5)
-        self.levelups += 1
-        for n, o in self.online.items():
-            wh = o.lua.globals().WHISPERS
-            mine = [wh[i].text for i in range(marks[n] + 1, len(wh) + 1)
-                    if wh[i].kind == "GUILD" and wh[i].text.startswith("[Yeah Nah Mate] M")]
-            if n != name and mine:
-                self.fail("%s posted a milestone when %s levelled up: %s" % (n, name, mine[0]))
-            if n == name and len(mine) > 1 + others:
-                self.fail("%s posted %d lines for one level-up" % (name, len(mine)))
-            if n == name and not done and recent + others < 3 and not mine:
-                self.fail("%s reached level %d (card %s) but posted nothing" % (name, card.v, card.id))
-            if n == name and done and others == 0 and mine:
-                self.fail("%s posted card %s again" % (name, card.id))
 
     def act_question(self, c, name):
         rng, ns, Q = self.rng, c.ns, c.ns.Questions
@@ -717,26 +643,10 @@ class World:
                         self.fail("%s: %s's posts on %s v%d are %d, theirs %d" % (c.name, who, key, e.pv, n, truth["n"]))
                     elif e.pv < truth["v"] and final and still_live:
                         self.fail("%s has %s's posts on live %s v%d, theirs v%d" % (c.name, who, key, e.pv, truth["v"]))
-            # Milestone cards and the welcome (shared slots): never newer than written, the same version
+            # The welcome (a shared slot): never newer than written, the same version
             # means the same card, and in the end everyone holds the newest.
-            held = c.ns.Milestones.Store().ms
-            for cid, truth in self.ms.items():
-                card = held[cid]
-                if card is None:
-                    if final:
-                        self.fail("%s doesn't have milestone card %s (v%d)" % (c.name, cid, truth["v"]))
-                    continue
-                if card.ev > truth["v"]:
-                    self.fail("%s holds milestone %s v%d, newer than written (v%d)" % (c.name, cid, card.ev, truth["v"]))
-                elif card.ev == truth["v"] and not truth.get("tie"):
-                    got = (bool(card.x), card.m if not card.x else truth["m"], card.v if not card.x else truth["n"], bool(card.on) if not card.x else truth["on"])
-                    want = (truth["x"], truth["m"], truth["n"], truth["on"])
-                    if got != want:
-                        self.fail("%s: milestone %s v%d is %s, written as %s" % (c.name, cid, card.ev, got, want))
-                elif card.ev < truth["v"] and final:
-                    self.fail("%s has milestone %s v%d, newest is v%d" % (c.name, cid, card.ev, truth["v"]))
             if self.wel:
-                w = c.ns.Milestones.Store().wel
+                w = c.ns.Board.Store().wel
                 if w is None:
                     if final:
                         self.fail("%s has no welcome card; newest is v%d" % (c.name, self.wel["v"]))
@@ -781,9 +691,9 @@ def simulate(seed, minutes):
     w.run(SETTLE)
     gm = w.online["Ned Jones"]
     gm.ns.Board.SetManager("Bluey Heeler", True)       # the guild master names a manager
-    gm.ns.Milestones.SetWelcome(gm.lua.table_from({"m": "Welcome {name} 0", "on": True, "gc": True, "wr": 1}))
-    wel = gm.ns.Milestones.Store().wel
-    w.record_slot("wel", None, {"v": wel.ev, "m": wel.m, "on": True, "wr": 1})
+    gm.ns.GuildWelcome.Set(gm.lua.table_from({"m": "Welcome {name} 0", "on": True, "gc": True, "wr": 1}))
+    wel = gm.ns.Board.Store().wel
+    w.record_welcome({"v": wel.ev, "m": wel.m, "on": True, "wr": 1})
     w.run(10)
     end = minutes * 60
     while w.now - 1000 < end:
@@ -794,10 +704,7 @@ def simulate(seed, minutes):
         if w.rng.random() < 0.15:
             w.run(SETTLE)
             w.check()
-            if w.rng.random() < 0.5:
-                w.event_join()
-            else:
-                w.event_level()
+            w.event_join()
     # Finally everyone logs in and waits; then they must all agree.
     for name, _ in PLAYERS:
         if name not in w.online and account(name) not in {account(n) for n in w.online}:   # one character per account
@@ -821,20 +728,23 @@ def simulate(seed, minutes):
             if c.ns.Trainers.Level(i) != level:
                 w.fail("%s has recipe %d at %s, last read as %d" % (c.name, i, c.ns.Trainers.Level(i), level))
     w.event_join()
-    w.event_level()
-    w.cards = len(w.ms)
-    # Everyone names the same people: who's whose alt, the Lore Master, the Crafty Bugger.
+    # Everyone names the same people: who's whose alt, who made what, whose answers helped.
+    # Only finished ones everyone must hold: done with makers / helpers (kept and shared for 30 days).
+    def made(c):
+        return tuple(sorted((k, tuple(sorted(r.mk))) for k, r in c.ns.Requests.Store().items() if r.x == "done" and r.mk))
+
+    def helped(c):
+        return tuple(sorted((k, tuple(sorted(q.hp))) for k, q in c.ns.Questions.Store().items()
+                            if not q.stub and q.x == "done" and q.hp and len(list(q.hp)) and not c.ns.Questions.RemovedBy(q)))
     views = {}
     for c in w.online.values():
         A = c.ns.Alts
-        views[c.name] = (tuple(A.Person(n) for n, _ in PLAYERS), c.ns.Questions.LoreMaster(), c.ns.Requests.CraftyBugger(),
-                         tuple(c.ns.Requests.Points(n) for n, _ in PLAYERS), tuple(c.ns.Questions.Points(n) for n, _ in PLAYERS))
+        views[c.name] = (tuple(A.Person(n) for n, _ in PLAYERS), made(c), helped(c))
     if len(set(views.values())) > 1:
         for n, v in sorted(views.items()):
-            w.fail("final views differ: %s sees people %s, Lore Master %s, Crafty Bugger %s, made %s, helped %s" % (n, v[0], v[1], v[2], v[3], v[4]))
+            w.fail("final views differ: %s sees people %s, made %s, helped %s" % (n, v[0], v[1], v[2]))
     one = next(iter(views.values()))
     w.linked = one[0][[n for n, _ in PLAYERS].index("Bandit Heeler")] == one[0][[n for n, _ in PLAYERS].index("Bingo Heeler")]
-    w.crafty = one[2]
     # How much the clients actually hold of each other's (proves messages really flowed).
     w.held = 0
     for c in w.online.values():
@@ -861,9 +771,9 @@ def main():
     total = 0
     for seed in range(1, seeds + 1):
         w = simulate(seed, minutes)
-        print("  %s seed %d: %d actions, %d events by %d players, %d messages sent, %d copies of others' events held, %d questions (%d posters' threads, %d copies held, %d officer removals), %d requests with makers (Crafty Bugger %s), Bingo+Bandit %s, %d milestone cards, %d joins -> %d welcomes, %d level-ups, %d recruiter answers, %d checks failed" % (
+        print("  %s seed %d: %d actions, %d events by %d players, %d messages sent, %d copies of others' events held, %d questions (%d posters' threads, %d copies held, %d officer removals), %d requests with makers, Bingo+Bandit %s, %d joins -> %d welcomes, %d recruiter answers, %d checks failed" % (
             "PASS" if not w.fails else "FAIL", seed, w.actions, w.events, len(PLAYERS), w.routed, w.held,
-            w.questions, w.posts, w.qheld, w.removals, w.made, w.crafty or "nobody", "linked" if w.linked else "apart", w.cards, w.joins, w.welcomes, w.levelups, len(w.claims), len(w.fails)))
+            w.questions, w.posts, w.qheld, w.removals, w.made, "linked" if w.linked else "apart", w.joins, w.welcomes, len(w.claims), len(w.fails)))
         for f in w.fails[:8]:
             print("      " + f)
         if w.fails:

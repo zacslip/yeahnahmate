@@ -240,19 +240,9 @@ local function FakeRequests()
     ns.Safe(FakeSend, byName["Tezza Brolly"], { t = "RQ", id = now + 4, rid = SIM_ID + 20, it = "Wool Bandage", n = 20,
         note = "for the raid", u = now + 3, ev = now })
     ns.Safe(FakeSend, byName["Gazza Billabong"], { t = "CL", o = "Tezza Brolly", id = now + 4 })
-    -- Shazza and Mick are one person (Mick is her alt): both say so. Between them they made three
-    -- requests, so Shazza is the Crafty Bugger, and Mick wears the wrench too.
+    -- Shazza and Mick are one person (Mick is her alt): both say so.
     ns.Safe(FakeSend, byName["Shazza Kettle"], { t = "ALT", al = { "Mick Larrikin" }, mn = "Shazza Kettle", ev = now })
     ns.Safe(FakeSend, byName["Mick Larrikin"], { t = "ALT", al = { "Shazza Kettle" }, mn = "Shazza Kettle", ev = now })
-    local function Made(owner, id, rid, item, maker, days)
-        local at = now - days * 86400
-        ns.Safe(FakeSend, byName[owner], { t = "RQ", id = id, rid = SIM_ID + rid, it = item, n = 1, note = "",
-            u = at + 86400, at = at, ev = at })
-        ns.Safe(FakeSend, byName[owner], { t = "RQ", id = id, ev = at + 3600, x = "done", mk = { maker } })
-    end
-    Made("Gazza Billabong", now + 5, 14, "Linen Bag", "Shazza Kettle", 2)
-    Made("Macca Ute", now + 6, 20, "Wool Bandage", "Mick Larrikin", 4)
-    Made("Bazza Stubbs", now + 7, 15, "Woolen Bag", "Shazza Kettle", 6)
     Sim.CanMakeRequests()
 end
 
@@ -286,17 +276,6 @@ local function FakeQuestions()
     Say("Johnno Snag", { t = "QQ", id = now + 2, tx = "Best spot to farm wool cloth around level 25?", tp = "other",
         lk = { { k = "i", id = 2592, n = "Wool Cloth" } }, u = now - 4 * 86400, at = now - 6 * 86400,
         ev = now - 5 * 86400 + 1, x = "done", hp = { "Gazza Billabong", "Davo Thongs" } })
-    -- Two more Davo helped with, so he's the Lore Master (3 points).
-    local function Done(name, id, tx, tp, days, answer)
-        Say(name, { t = "QQ", id = id, tx = tx, tp = tp, u = now - (days - 2) * 86400, at = now - days * 86400,
-            ev = now - days * 86400 + 60, x = "done", hp = { "Davo Thongs" } })
-        Say("Davo Thongs", { t = "QA", o = name, id = id, pv = now - days * 86400 + 30,
-            p = { { tx = answer, at = now - days * 86400 + 30 } } })
-    end
-    Done("Macca Ute", now + 3, "Where's the warlock trainer in Orgrimmar?", "class", 9,
-        "Cleft of Shadow, down the ramp near the bank.")
-    Done("Shazza Kettle", now + 4, "Who sells Mageweave thread?", "professions", 12,
-        "Tailoring supplies in the Drag. Bit pricey but always there.")
 end
 
 -- A minute in, Macca asks something new (for the small alert, if it's ticked on the Ask tab).

@@ -1,6 +1,6 @@
 -- Copies can't prove who wrote them (reported 15 Dec): a guildie running a modified addon could pass on
--- a made-up copy "from the guild master". Whatever carries a right (managers, guild info, milestone and
--- welcome cards, an Important event, a moderator's removal) must only count from a guildie who holds
+-- a made-up copy "from the guild master". Whatever carries a right (managers, guild info, the
+-- welcome card, an Important event, a moderator's removal) must only count from a guildie who holds
 -- that right; ordinary guildies' own things still pass through anyone.
 YeahNahMateDB = nil
 FAKE.myRank = 4
@@ -16,7 +16,7 @@ LOGGED_IN = true
 FireEvent("PLAYER_LOGIN")
 local Ser = LibStub("AceSerializer-3.0")
 local function Msg(t) return Ser:Serialize(t) end
-local B, Cal, MS, R = ns.Board, ns.Calendar, ns.Milestones, ns.Requests
+local B, Cal, R = ns.Board, ns.Calendar, ns.Requests
 ns.settings.sharePosition, ns.settings.shareProfessions = false, false
 -- Bingo (an ordinary member) is the only one online: whoever I ask for copies, it's Bingo.
 INJECT("YNM", Msg({ v = 1, t = "HI", ver = "0.39.1" }), "GUILD", "Bingo Heeler")
@@ -33,15 +33,12 @@ INJECT("YNM", Msg({ v = 1, t = "BRD", o = "Boss Hogg", k = "mgr", mg = { "Bingo 
 Tick(1)
 check(not B.IsManager("Bingo Heeler"), "a forged managers list from an ordinary guildie doesn't make them a manager")
 
--- 2. A forged milestone card and welcome card (they post in guild chat from MY character).
-INJECT("YNM", Msg({ v = 1, t = "BRD", o = "Boss Hogg", k = "ms", id = "x1", ty = "lvl", n = 23, m = "I smell", gc = true, ev = now }),
-    "WHISPER", "Bingo Heeler")
+-- 2. A forged welcome card (it posts in guild chat from MY character).
 INJECT("YNM", Msg({ v = 1, t = "BRD", o = "Boss Hogg", k = "wel", m = "go away", wr = 4, gc = true, on = true, ev = now }),
     "WHISPER", "Bingo Heeler")
 INJECT("YNM", Msg({ v = 1, t = "BRD", o = "Bluey Heeler", k = "info", motd = "fake", text = "", ev = now }), "WHISPER", "Bingo Heeler")
 Tick(1)
-check(#MS.List() == 0, "a forged milestone card is refused")
-check(MS.Store().wel == nil, "a forged welcome card is refused")
+check(B.Store().wel == nil, "a forged welcome card is refused")
 check(not B.Info() or B.Info().motd ~= "fake", "forged guild info (in an officer's name) is refused")
 
 -- 3. Ordinary guildies' own things still pass through anyone: a streamer card.
@@ -58,7 +55,7 @@ B.Ask("Bluey Heeler")
 Tick(1)
 INJECT("YNM", Msg({ v = 1, t = "BRD", o = "Boss Hogg", k = "wel", m = "Welcome!", wr = 4, ev = now }), "WHISPER", "Bluey Heeler")
 Tick(1)
-check(MS.Store().wel and MS.Store().wel.m == "Welcome!", "a manager passing on the guild master's card: counts")
+check(B.Store().wel and B.Store().wel.m == "Welcome!", "a manager passing on the guild master's card: counts")
 
 -- 5. Calendar: an Important event "from an officer", and a "removed by a moderator" mark, from Bingo.
 local store = Cal.Store()
@@ -154,21 +151,6 @@ INJECT("YNM", Msg({ v = 1, t = "EVT", o = "Bluey Heeler", id = 10, x = true, ev 
 Tick(1)
 check(store["Bluey Heeler:10"].x == true and not Cal.IsImportant(store["Bluey Heeler:10"]), "a cancel passed on by a member goes through")
 
--- Titles: done requests naming me as maker, from copies, don't earn the title for firing its card
--- (it can post in guild chat from my character); the posters' own messages do.
-for i, owner in ipairs({ "Chilli Heeler", "Bluey Heeler", "Boss Hogg" }) do
-    INJECT("YNM", Msg({ v = 1, t = "RQ", o = owner, id = 20 + i, it = "Bolt of Silk", n = 1, x = "done", mk = { "Ned Jones" },
-        ev = now }), "WHISPER", "Bingo Heeler")
-end
-Tick(1)
-check(R.Store()["Chilli Heeler:21"] and not R.EarnedByMe(), "made-up done requests in copies don't earn me the title's card")
-for i, owner in ipairs({ "Chilli Heeler", "Bluey Heeler", "Boss Hogg" }) do
-    INJECT("YNM", Msg({ v = 1, t = "RQ", id = 30 + i, it = "Bolt of Silk", n = 1, x = "done", mk = { "Ned Jones" }, ev = now }),
-        "GUILD", owner)
-end
-Tick(1)
-check(R.EarnedByMe(), "the posters' own done requests do")
-
 -- With a manager online, asking an ordinary guildie for the board also asks the manager, for just the
 -- kinds that carry a right (rt): the rest stays spread over everyone.
 FAKE.roster[3][9] = true
@@ -208,19 +190,6 @@ e11 = store["Boss Hogg:11"]
 check(Cal.IsImportant(e11), "a moderator's own copy of the same version confirms them")
 check(e11.rs and e11.rs["Chilli Heeler"] ~= nil, "and the answers with it are kept")
 
--- Titles: a forged boost can't push me past a rival who leads on first-hand records.
-for i = 1, 6 do
-    local owner = ({ "Chilli Heeler", "Bluey Heeler", "Boss Hogg" })[(i - 1) % 3 + 1]
-    INJECT("YNM", Msg({ v = 1, t = "RQ", id = 40 + i, it = "Bolt of Silk", n = 1, x = "done", mk = { "Bingo Heeler" }, ev = now }),
-        "GUILD", owner)
-end
-B.Ask("Bingo Heeler")
-INJECT("YNM", Msg({ v = 1, t = "RQ", o = "Chilli Heeler", id = 24, it = "Bolt of Silk", n = 1, x = "done", mk = { "Ned Jones" },
-    ev = now }), "WHISPER", "Bingo Heeler")
-Tick(61)
-check(R.CraftyBugger() == "Ned Jones" and not R.EarnedByMe(),
-    "forged copies make me top on everything held, but not on first-hand records: no card (" .. tostring(R.CraftyBugger()) .. ")")
-
 -- 9. Third review (15 Dec).
 -- A leader named only in a member's copy can't send the lineup.
 local e8b = store["Bluey Heeler:8"]
@@ -250,13 +219,6 @@ INJECT("YNM", Msg({ v = 1, t = "EVM", o = "Chilli Heeler", id = 13, ti = "Chilli
     "GUILD", "Bluey Heeler")
 Tick(1)
 check(Cal.IsImportant(store["Chilli Heeler:13"]), "a moderator's edit confirms them")
--- A forged copy can't take a rival's first-hand points away (it can only add a later version).
-B.Ask("Bingo Heeler")
-INJECT("YNM", Msg({ v = 1, t = "RQ", o = "Chilli Heeler", id = 41, it = "Bolt of Silk", n = 1, x = "cancel", ev = now + 50 }),
-    "WHISPER", "Bingo Heeler")
-Tick(61)
-check(R.Store()["Chilli Heeler:41"].x == "cancel" and R.Store()["Chilli Heeler:41"].fhMk ~= nil and not R.EarnedByMe(),
-    "a forged later copy doesn't erase the poster's first-hand makers")
 -- A Streamers moderator's change, from a moderator's copy, stands against the owner's old card.
 B.Ask("Bluey Heeler")
 INJECT("YNM", Msg({ v = 1, t = "BRD", o = "Chilli Heeler", k = "strm", x = true, mb = "Bluey Heeler", ev = now + 30 }),

@@ -2,7 +2,7 @@
 --   * Nothing is saved under a made-up character ("?") when the game fires events before log-in.
 --   * A first Yeah to sharing professions sends the recipe list.
 --   * A request heard as a copy keeps when it was posted.
---   * Milestone pop-ups: at most 3 a minute from one guildie.
+--   * Guild pop-ups (MSF): at most 3 a minute from one guildie.
 --   * "Welcome posted" only counts from someone who may post the welcome.
 --   * Posts on questions we haven't heard of: at most MAX_STUBS waiting, and they never push real cards out.
 --   * The all-clans column scrolls when there are more clans than fit.
@@ -53,10 +53,10 @@ Tick(1)
 local rq = ns.Requests.Store()["Bluey Heeler:7"]
 check(rq and rq.at == now - 2 * 86400, "a request keeps when it was posted (" .. tostring(rq and rq.at) .. ")")
 
--- Milestone pop-ups: 3 a minute from one guildie, then quiet; a minute later, fine again.
+-- Guild pop-ups: 3 a minute from one guildie, then quiet; a minute later, fine again.
 local pops = 0
-local realShow = ns.Milestones.ShowPop
-ns.Milestones.ShowPop = function(...) pops = pops + 1 end
+local realShow = ns.GuildWelcome.ShowPop
+ns.GuildWelcome.ShowPop = function(...) pops = pops + 1 end
 for _ = 1, 6 do INJECT("YNM", Msg({ t = "MSF", m = "Bingo hit 20!" }), "GUILD", "Bingo Heeler") end
 Tick(1)
 check(pops == 3, "pop-ups: 3 a minute from one guildie (" .. pops .. ")")
@@ -65,21 +65,21 @@ check(pops == 4, "another guildie's still shows")
 Tick(61)
 INJECT("YNM", Msg({ t = "MSF", m = "Bingo hit 21!" }), "GUILD", "Bingo Heeler"); Tick(1)
 check(pops == 5, "a minute later, fine again")
-ns.Milestones.ShowPop = realShow
+ns.GuildWelcome.ShowPop = realShow
 
 -- "Welcome posted": only from someone who may post it (rank index <= wr; wr is 1 by default).
 local posted = 0
-local realPost = ns.Milestones.PostWelcome
-ns.Milestones.PostWelcome = function() posted = posted + 1 end
-check(ns.Milestones.SetWelcome({ m = "Welcome {name}!", on = true, gc = true, wr = 1 }), "welcome on, officers and up")
+local realPost = ns.GuildWelcome.PostFor
+ns.GuildWelcome.PostFor = function() posted = posted + 1 end
+check(ns.GuildWelcome.Set({ m = "Welcome {name}!", on = true, gc = true, wr = 1 }), "welcome on, officers and up")
 Tick(1)
 INJECT("YNM", Msg({ t = "MSW", n = "Newbie One" }), "GUILD", "Bingo Heeler"); Tick(1)     -- a Member: ignored
-ns.Milestones.OnJoin("Newbie One"); Tick(5)
+ns.GuildWelcome.OnJoin("Newbie One"); Tick(5)
 check(posted == 1, "a Member's 'welcome posted' doesn't stop the welcome")
 INJECT("YNM", Msg({ t = "MSW", n = "Newbie Two" }), "GUILD", "Bluey Heeler"); Tick(1)     -- an Officer: counts
-ns.Milestones.OnJoin("Newbie Two"); Tick(5)
+ns.GuildWelcome.OnJoin("Newbie Two"); Tick(5)
 check(posted == 1, "an Officer's 'welcome posted' does")
-ns.Milestones.PostWelcome = realPost
+ns.GuildWelcome.PostFor = realPost
 
 -- Posts on questions nobody has heard of: at most 200 wait; they never push real cards out.
 local store = ns.Questions.Store()

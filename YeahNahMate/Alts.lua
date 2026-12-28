@@ -1,5 +1,5 @@
--- Alt links (0.12.0): a guildie's characters are linked automatically, so points and titles
--- (Lore Master, Crafty Bugger) go to the person, not the character they happened to be on.
+-- Alt links (0.12.0): a guildie's characters are linked automatically, so tooltips name
+-- the main, and recruits are counted by person, not by character (Recruit.lua).
 --
 -- How it knows: the addon's saved data is per WoW account, and every character that ran the addon
 -- has an entry in it (ns.db.chars). So each character knows the account's other characters.
@@ -30,12 +30,12 @@ function Alts.Store()
     return g.alts
 end
 
-local cache, fhCache = nil, nil
+local cache = nil
 local function Changed()
-    cache, fhCache = nil, nil
+    cache = nil
     ns.Fire("ALTS")
 end
-ns.Listen("ROSTER", function() cache, fhCache = nil, nil end)
+ns.Listen("ROSTER", function() cache = nil end)
 
 local function Member(name) return name == ns.me or ns.Guild.IsMember(name) end
 
@@ -51,15 +51,8 @@ end
 -- Every linked group: name -> the person's main, and main -> all their characters (sorted).
 -- The main is the one the newest record names (all of one account's records name the same one,
 -- unless one is out of date); if none names a character in the group, the first name.
--- firstHand: only records heard from their own character (and mine), not copies: for anything a copy
--- mustn't be able to tip (the title cards, which can post in guild chat; reported 15 Dec).
-local function Build(firstHand)
-    local all = Alts.Store() or {}
-    local store = all
-    if firstHand then
-        store = {}
-        for name, r in pairs(all) do if r.direct or name == ns.me then store[name] = r end end
-    end
+local function Build()
+    local store = Alts.Store() or {}
     local person, groups = {}, {}
     local names = {}
     for name in pairs(store) do if Member(name) then names[#names + 1] = name end end
@@ -96,18 +89,8 @@ local function Build(firstHand)
             end
         end
     end
-    if firstHand then
-        fhCache = { person = person, groups = groups }
-        return fhCache
-    end
     cache = { person = person, groups = groups }
     return cache
-end
-
--- The person behind a character, from links heard first-hand only (see Build).
-function Alts.FirstHandPerson(name)
-    if not name then return name end
-    return (fhCache or Build(true)).person[name] or name
 end
 
 -- The person behind a character: their main's name (the character's own name if not linked).

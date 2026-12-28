@@ -11,7 +11,8 @@ local POP_KINDS = {
     { "group", "SET_POP_GROUP" }, { "signup", "SET_POP_SIGNUP" },
     { "request", "SET_POP_REQUEST" }, { "claim", "SET_POP_CLAIM" },
     { "gather", "SET_POP_GATHER" }, { "answer", "SET_POP_ANSWER" },
-    { "qanswer", "SET_POP_QANSWER" }, { "milestone", "SET_POP_MILESTONE" },
+    -- "milestone": the guild's welcomes (it covered milestones too, before 0.41.0; the name keeps old choices).
+    { "qanswer", "SET_POP_QANSWER" }, { "milestone", "SET_POP_WELCOME" },
 }
 UI.POP_KINDS = POP_KINDS
 
@@ -142,10 +143,10 @@ local function BuildGeneral(p, g)
         Changed()
     end), L.SET_LFG_MARKS, L.SET_LFG_MARKS_TIP)
 
-    -- Guild chat: my own milestone lines, on unless I untick it.
+    -- Guild chat: the welcomes I post, on unless I untick it.
     Header(g, L.SET_CHAT_HEAD, 386, -158, 350)
-    p.msPost = UI.Check(g, L.SET_MS_POST, 386, -180, not s.msNoPost, function(on) s.msNoPost = (not on) or nil; Changed() end)
-    Tip(p.msPost, L.SET_MS_POST, L.SET_MS_POST_TIP)
+    p.welPost = UI.Check(g, L.SET_WEL_POST, 386, -180, not s.msNoPost, function(on) s.msNoPost = (not on) or nil; Changed() end)
+    Tip(p.welPost, L.SET_WEL_POST, L.SET_WEL_POST_TIP)
     -- How much memory the addon uses (a guildie asked). Only our own addon, only when Settings opens.
     -- Under the right column, two lines' room so the note after the number isn't cut off.
     p.memory = Text(g, "", "GameFontHighlightSmall", 390, -222, 346)
@@ -440,7 +441,7 @@ local function Refresh(p)
     for kind, c in pairs(p.pops) do c:SetChecked(s.pop[kind] ~= false) end
     p.sound:SetChecked(s.popupSound)
     p.remind:SetChecked(s.remind)
-    p.msPost:SetChecked(not s.msNoPost)
+    p.welPost:SetChecked(not s.msNoPost)
     p.profNotAsked:SetText(s.shareProfessions == nil and L.SHARE_NOT_ASKED or "")
     if p.recruitMsg and not p.recruitMsg:HasFocus() then
         p.recruitMsg:SetText(ns.Recruit.Message())

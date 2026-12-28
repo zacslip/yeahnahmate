@@ -80,7 +80,7 @@ local function Build(p)
     p.nextNone:SetWordWrap(true)
     p.nextNone:SetHeight(30)
     p.nextNone:SetJustifyV("TOP")
-    -- Ask the Guild: open questions and the Lore Master; click for the Ask tab.
+    -- Ask the Guild: open questions; click for the Ask tab.
     p.ask = UI.Row(p, 462, -350, 274, 24)
     p.ask.text = Text(p.ask, "", "GameFontHighlightSmall", 6, -6, 262)
     p.ask:SetScript("OnClick", function() UI.ShowQuestions("open") end)
@@ -144,13 +144,11 @@ local function Refresh(p)
     p.live:SetShown(#live > 0)
 
     local Q = ns.Questions
-    local nOpen, lore = Q.OpenCount(), Q.LoreMaster()
+    local nOpen = Q.OpenCount()
     local waiting = Q.MyWaiting()
     local line = (nOpen > 0 and ns.GOLD or "") .. string.format(L.HOME_QUESTIONS, nOpen) .. (nOpen > 0 and "|r" or "")
     if waiting > 0 then
         line = line .. "  " .. ns.GOLD .. string.format(L.HOME_Q_WAITING, waiting) .. "|r"
-    elseif lore then
-        line = line .. "  " .. ns.GREY .. L.LORE_MASTER .. ":|r " .. (lore:match("^%S+") or lore) .. " " .. UI.LORE_ICON
     end
     p.ask.text:SetText(line .. ns.GREY .. "  »|r")
     p.ask.stripe:SetColorTexture(1, 1, 1, 0.04)

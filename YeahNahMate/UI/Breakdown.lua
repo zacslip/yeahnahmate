@@ -104,7 +104,7 @@ local function Build(p)
     local g = Box(p, 374, -222, 362, 188)
     Title(g, L.BD_GLANCE)
     p.glance = {}
-    for i = 1, 6 do p.glance[i] = Text(g, "", "GameFontHighlight", 12, -28 - (i - 1) * 16.5, 338) end
+    for i = 1, 5 do p.glance[i] = Text(g, "", "GameFontHighlight", 12, -28 - (i - 1) * 16.5, 338) end
     p.ranks = Text(g, "", "GameFontHighlightSmall", 12, -128, 338)
     p.ranks:SetWordWrap(true)
     p.ranks:SetHeight(28)
@@ -172,9 +172,6 @@ local function Refresh(p)
     p.glance[3]:SetText(string.format(L.BD_ADDON, d.addon, d.shared))
     p.glance[4]:SetText(string.format(L.BD_ROLES, d.tanks, d.healers))
     p.glance[5]:SetText(d.top > 0 and string.format(L.BD_TOP, d.top, d.topN) or "")
-    local lore = ns.Questions.LoreMaster()
-    p.glance[6]:SetText(lore and (L.LORE_MASTER .. ": " .. (lore:match("^%S+") or lore) .. " " .. UI.LORE_ICON
-        .. ns.GREY .. "  " .. string.format(L.Q_POINTS, ns.Questions.Points(lore)) .. "|r") or "")
     local ranks = {}
     for _, r in ipairs(d.ranks) do ranks[#ranks + 1] = r.name .. " " .. ns.GREY .. r.n .. "|r" end
     p.ranks:SetText(ns.GOLD .. L.BD_RANKS .. "|r " .. table.concat(ranks, ", "))

@@ -161,7 +161,7 @@ function E.Keys()
 end
 
 ---------------------------------------------------------------------------------------------------
--- Mounts and riding: for my race and class. Forever's own riding spells (as in Milestones.lua).
+-- Mounts and riding: for my race and class. Forever's own riding spells.
 
 local APPRENTICE = { 33388, 824, 825, 826, 828, 10861, 10906, 10907, 18995, 1285849 }
 local JOURNEYMAN = 33391

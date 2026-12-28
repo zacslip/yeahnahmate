@@ -1,6 +1,6 @@
--- Alt links and the Crafty Bugger (0.12.0, 12 Nov 2026). A guildie's characters on one WoW account
+-- Alt links and who made it (0.12.0, 12 Nov 2026). A guildie's characters on one WoW account
 -- link up by themselves (each character says which others are its own; a link counts only when both
--- say so), and points (Lore Master, Crafty Bugger) go to the person.
+-- say so).
 math.randomseed(47)
 -- This account has played Bandit Heeler (in the guild) and Old Toon (not in it) before.
 YeahNahMateDB = { chars = { ["Bandit Heeler"] = {}, ["Old Toon"] = {} } }
@@ -111,37 +111,6 @@ check(mineMsg and banditMsg and mineMsg._target == "Chilli Heeler", "asked, I wh
 local v = ns.Sync.Versions("alts", "Bingo Heeler")
 check(#v == 1 and v[1] == now + 5, "Sync counts each guildie's record")
 
--- Lore Master: points go to the person ---------------------------------------------------------------
-local function Done(owner, id, hp, daysAgo)
-    local at = now - daysAgo * 86400
-    Say(owner, { t = "QQ", id = id, tx = "Q" .. id, tp = "other", u = at + 3600, at = at, ev = at + 60, x = "done", hp = hp })
-end
-Done("Chilli Heeler", 200, { "Bluey Heeler" }, 5)
-Done("Chilli Heeler", 201, { "Bingo Heeler" }, 4)
-Done("Chilli Heeler", 202, { "Bluey Heeler", "Bingo Heeler" }, 3)       -- one person: one point
-Done("Bluey Heeler", 203, { "Bingo Heeler" }, 2)                        -- your own alt: no point
-Tick(1)
-check(Q.Points("Bluey Heeler") == 3 and Q.Points("Bingo Heeler") == 3, "both characters' answers count for the person (3, not 4 or 5)", Q.Points("Bluey Heeler"))
-check(Q.LoreMaster() == "Bingo Heeler" and Q.IsLoreMaster("Bluey Heeler"), "the Lore Master is the person (named by their main)")
-check(UI.Badges("Bluey Heeler"):find("Book", 1, true) and UI.Badges("Bingo Heeler"):find("Book", 1, true), "the book shows on both characters")
-
--- The Crafty Bugger --------------------------------------------------------------------------------
-local function Made(owner, id, mk, daysAgo)
-    local at = now - daysAgo * 86400
-    Say(owner, { t = "RQ", id = id, it = "Thing " .. id, n = 1, note = "", u = at + 86400, at = at, ev = at })
-    Say(owner, { t = "RQ", id = id, ev = at + 60, x = "done", mk = mk })
-end
-Made("Chilli Heeler", 300, { "Bluey Heeler" }, 5)
-Made("Chilli Heeler", 301, { "Bingo Heeler" }, 4)
-Made("Chilli Heeler", 302, { "Bluey Heeler" }, 3)
-Made("Bluey Heeler", 303, { "Bingo Heeler" }, 2)                        -- made for your own alt: no point
-Made("Chilli Heeler", 304, { "Chilli Heeler" }, 2)                      -- yourself: not even kept
-Tick(1)
-check(R.Points("Bluey Heeler") == 3 and R.CraftyBugger() == "Bingo Heeler", "3 made between Bluey and Bingo: Crafty Bugger", R.Points("Bluey Heeler"))
-check(R.IsCraftyBugger("Bluey Heeler") and UI.Badges("Bluey Heeler"):find("Wrench", 1, true), "the wrench shows on both characters")
-check(R.Store()["Chilli Heeler:304"].mk == nil, "nobody makes their own request")
-check(not R.IsCraftyBugger("Chilli Heeler") and R.Points("Chilli Heeler") == 0, "Chilli has none")
-
 -- My requests: one guildie on it is named automatically; with two, I tick who made it.
 local k1 = R.Post(nil, "Linen Bag", 1, "")
 Say("Chilli Heeler", { t = "CL", o = "Ned Jones", id = R.Store()[k1].id })
@@ -180,18 +149,6 @@ UI.Dirty(); Tick(1)
 fin = Sent(before, "RQ")
 check(#fin == 1 and fin[1].mk and #fin[1].mk == 1 and fin[1].mk[1] == "Bluey Heeler" and page.picking == nil,
     "Done again sends who was ticked")
-check(R.Points("Bluey Heeler") == 4, "Bluey's person gets the point", R.Points("Bluey Heeler"))
-
--- The Crafty Bugger box in the sidebar, and its title on the Legends tab.
-UI.ShowLegend("crafty")
-UI.Dirty(); Tick(1)
-local leg
-for _, o in ipairs(CREATED) do if o.titles and o.titleCards then leg = o end end
-check(leg:IsShown() and leg.titles[leg.pick].key == "crafty" and leg.who:GetText():find("Bingo Heeler", 1, true),
-    "clicking it opens Legends at the Crafty Bugger")
-check(leg.rows[1].name:GetText():find("+1 alts", 1, true), "and says they have an alt")
-UI.Open("professions")
-UI.Dirty(); Tick(1)
 
 -- History says who made it.
 page.pickView(3)
@@ -229,8 +186,8 @@ local lines = {}
 GameTooltip.AddLine = function(_, t) lines[#lines + 1] = t end
 UI.MemberTooltip(UIParent, ns.Guild.Get("Bluey Heeler"))
 local tip = table.concat(lines, "\n")
-check(tip:find("Alt of Bingo Heeler", 1, true) and tip:find(ns.L.CRAFTY_BUGGER, 1, true) and tip:find(ns.L.LORE_MASTER, 1, true),
-    "Bluey's tooltip: alt of Bingo, both titles")
+check(tip:find("Alt of Bingo Heeler", 1, true),
+    "Bluey's tooltip: alt of Bingo")
 lines = {}
 UI.MemberTooltip(UIParent, ns.Guild.Get("Bingo Heeler"))
 check(table.concat(lines, "\n"):find("Alts: Bluey Heeler", 1, true), "Bingo's tooltip lists the alts")

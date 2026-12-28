@@ -642,18 +642,6 @@ function UI.LineGraph(parent, x, y, w, h)
 end
 
 -- A guildmate's name in their class colour (grey when offline).
--- After the Lore Master's name, a book (Ask the Guild: most answers that helped, last 30 days);
--- after the Crafty Bugger's, a wrench (most craft requests made, last 30 days). On all of that
--- person's characters (Alts.lua).
-UI.LORE_ICON = "|TInterface\\Icons\\INV_Misc_Book_09:12:12|t"
-UI.CRAFTY_ICON = "|TInterface\\Icons\\INV_Misc_Wrench_01:12:12|t"
-function UI.Badges(name)
-    local s = ""
-    if ns.Questions and ns.Questions.IsLoreMaster(name) then s = s .. " " .. UI.LORE_ICON end
-    if ns.Requests and ns.Requests.IsCraftyBugger(name) then s = s .. " " .. UI.CRAFTY_ICON end
-    return s
-end
-
 -- Rank markers: a gold crown for the guild master, a silver one for the rank under them, and
 -- a shield for any other rank the guild master lets edit the guild info (Board.lua's officers).
 -- The game's own group icons, which every client has.
@@ -670,7 +658,7 @@ function UI.ModRemove(parent, x, y, key, onRemove, w)
     b:SetScript("OnClick", function(self)
         local k = key()
         if not k then return end
-        if self.armed ~= k then self.armed = k; self:SetText(L.MS_SURE); return end
+        if self.armed ~= k then self.armed = k; self:SetText(L.SURE); return end
         self.armed = nil
         self:SetText(L.MOD_REMOVE)
         onRemove(k)
@@ -685,7 +673,7 @@ function UI.ModRemove(parent, x, y, key, onRemove, w)
     b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
     function b.Sync(on)
         if b.armed ~= nil and b.armed ~= key() then b.armed = nil end
-        b:SetText(b.armed and L.MS_SURE or L.MOD_REMOVE)
+        b:SetText(b.armed and L.SURE or L.MOD_REMOVE)
         b:SetShown(on and true or false)
     end
     return b
@@ -702,8 +690,8 @@ function UI.RankIcon(m)
 end
 
 function UI.Name(m, offlineGrey)
-    if offlineGrey and not m.online then return ns.GREY .. m.name .. "|r" .. UI.Badges(m.name) end
-    return "|c" .. ns.ClassHex(m.class) .. m.name .. "|r" .. UI.Badges(m.name)
+    if offlineGrey and not m.online then return ns.GREY .. m.name .. "|r" end
+    return "|c" .. ns.ClassHex(m.class) .. m.name .. "|r"
 end
 
 -- The tooltip for a guildmate (roster rows, Home rows).
@@ -735,12 +723,6 @@ function UI.MemberTooltip(owner, m)
                 if #names > 0 then GameTooltip:AddLine(string.format(L.MODERATES, table.concat(names, ", ")), 0.6, 0.6, 0.6, true) end
             end
         end
-    end
-    if ns.Questions and ns.Questions.IsLoreMaster(m.name) then
-        GameTooltip:AddLine(UI.LORE_ICON .. " " .. L.LORE_MASTER, 1, 0.82, 0)
-    end
-    if ns.Requests and ns.Requests.IsCraftyBugger(m.name) then
-        GameTooltip:AddLine(UI.CRAFTY_ICON .. " " .. L.CRAFTY_BUGGER, 1, 0.82, 0)
     end
     if ns.Clans then
         local race, roles = ns.Clans.Race(m.name), ns.Clans.Roles(m.name)

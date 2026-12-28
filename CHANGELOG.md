@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Removed: the Legends tab, with the Lore Master and Crafty Bugger titles and their icons next to names. Ask still shows whose answers helped, and craft requests still show who made it.
+- Removed: milestone cards (guild chat shout-outs for levels, professions, riding, legendaries and titles). Cards your guild made are deleted. Guildies on older versions can still post theirs until they update.
+- The welcome message for new members works as before. Its two switches in Settings are now called "Welcomes for new guildies" and "Post welcomes from my character", and keep what you picked.
+
 ## 0.40.2
 
 - Fixed: an "integer overflow" error for some players when opening the game's profession window, which could leave our tab there missing or half drawn. A picture the game won't let us copy is now skipped. The same goes for our tab on the Looking For Group window.

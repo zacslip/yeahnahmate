@@ -358,7 +358,7 @@ ITEM_QUALITY_COLORS = { [2] = { hex = "|cff1eff00" } }
 function GetProfessions() return 1, 2 end
 function GetProfessionInfo(i)
     local line = FAKE.professions[i]
-    -- FAKE.profNames / FAKE.profRanks (by index) for the milestone tests; otherwise "Prof <line>" at 50.
+    -- FAKE.profNames / FAKE.profRanks (by index) for tests; otherwise "Prof <line>" at 50.
     if line then return (FAKE.profNames and FAKE.profNames[i]) or ("Prof " .. line), 0, (FAKE.profRanks and FAKE.profRanks[i]) or 50, 150, 0, 0, line end
 end
 function IsSpellKnown(id) return FAKE.spells ~= nil and FAKE.spells[id] == true end

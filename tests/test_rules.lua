@@ -73,13 +73,6 @@ for _, f in ipairs(files) do
         if select(2, code:gsub("pcall%(send, ", "")) ~= 1 or not code:find('pcall(send, text, "WHISPER"', 1, true) then
             check(false, f .. " must send only as WHISPER through its one Send()"); bad = bad + 1
         end
-    elseif f:match("/Probe%.lua$") then
-        -- The milestones probe: /ynm dev msprobe chat posts one GUILD test line from a timer,
-        -- only when the developer types it. Nothing else in the probe sends chat.
-        local n = select(2, bare:gsub("SendChatMessage", ""))
-        if n > 2 or not code:find('L.MSPROBE_CHAT_LINE, "GUILD"', 1, true) then
-            check(false, f .. ": the probe may only send its one GUILD test line"); bad = bad + 1
-        end
     elseif f:match("/ClanRoll%.lua$") and not f:find("/UI/", 1, true) then
         -- The clan roll: party/raid lines only through ToGroup() (Start and Announce are clicks; Roll
         -- over is the one no-click line, once per roll), the winner whisper from Announce's click, and
@@ -117,13 +110,13 @@ for _, f in ipairs(files) do
             or code:find('"GUILD"', 1, true) or code:find('"SAY"', 1, true) or code:find('"YELL"', 1, true) then
             check(false, f .. ": the roll probe may only send its party/raid test lines and one whisper"); bad = bad + 1
         end
-    elseif f:match("/Milestones%.lua$") then
-        -- Milestone and welcome posts are the one no-click guild chat line. Only through
-        -- Post(), only "GUILD", and every line starts with the [Yeah Nah Mate] tag (MS.Fire).
+    elseif f:match("/GuildWelcome%.lua$") then
+        -- Welcome posts are the one no-click guild chat line. Only through
+        -- Post(), only "GUILD", and every line starts with the [Yeah Nah Mate] tag (PostFor).
         local n = select(2, bare:gsub("SendChatMessage", ""))
-        if n > 2 or not code:find('pcall(send, text, "GUILD")', 1, true) or select(2, code:gsub("Post%(line%)", "")) ~= 2
-            or select(2, code:gsub("local line = ns%.CutBytes%(MS%.TAG %.%. filled, CHAT_MAX%)", "")) ~= 2 then
-            check(false, f .. ": milestones may only post tagged GUILD lines through Post()"); bad = bad + 1
+        if n > 2 or not code:find('pcall(send, text, "GUILD")', 1, true) or select(2, code:gsub("Post%(line%)", "")) ~= 1
+            or select(2, code:gsub("local line = ns%.CutBytes%(W%.TAG %.%. filled, CHAT_MAX%)", "")) ~= 1 then
+            check(false, f .. ": the welcome may only post tagged GUILD lines through Post()"); bad = bad + 1
         end
     elseif bare:find("SendChatMessage", 1, true) then
         check(false, f .. " uses SendChatMessage: only the whisper box may, after the player's own click"); bad = bad + 1

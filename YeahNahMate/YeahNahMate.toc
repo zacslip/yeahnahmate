@@ -44,7 +44,7 @@ Data\LevelExtras.lua
 Calendar.lua
 Gather.lua
 Board.lua
-Milestones.lua
+GuildWelcome.lua
 Clans.lua
 ClanMeet.lua
 ClanChallenge.lua
@@ -82,7 +82,6 @@ UI\Nameplates.lua
 UI\Professions.lua
 UI\Ask.lua
 UI\Shopping.lua
-UI\Legends.lua
 UI\Dungeons.lua
 UI\Toast.lua
 UI\QAlert.lua
@@ -91,7 +90,7 @@ UI\Place.lua
 UI\Calendar.lua
 UI\Streamers.lua
 UI\Info.lua
-UI\GMMilestones.lua
+UI\GMWelcome.lua
 UI\GM.lua
 UI\Settings.lua
 UI\Leveling.lua

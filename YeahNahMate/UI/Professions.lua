@@ -4,7 +4,7 @@
 -- ("who can make...", in sections by type or by profession: each recipe's level and a tick whose tooltip lists its crafters; Ask opens our
 -- whisper box prefilled, Request posts a craft request, Shopping adds it to the shopping list, UI/Shopping.lua), Requests
 -- (crafters say "I'll make it", the poster marks it done and, when several were on it, ticks who
--- made it) or History. The Crafty Bugger's top 10 is on the Legends tab.
+-- made it) or History.
 local ADDON, ns = ...
 local L = ns.L
 local UI = ns.UI
@@ -63,7 +63,7 @@ local function BuildSide(p)
         p.OpenForm({ item = "" })
     end, 34)
     if p.newBtn.SetNormalFontObject and GameFontNormalLarge then p.newBtn:SetNormalFontObject(GameFontNormalLarge) end
-    -- The views as cards (like the Dungeons tab). The Crafty Bugger lives on the Legends tab.
+    -- The views as cards (like the Dungeons tab).
     local icons = { "Interface\\Icons\\INV_Misc_Book_09", "Interface\\Icons\\INV_Misc_Note_01", "Interface\\Icons\\INV_Misc_PocketWatch_01" }
     p.viewCards = {}
     for i, name in ipairs(VIEW_NAMES) do
@@ -526,7 +526,7 @@ local function BuildRequests(p)
         c.when = Text(c, "", "GameFontDisableSmall", 378, -9, 164, "RIGHT")
         c.who = Text(c, "", "GameFontHighlightSmall", 10, -25, 532)
         c.status = Text(c, "", "GameFontHighlightSmall", 10, -41, 300)
-        -- Done: with two or more on it, first tick who made it (the Crafty Bugger's points).
+        -- Done: with two or more on it, first tick who made it (History says so).
         c.done = Button(c, L.DONE, 64, 402, -34, function()
             if not c.key then return end
             local pick = p.picking

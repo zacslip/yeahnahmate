@@ -360,7 +360,7 @@ ns.DEFAULTS = {
             gather = true,      -- a gathering started for an event I'm going to
             answer = true,      -- someone's going to my event
             qanswer = true,     -- an answer to my question, a reply to my answer (Questions.lua)
-            milestone = true,   -- a guildie's milestone (Milestones.lua)
+            milestone = true,   -- the guild's welcome for a new guildie (GuildWelcome.lua; the name is from its milestone days)
         },
         popupSound = true,
         remind = true,          -- reminder 15 minutes before events I'm going to

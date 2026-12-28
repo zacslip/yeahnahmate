@@ -1,7 +1,5 @@
--- Ask the Guild 8b + 8c: points and the Lore Master (30 days rolling, at least 3, a tie goes to whoever
--- got there first), the Ask button on the left, the Lore Master view, the book by the name, the small
--- opt-in alert for new questions (combat, instances, +N more, fade, click, right-click, drag) and the
--- Home line.
+-- Ask the Guild: the Ask button on the left, who helped on a finished card, the small opt-in alert for new
+-- questions (combat, instances, +N more, fade, click, right-click, drag) and the Home line.
 math.randomseed(21)
 YeahNahMateDB = nil
 local ns = LoadAddon("YeahNahMate", "YeahNahMate")
@@ -24,65 +22,17 @@ local function Done(asker, id, daysAgo, helpers)
         ev = now - daysAgo * 86400, x = "done", hp = helpers }), "GUILD", asker)
 end
 
-check(Q.LoreMaster() == nil and #Q.Top() == 0, "no points, no Lore Master")
 Done("Bluey Heeler", 1, 20, { "Chilli Heeler" })
-Done("Bingo Heeler", 2, 18, { "Chilli Heeler", "Bandit Heeler" })
-Tick(1)
-check(Q.Points("Chilli Heeler") == 2 and Q.Points("Bandit Heeler") == 1, "a point per card where the asker ticked you")
-check(Q.LoreMaster() == nil, "2 points isn't enough for Lore Master")
-Done("Bandit Heeler", 3, 10, { "Chilli Heeler", "Bandit Heeler" })    -- can't tick yourself
-Tick(1)
-check(Q.Points("Bandit Heeler") == 1, "the asker ticking themselves counts for nothing")
-check(Q.LoreMaster() == "Chilli Heeler", "3 points: Chilli is the Lore Master")
-
--- Bandit catches up to 3: a tie, Chilli got there first.
-Done("Bluey Heeler", 4, 5, { "Bandit Heeler" })
-Done("Bingo Heeler", 5, 4, { "Bandit Heeler" })
-Tick(1)
-check(Q.Points("Bandit Heeler") == 3 and Q.LoreMaster() == "Chilli Heeler", "a tie goes to whoever got there first")
-Done("Chilli Heeler", 6, 3, { "Bandit Heeler" })
-Tick(1)
-check(Q.LoreMaster() == "Bandit Heeler", "4 points beats 3")
-local top = Q.Top(10)
-check(#top == 2 and top[1].name == "Bandit Heeler" and top[2].name == "Chilli Heeler", "the top list, most first")
-
--- Open, taken-down and stranger cards don't count; non-members' points don't either.
 INJECT("YNM", Msg({ v = 1, t = "QQ", id = 7, tx = "still open", tp = "other", u = now + 3600, at = now, ev = now }), "GUILD", "Bluey Heeler")
-Done("Random Stranger", 8, 1, { "Chilli Heeler" })
 Tick(1)
-check(Q.Points("Chilli Heeler") == 3, "open cards and strangers' cards don't count")
+check(Q.Helpers(Q.Get("Bluey Heeler:1"))[1] == "Chilli Heeler", "a finished card says whose answer helped")
 
--- 30 days, rolling: Chilli's oldest card (20 days) drops off after 11 more days.
-Tick(11 * 86400, 3600)
-check(Q.Points("Chilli Heeler") == 2, "points older than 30 days drop off")
-check(Q.LoreMaster() == "Bandit Heeler", "Bandit still has 4")
-now = GetServerTime()
-
--- The book next to the Lore Master's name, and in the member tooltip.
-local m = ns.Guild.Get("Bandit Heeler")
-check(m and ns.UI.Name(m):find("INV_Misc_Book_09", 1, true), "the Lore Master's name has a book")
-check(not ns.UI.Name(ns.Guild.Get("Chilli Heeler")):find("INV_Misc_Book", 1, true), "nobody else's does")
-
--- The Ask tab: Ask a question on the left; the Lore Master box opens the Legends tab.
+-- The Ask tab: Ask a question on the left, the cards on the right.
 ns.UI.Open("ask")
 Tick(1)
 local page
 for _, o in ipairs(CREATED) do if o.listView and o.viewCards and o.browse then page = o end end
-check(page ~= nil and page.browse:IsShown(), "the Ask tab opens on the cards")
-check(page.lore == nil, "no Lore Master card on Ask (it's on Legends)")
-ns.UI.ShowLegend("lore")
-Tick(1)
-local t
-for _, o in ipairs(CREATED) do if o.titles and o.titleCards then t = o end end
-check(t and t:IsShown() and t.titles[t.pick].key == "lore" and not page:IsShown(), "Legends at the Lore Master")
-check(t.who:GetText():find("Bandit", 1, true) and t.rows[1].name:GetText():find("Bandit", 1, true)
-    and t.rows[1].num:GetText():find("4") and t.rows[2]:IsShown() and not t.rows[3]:IsShown(), "the top list shows")
-check(t.mine:GetText():find("0"), "my own points")
-check(t.titleCards[1].text:GetText() == "Bandit" and not t.titleCards[1].green:IsShown(), "the Legends card names the holder (not green: not mine)")
-ns.UI.Open("ask")
-page.pickView(1)
-Tick(1)
-check(page.browse:IsShown() and page.askBtn:IsShown(), "back to the cards; Ask a question is there")
+check(page ~= nil and page.browse:IsShown() and page.askBtn:IsShown(), "the Ask tab opens on the cards; Ask a question is there")
 
 -- 8c: the alert. Off until ticked.
 check(ns.settings.qAlert == false and page.alertMe.text:GetText():find("Off", 1, true), "the alert card says off until clicked")
@@ -168,23 +118,15 @@ page.alertMe:Click()
 Tick(1)
 check(not ns.QAlert.IsShown() and ns.settings.qAlert == false, "unticking hides it")
 
--- Home: open questions and the Lore Master, click for the Ask tab.
+-- Home: open questions, click for the Ask tab.
 ns.UI.Open("home")
 Tick(1)
 local home
 for _, o in ipairs(CREATED) do if o.ask and o.live and o.near then home = o end end
-check(home and home.ask:IsShown() and home.ask.text:GetText():find("Open questions", 1, true)
-    and home.ask.text:GetText():find("Bandit", 1, true), "Home: open questions and the Lore Master")
+check(home and home.ask:IsShown() and home.ask.text:GetText():find("Open questions", 1, true), "Home: open questions")
 home.ask:Click()
 Tick(1)
 check(page.listView:IsShown() and page.view == "open", "the Home line opens the Ask tab at Open")
-
--- The guild breakdown names the Lore Master.
-ns.UI.Open("breakdown")
-Tick(1)
-local bd
-for _, o in ipairs(CREATED) do if o.glance and o.classRows then bd = o end end
-check(bd and bd.glance[6]:GetText():find("Bandit", 1, true), "the guild breakdown names the Lore Master")
 
 -- The layout (the row of buttons was a wall): Ask a question at the top of a sidebar, the views
 -- as rows with counts, one Topic button with a menu.
@@ -228,15 +170,13 @@ Tick(1)
 check(Q.State(Q.Get(myKey)) == "done" and #Q.Helpers(Q.Get(myKey)) == 0, "resolved, nobody to credit")
 check(#Q.List("answered", nil, "Thousand Needles") == 1, "it's in Resolved")
 
--- Sim mode: Davo is the fake Lore Master; a minute in, Macca asks (the alert, if ticked).
+-- Sim mode: a minute in, Macca asks (the alert, if ticked).
 ns.settings.qAlert = true
 ns.devCommands.sim("on")
-Tick(30)
-check(Q.Points("Davo Thongs") == 3, "sim: Davo has 3 points (the Lore Master in a guild with no real points)")
-Tick(40)
+Tick(70)
 check(ns.QAlert.IsShown() and ns.QAlert.Key():find("Macca Ute", 1, true), "sim: Macca's new question alerts")
 ns.devCommands.sim("off")
 Tick(2)
-check(Q.LoreMaster() == "Bandit Heeler", "sim off: back to the real one")
+check(Q.Get("Bluey Heeler:1") ~= nil, "sim off: the real questions are still there")
 
 check(#ERRORS == 0, "no errors (" .. (ERRORS[1] or "none") .. ")")

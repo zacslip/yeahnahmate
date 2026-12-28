@@ -4,7 +4,7 @@
 -- Who may change what, checked by every reader against their own copy of the game's guild roster
 -- (never against anything in the message):
 --   * Managers: guildies the guild master named (any rank). A manager has exactly the guild master's
---     access: the GM tab, milestones, naming managers, the tab ranks, moderating every tab. Nobody
+--     access: the GM tab, the welcome, naming managers, the tab ranks, moderating every tab. Nobody
 --     can take the guild master's access away.
 --   * Tab moderators: for each tab (Calendar, Dungeons, Professions, Ask, Streamers, Info) the guild
 --     master or a manager ticks which ranks moderate it (pick the ranks, not "this rank
@@ -54,7 +54,7 @@ end
 
 local function Changed() ns.Fire("BOARD") end
 
--- More kinds from other files (Milestones.lua): Board.kinds[k] = { take(author, msg, direct) -> changed,
+-- More kinds from other files (GuildWelcome.lua, Clans.lua): Board.kinds[k] = { take(author, msg, direct) -> changed,
 -- all(add(msg, author)), evs(author, list) }. They ride on the board's sync: asking, copies, log-in catch-up.
 Board.kinds = {}
 
@@ -467,7 +467,7 @@ local function Newer(old, ev, direct, shared)
 end
 
 -- A copy can't prove who wrote it (no signing in WoW). So a copy of anything that carries a right
--- (guild info, tab ranks, managers, milestone and welcome cards, clan ranks) only counts when the
+-- (guild info, tab ranks, managers, the welcome card, clan ranks) only counts when the
 -- guildie passing it on could have written it themselves: a made-up copy then gives them nothing they
 -- don't already have. Only the kinds listed OPEN (each the words of whoever wrote them: streamer cards,
 -- the raid list and links) pass through anyone; any other kind, a new one too, needs a manager.
@@ -674,8 +674,8 @@ ns.Listen("HI_IN", function(msg, from)
     if msg.ask ~= true or (ns.Sim and ns.Sim.IsFake(from)) then return end
     C_Timer.After(4 + math.random() * 4, function()
         for _, m in ipairs(Everything(from)) do
-            -- Milestone cards (up to 20) aren't pushed at every log-in: the newcomer asks one guildie
-            -- for the board 50 s in, and Sync catches up on newer versions.
+            -- Board.kinds aren't pushed at every log-in: the newcomer asks one guildie for the board 50 s in,
+            -- and Sync catches up on newer versions.
             if m.o == nil and not Board.kinds[m.k] then Send(m, "WHISPER", from) end
         end
     end)
