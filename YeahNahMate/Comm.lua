@@ -102,7 +102,7 @@ local NAMES = { HI = { "hello", "hellos" }, ST = { "status", "statuses" }, POS =
     CRA = { "all-clans roll ask", "all-clans roll asks" }, CRK = { "roll ask answer", "roll ask answers" },
     CRP = { "clan roll started report", "clan roll started reports" }, CRW = { "clan roll winner report", "clan roll winner reports" },
     CRX = { "all-clans roll cancel", "all-clans roll cancels" },
-    TRN = { "trainer levels message", "trainer levels messages" },
+    TRN = { "trainer levels message", "trainer levels messages" }, LAD = { "Ladder score", "Ladder scores" },
     RLM = { "loot master pick", "loot master picks" }, RLU = { "raid lineup", "raid lineups" },
     RLH = { "raid loot winner", "raid loot winners" }, RLX = { "raid loot removal", "raid loot removals" },
     RN = { "raid night", "raid nights" }, RST = { "raid status", "raid statuses" }, RNQ = { "raid night catch-up ask", "raid night catch-up asks" } }
@@ -138,6 +138,7 @@ local function Describe(msg)
         if msg.w == "RQS" then return "request for the craft requests" end
         if msg.w == "SYNC" then return "request for your changes they missed" end
         if msg.w == "ALT" then return "request for the alt links" end
+        if msg.w == "LAD" then return "request for Ladder scores" end
         if msg.w == "TRN" then return "request for recipe levels from trainers" end
         return "request for " .. (type(msg.n) == "table" and #msg.n or 0) .. " guildies' recipe lists"
     elseif t == "GTH" then
@@ -171,6 +172,8 @@ local function Describe(msg)
         local n = type(msg.al) == "table" and #msg.al or 0
         if n == 0 then return who .. "alt links: none" end
         return who .. "alt links (" .. n .. " other characters, main " .. tostring(msg.mn) .. ")"
+    elseif t == "LAD" then
+        return (msg.o and (tostring(msg.o) .. "'s ") or "") .. "Ladder scores" .. (msg.x and " (not shared)" or "")
     elseif t == "TRN" then
         local n = 0
         if type(msg.l) == "table" then for _ in pairs(msg.l) do n = n + 1 end end

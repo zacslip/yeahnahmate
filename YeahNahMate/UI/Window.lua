@@ -16,7 +16,7 @@ local TABS = {
     { "home", L.TAB_HOME, 46 }, { "roster", L.TAB_ROSTER, 52 }, { "calendar", L.TAB_CALENDAR, 64 },
     { "clans", L.TAB_CLANS, 50 }, { "raids", L.TAB_RAIDS, 48 }, { "dungeons", L.TAB_DUNGEONS, 68 },
     { "professions", L.TAB_PROFESSIONS, 76 }, { "ask", L.TAB_ASK, 38 },
-    { "streamers", L.TAB_STREAMERS, 70 }, { "info", L.TAB_INFO, 38 }, { "gm", L.TAB_GM, 36, Managing },
+    { "streamers", L.TAB_STREAMERS, 70 }, { "ladder", L.TAB_LADDER, 50 }, { "info", L.TAB_INFO, 38 }, { "gm", L.TAB_GM, 36, Managing },
     { "leveling", L.TAB_LEVELING, 64 },
 }
 

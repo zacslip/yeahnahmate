@@ -33,11 +33,12 @@ Load order is the `.toc`. Each feature is one module (logic) plus one UI file.
 | `Comm.lua` whispers | Skips offline guildies, sends bulk whispers one at a time per person, and stops (and hides the game's line) when the server says they've gone. |
 | `Report.lua` | `/ynm errors` (version on each error, old ones marked, `clear`) and the copyable error report in the About panel. |
 | `VoiceCleanup.lua` | Proximity voice was removed in 0.22.0: puts back volumes it left turned down and deletes its old settings. |
+| `Ladder.lua`, `UI/Ladder.lua` | The Ladder tab (`LAD`): each character's level times (the game's time played without AFK), kills worth XP, deaths, damage / healing / taken (damage meter), flights, longest life and time to 60, counted here and shared as one card per character unless switched off. |
 | `Breakdown.lua` | The guild breakdown page's numbers. |
 | `RaidPreview.lua` | The Raids tab's early look (0.31.0): example raids, loot, raid records and "my" numbers made in memory (never saved or sent), shown while `RaidPreview.ON` is true; Post a raid and Raid roll off; the release pop-up until the tab is opened. Also the generators the dev console's Fake history / Fake old kills use. |
 | `RaidTeams.lua`, `UI/RaidTeams.lua`, `tools/raidlink/` | Raids from the guild Discord's Raid-Helper bot (on for everyone, `RaidTeams.ON`): rows in the Raids list (through `RaidPlan.lua`), tagged Discord; a click opens that raid's teams page, < Back returns. Addons can't go on the internet, so the YNM Raid Link Windows app (`tools/raidlink/`, guide in its README; a PyInstaller .exe released on `raidlink-X.Y.Z` tags) on one guildie's PC reads Raid-Helper (a raid's Web View link with no key, or every coming raid with the server's API key, kept in Windows Credential Manager) and writes the tiny `YeahNahMateLink` addon's `Data.lua` (every value an escaped string or whole number, so a Discord name can't become code; `v` = its data version, which the addon checks: `LINK_MIN`/`LINK_MAX`); the addon reads its `YeahNahMateLinkData` global at log-in or /reload and checks every value. Teams = the comp's groups, split by `RaidPlan.SplitsAt` (the one rule for the list, Calendar, stats and this page: more placed than the raid holds = teams of its size). Discord names are matched to guildies by a link (by Discord id) or a guess from the name. The app holder's addon (the guild master or a manager) shares the raids with the guild, one raid per message, and the links, on the guild board's sync (`BRD` kinds `rdc`, `rdl`); only a manager's are taken, and only the guild master and managers change links. Invite (one click each) only for someone listed in that raid. |
 | `RaidPlan.lua` | One raid model for the Raids tab, whatever the raid came from: the addon's own (In = placed, signed up and bench = the bench) or Discord's Raid-Helper (only while Teams is on). Teams by raid size: more placed than the raid holds = teams of size/5 groups, breaking where a group is skipped (two Barrow Deeps 10s from one sign-up); the gap rule when the raid can't be told from the title. |
-| `Sim.lua`, `Probe.lua`, `ClanProbe.lua`, `IdeaProbe.lua`, `RollProbe.lua` | Developer tools (`/ynm dev ...`), left out of the CurseForge build. |
+| `Sim.lua`, `Probe.lua`, `ClanProbe.lua`, `IdeaProbe.lua`, `RollProbe.lua`, `LadderProbe.lua` | Developer tools (`/ynm dev ...`), left out of the CurseForge build. |
 | `UI/*.lua` | The window, one file per tab, the minimap button, pop-ups (`Toast`), the whisper box. |
 | `libs/` | Third-party libraries, unchanged (`libs/LIBRARIES.md`). |
 
@@ -58,7 +59,7 @@ unknown types, newer protocols, oversized or unreadable messages, and whispers f
 their guild roster, without errors. Each module's header lists its message types and fields.
 
 `REQ { w = ... }` asks one guildie by whisper for something big: `CAL` events, `RQS` requests, `QS`
-questions, `BRD` the board, `ALT` alt links, `IDX` / `PROF` / `PROFS` recipe lists, `TRN` trainer levels, `SYNC` catch-up.
+questions, `BRD` the board, `ALT` alt links, `IDX` / `PROF` / `PROFS` recipe lists, `TRN` trainer levels, `LAD` Ladder scores, `SYNC` catch-up.
 
 ## Sharing without a server
 

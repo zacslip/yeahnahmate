@@ -366,6 +366,7 @@ ns.DEFAULTS = {
         remind = true,          -- reminder 15 minutes before events I'm going to
         sound = 1,              -- which pop-up sound (UI/Toast.lua SOUNDS)
         soundChannel = 1,       -- which of the game's volume sliders it follows (1 Master, 2 Effects, 3 Dialog)
+        shareLadder = true,     -- my scores on the Ladder tab go to the guild (Ladder.lua)
         linkAlts = true,        -- link my characters in the guild (Alts.lua; 0.12.0)
         qAlert = false,         -- the small alert for every new question (opt in on the Ask tab; UI/QAlert.lua)
         -- qAlertPos: where the player dragged that alert

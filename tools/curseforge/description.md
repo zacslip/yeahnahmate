@@ -90,6 +90,7 @@ Everything is shared only with guildmates who also run the addon. Open it with *
 - The guild master names **managers**, who get the same access in the addon.
 - Pick which ranks **moderate** each tab: tidy up the calendar, close stale groups, remove old requests or questions.
 - Officers edit the guild message, the Discord link and a longer Info page (rules, weekly plans) right in game.
+- **Ladder**: how long each of your levels took next to the fastest guildies, and boards for fastest to 60, kills, damage, healing, deaths and more. Sharing can be switched off in Settings.
 - **Streamers**: guildies post their Twitch card and show when they're live.
 
 ---

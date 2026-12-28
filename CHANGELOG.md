@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- New: the **Ladder** tab, a bit of friendly competition. See how long each of your levels took, with time AFK and deaths, next to the three fastest guildies. Boards for fastest to 60, enemies killed (only ones worth XP or honor, no greys), total damage, healing and damage taken, deaths, longest without dying and time on flight paths, by day, week or all time. Levels you finished before this update can't be added, as the game doesn't keep their times. Fastest to 60 counts AFK time for everyone, so it's fair on those already 60.
+- Your Ladder scores go to guildies with the addon: never where you were or what killed you. "Share my Ladder scores" in Settings turns it off and takes you off everyone's boards.
 - Removed: the Legends tab, with the Lore Master and Crafty Bugger titles and their icons next to names. Ask still shows whose answers helped, and craft requests still show who made it.
 - Removed: milestone cards (guild chat shout-outs for levels, professions, riding, legendaries and titles). Cards your guild made are deleted. Guildies on older versions can still post theirs until they update.
 - The welcome message for new members works as before. Its two switches in Settings are now called "Welcomes for new guildies" and "Post welcomes from my character", and keep what you picked.

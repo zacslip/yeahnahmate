@@ -335,7 +335,8 @@ end
 RN.MineHist()["bd:1"] = { { at = 1, secs = 10, dd = 30000, dead = 0 } }
 local code = RN.MeBackup()
 local leaked = false
-for _, msg in ipairs(OUT) do if Has(msg, 0) then leaked = true end end
+-- (The Ladder's own count of all deaths is shared on purpose: tests/test_ladder.lua lists all it may send.)
+for _, msg in ipairs(OUT) do if msg.t ~= "LAD" and Has(msg, 0) then leaked = true end end
 for _, m in ipairs(SENT) do if type(m.text) == "string" and m.text:find("YNMYOU1:", 1, true) then leaked = true end end
 check(type(code) == "string" and code:find("^YNMYOU1:"), "a backup code is made")
 check(not leaked and #OUT > 0, "my own numbers never appear in a sent message")

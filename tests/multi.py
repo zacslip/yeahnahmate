@@ -84,6 +84,13 @@ class Client:
             lua.execute("YeahNahMateDB = " + saved)
         else:
             g.YeahNahMateDB = None
+        lua.execute("""
+            function UnitXP() return 0 end
+            function RequestTimePlayed()
+                local t = GetServerTime() - 1762000000
+                FireEvent("TIME_PLAYED_MSG", t, 600)
+            end""")
+        g.FAKE.level = world.level[name]
         self.ns = g.LoadAddon("YeahNahMate", "YeahNahMate")
         g.LOGGED_IN = True
         g.FireEvent("PLAYER_LOGIN")
@@ -137,6 +144,9 @@ class World:
         self.epoch = 1762700000
         self.guid = {n: "Player-6797-%08X" % (i + 1) for i, (n, _) in enumerate(PLAYERS)}
         self.rank = dict(PLAYERS)
+        self.level = {n: 10 + i for i, (n, _) in enumerate(PLAYERS)}
+        self.lrng = random.Random(seed * 7919)     # its own dice, so the other events stay as they were
+        self.leveled = 0
         self.online = {}          # name -> Client
         self.saved = {}           # name -> saved data (Lua source) while offline
         self.ledger = {}          # ("evt"|"rq", key) -> {v, x, title, at, at_time}; ("ans", key, name) -> {v, a}
@@ -684,6 +694,43 @@ class World:
                         c.name, info.ev, info.motd, self.info["ev"], self.info["by"]))
 
 
+    # Ladder: somebody levels up; at the end everyone holds everyone's levels.
+    def event_level(self):
+        c = self.online[self.lrng.choice(sorted(self.online))]
+        if not c.ns.Ladder or self.level[c.name] >= 59:
+            return
+        self.level[c.name] += 1
+        g = c.lua.globals()
+        g.FAKE.level = self.level[c.name]
+        g.FireEvent("PLAYER_LEVEL_UP", self.level[c.name])
+        self.leveled += 1
+
+    def check_ladder(self):
+        def levels(card):
+            return sorted((l, x.t, x.k, x.d) for l, x in card.L.items())
+        for a in self.online.values():
+            if not a.ns.Ladder:
+                continue
+            card = a.ns.Ladder.Store()[a.name]
+            if card is None:
+                self.fail("%s never shared a Ladder card" % a.name)
+                continue
+            for c in self.online.values():
+                if c is a or not c.ns.Ladder:
+                    continue
+                got = c.ns.Ladder.Store()[a.name]
+                if got is None:
+                    self.fail("%s has no Ladder card of %s" % (c.name, a.name))
+                elif card.v > self.server_time() - 10:
+                    continue                # sent this very moment, still on its way
+                elif got.v != card.v or levels(got) != levels(card):
+                    self.fail("%s holds %s's Ladder card v%d with %d levels, theirs is v%d with %d" % (
+                        c.name, a.name, got.v, len(levels(got)), card.v, len(levels(card))))
+        held = [frozenset(n for n in c.ns.Ladder.Store()) for c in self.online.values() if c.ns.Ladder]
+        if len(set(held)) > 1:
+            self.fail("not everyone holds the same people's Ladder cards: %s" % sorted(map(len, held)))
+
+
 def simulate(seed, minutes):
     w = World(seed)
     for name in ("Ned Jones", "Bluey Heeler", "Bingo Heeler"):
@@ -699,6 +746,8 @@ def simulate(seed, minutes):
     while w.now - 1000 < end:
         w.act()
         w.run(w.rng.randint(5, 90))
+        if w.lrng.random() < 0.25:
+            w.event_level()
         if w.trng.random() < 0.2:
             w.event_trainer()
         if w.rng.random() < 0.15:
@@ -723,6 +772,7 @@ def simulate(seed, minutes):
             w.login(sibling)
             w.run(SETTLE * 2)
     w.check(final=True)
+    w.check_ladder()
     for c in w.online.values():
         for i, level in w.trainer.items():
             if c.ns.Trainers.Level(i) != level:

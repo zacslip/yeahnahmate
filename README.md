@@ -20,6 +20,7 @@ professions are shared, and can turn it off any time.
 - **Calendar**: guild events with Going / Maybe / Can't, roles, reminders, and gathering the guild onto one layer.
 - **Professions**: who in the guild can make what, even when they're offline; craft requests.
 - **Ask**: questions to the guild with quest, item and dungeon links; the asker ticks the answers that helped.
+- **Ladder**: how long each of your levels took next to the fastest guildies, and boards for fastest to 60, kills, damage, healing, deaths and more. Sharing can be switched off in Settings.
 - **Streamers, Info**: guildies' Twitch cards, the officers' message and Discord invite.
 - **GM tab**: managers, which ranks moderate each tab, and a welcome in guild chat for new members.
 - **Raids from Discord**: if your guild organises raids with Raid-Helper on Discord, the free
