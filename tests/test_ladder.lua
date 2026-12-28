@@ -252,6 +252,43 @@ check(not stored, "fake scores are never kept")
 SlashCmdList.YEAHNAHMATE("dev sim off"); Tick(1)
 check(#LD.To60() == 0, "and go with the fake guildies")
 
+-- Longer than the window: a scroll bar's list, with everyone in it.
+do
+    local all = {}
+    for i = 1, 40 do all[i] = { p = { name = "Mate " .. i, s = {} }, n = 1000 - i } end
+    all[33] = { p = { name = ns.me, s = {} }, n = 967 }
+    local board = LD.Board
+    LD.Board = function() return all end
+    Click(Card2("Enemies killed"))
+    local sf
+    for _, o in ipairs(CREATED) do if o._kind == "ScrollFrame" and o:IsVisible() then sf = o end end
+    local function Places()
+        local lo, hi, c = 99, 0, 0
+        for _, o in ipairs(CREATED) do
+            if o.place and o.wide and o:IsVisible() then local k = tonumber(o.place:GetText()); lo, hi, c = math.min(lo, k), math.max(hi, k), c + 1 end
+        end
+        return lo, hi, c
+    end
+    local lo, hi, c = Places()
+    check(lo == 1 and hi == c and c < 16, "a long board: only the rows in view are made (" .. c .. ")")
+    check(Shown("You: 33 of 40"), "my place shows without scrolling")
+    local at = 0
+    sf.GetVerticalScroll = function() return at end
+    at = 26 * 10 + 5; sf._scripts.OnVerticalScroll(sf, at)
+    check(Places() == 11, "scrolled ten rows down: starts at the 11th")
+    at = 99999; sf._scripts.OnVerticalScroll(sf, at)
+    lo, hi = Places()
+    check(hi == 40 and lo > 20, "scrolled to the end: the last guildie, no further")
+    local top
+    sf.SetVerticalScroll = function(_, v) at = v; top = true end
+    ns.UI.Dirty(); Tick(1)
+    check(not top, "new scores don't move the list")
+    Click(Card2("Total damage"))
+    check(top and Places() == 1, "another board starts from the top")
+    LD.Board = board
+    ns.UI.Dirty(); Tick(1)
+end
+
 -- 60: time played up to then, AFK counted in, and the day.
 level, xp = 59, 10; FireEvent("PLAYER_LEVEL_UP", 59)
 FireEvent("TIME_PLAYED_MSG", 500000, 4000)

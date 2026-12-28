@@ -8,8 +8,9 @@ local UI = ns.UI
 local Text, Button = UI.Text, UI.Button
 local RX, RW = UI.RX, UI.RW
 
-local LV_ROWS, ROWS = 9, 10     -- my levels (two lines each), a board
-local LV_H, ROW_H = 32, 26
+local LV_H, ROW_H = 32, 26      -- a row of my levels (two lines), of a board
+local LW = RW - 22              -- a row's width: the scroll bar's room on the right is always kept
+local VIEW, VIEW_TIP = 304, 288 -- a list's height; my levels leave room for the tip under them
 local CARD_H = 38               -- the boards fit the window's height
 local TOP = -76                 -- the first row
 local PER = { L.LAD_TODAY, L.LAD_WEEK, L.LAD_ALL }
@@ -29,7 +30,7 @@ local BOARDS = {
     { "fly", L.LAD_FLY, L.LAD_FLY_NOTE, time = true },
 }
 
-local bd, per, level, who, off = 1, 2, nil, nil, 0
+local bd, per, level, who = 1, 2, nil, nil
 
 function UI.PlayTime(s)
     s = math.floor(s or 0)
@@ -65,11 +66,11 @@ local function NameButton(parent, x, y, w, onClick)
     return b
 end
 local function ShowPlayer(name)
-    bd, level, who, off = 1, nil, name ~= ns.me and name or nil, 0
+    bd, level, who = 1, nil, name ~= ns.me and name or nil
     UI.Dirty()
 end
 local function ShowLevel(l)
-    level, off = l, 0
+    level = l
     UI.Dirty()
 end
 
@@ -92,6 +93,59 @@ local function Bar(parent, x, y, w)
     return b
 end
 
+-- A list with a scroll bar on the right (shown when it doesn't all fit). Only the rows in view exist: they
+-- move along with the scrolling, so a guild of hundreds costs no more than a small one.
+local function List(p, rowH, make)
+    local l = { rows = {}, n = 0, h = VIEW }
+    local sf = CreateFrame("ScrollFrame", nil, p, "UIPanelScrollFrameTemplate")
+    sf:SetPoint("TOPLEFT", RX, TOP)
+    sf:SetSize(LW, VIEW)
+    sf.scrollBarHideable = true
+    local bar = type(sf.ScrollBar) == "table" and sf.ScrollBar or nil
+    if bar then
+        bar:ClearAllPoints()
+        bar:SetPoint("TOPLEFT", sf, "TOPRIGHT", 5, -16)
+        bar:SetPoint("BOTTOMLEFT", sf, "BOTTOMRIGHT", 5, 16)
+        bar.scrollStep = rowH * 3
+    end
+    local child = CreateFrame("Frame", nil, sf)
+    child:SetSize(LW, rowH)
+    sf:SetScrollChild(child)
+    l.scroll, l.child = sf, child
+    for i = 1, math.ceil(VIEW / rowH) + 1 do l.rows[i] = make(child) end
+
+    -- The first row in view, never past the last screenful.
+    local function First()
+        local at = sf:GetVerticalScroll() or 0
+        return math.floor(math.max(0, math.min(at, l.n * rowH - l.h)) / rowH)
+    end
+    local function Draw()
+        l.first = First()
+        for i, r in ipairs(l.rows) do
+            local k = l.first + i
+            r:SetShown(k <= l.n)
+            if k <= l.n then
+                r:ClearAllPoints()
+                r:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -(k - 1) * rowH)
+                l.fill(r, k)
+            end
+        end
+    end
+    sf:HookScript("OnVerticalScroll", function() if l.fill and First() ~= l.first then Draw() end end)
+    function l.Hide() sf:SetShown(false); if bar then bar:SetShown(false) end end
+    -- n rows, fill(r, k) sets row k; another key is another list, from the top.
+    function l.Set(n, h, key, fill)
+        l.n, l.h, l.fill = n, h, fill
+        sf:SetShown(n > 0)
+        sf:SetHeight(h)
+        child:SetHeight(math.max(rowH, n * rowH))
+        if bar then bar:SetShown(n * rowH > h) end
+        if l.key ~= key then l.key = key; sf:SetVerticalScroll(0) end
+        Draw()
+    end
+    return l
+end
+
 local function Build(p)
     p.cards = {}
     for i, b in ipairs(BOARDS) do
@@ -112,14 +166,14 @@ local function Build(p)
         c.bar:SetPoint("TOPLEFT", 0, 0)
         c.bar:SetSize(3, CARD_H)
         c.bar:SetColorTexture(1, 0.82, 0, 1)
-        c:SetScript("OnClick", function() bd, level, who, off = i, nil, nil, 0; UI.Dirty() end)
+        c:SetScript("OnClick", function() bd, level, who = i, nil, nil; UI.Dirty() end)
         p.cards[i] = c
     end
 
     p.title = UI.ViewTitle(p, 270)
     p.pickPer, p.perButtons = UI.Choice(p, PER, RX + RW - 276, -2, { 80, 96, 92 }, function(i)
         if p.setting then return end
-        per, off = i, 0
+        per = i
         UI.Dirty()
     end)
 
@@ -140,35 +194,33 @@ local function Build(p)
     line:SetSize(RW, 1)
 
     -- My levels, or a guildie's.
-    p.lv = {}
-    for i = 1, LV_ROWS do
-        local r = UI.Row(p, RX, TOP - (i - 1) * LV_H, RW, LV_H - 1)
+    p.lv = List(p, LV_H, function(child)
+        local r = UI.Row(child, 0, 0, LW, LV_H - 1)
         r.level = Text(r, "", "GameFontNormal", 8, -9, 66)
         r.took = Text(r, "", "GameFontHighlightSmall", 78, -3, 110)
         r.afk = Text(r, "", "GameFontDisableSmall", 78, -17, 110)
         r.dead = Text(r, "", "GameFontHighlightSmall", 190, -10, 40)
         r.top = {}
         for j = 1, 3 do
-            local b = NameButton(r, 232 + (j - 1) * 107, -2, 104, ShowPlayer)
-            b.time = Text(r, "", "GameFontDisableSmall", 232 + (j - 1) * 107, -17, 104)
+            local b = NameButton(r, 232 + (j - 1) * 99, -2, 96, ShowPlayer)
+            b.time = Text(r, "", "GameFontDisableSmall", 232 + (j - 1) * 99, -17, 96)
             r.top[j] = b
         end
         r:SetScript("OnClick", function(self) if self.l then ShowLevel(self.l) end end)
-        p.lv[i] = r
-    end
+        return r
+    end)
     -- A board, or everyone on one level.
-    p.rows = {}
-    for i = 1, ROWS do
-        local r = UI.Row(p, RX, TOP - (i - 1) * ROW_H, RW, ROW_H - 1)
+    p.rows = List(p, ROW_H, function(child)
+        local r = UI.Row(child, 0, 0, LW, ROW_H - 1)
         r.place = Text(r, "", "GameFontHighlightSmall", 4, -7, 24, "RIGHT")
         r.name = NameButton(r, 38, -6, 140, ShowPlayer)
         r.a = Text(r, "", "GameFontHighlightSmall", 184, -7, 80)
         r.b = Text(r, "", "GameFontDisableSmall", 262, -7, 150)
         r.c = Text(r, "", "GameFontHighlightSmall", 352, -7, 40)
-        r.wide = Bar(r, 270, -8, RW - 282)
-        r.short = Bar(r, 400, -8, RW - 412)
-        p.rows[i] = r
-    end
+        r.wide = Bar(r, 270, -8, LW - 282)
+        r.short = Bar(r, 400, -8, LW - 412)
+        return r
+    end)
     p.none = Text(p, "", "GameFontDisableSmall", RX + 8, TOP - 8, RW - 16)
     p.none:SetWordWrap(true)
     p.none:SetHeight(44)
@@ -182,9 +234,6 @@ local function Build(p)
     fl:SetPoint("TOPLEFT", RX, -383)
     fl:SetSize(RW, 1)
     p.foot = Text(p, "", "GameFontNormalSmall", RX + 6, -391, RW - 12)
-    p.pager = UI.Pager(p, RX + RW - 142, -31, function(d) off = math.max(0, off + d * LV_ROWS); UI.Dirty() end)
-    p:EnableMouseWheel(true)
-    p:SetScript("OnMouseWheel", function(_, d) off = math.max(0, off - d); UI.Dirty() end)
 end
 
 local function Heads(p, list)
@@ -218,38 +267,33 @@ local function RefreshLevels(p, person, mine)
     end
     local now = mine and ns.Ladder.Now()
     if now then table.insert(list, 1, { l = now.l, now = now }) end
-    off = math.max(0, math.min(off, #list - LV_ROWS))
-    p.pager.Set(off + 1, math.min(#list, off + LV_ROWS), #list)
     Heads(p, { { 8, L.LAD_LEVEL }, { 78, mine and L.LAD_YOU_TOOK or L.LAD_TOOK }, { 190, L.LAD_DEATHS_COL }, { 232, L.LAD_FASTEST },
-        { 339, L.LAD_2ND }, { 446, L.LAD_3RD } })
-    for i, r in ipairs(p.lv) do
-        local e = list[off + i]
-        r:SetShown(e ~= nil)
-        r.l = e and e.l
-        if e then
-            r.level:SetText(string.format(L.LAD_LEVEL_N, e.l))
-            if e.now then
-                r.took:SetText(e.now.t and Time(e.now.t) or L.LAD_WAITING)
-                r.afk:SetText(L.LAD_GOING)
-                r.dead:SetText(e.now.d)
-            else
-                r.took:SetText(Time(e.x.t))
-                r.afk:SetText(Away(e.x.k))
-                r.dead:SetText(e.x.d)
-            end
-            local best = ns.Ladder.Level(e.l)
-            for j, b in ipairs(r.top) do
-                local x = best[j]
-                b.go = x and x.p.name
-                b:EnableMouse(x ~= nil)
-                if not x then b.text:SetText(ns.GREY .. "-|r")
-                elseif x.p.name == ns.me then b.text:SetText(ns.GREEN .. L.LAD_YOU .. "|r")
-                else b.text:SetText(Name(x.p)) end
-                b.time:SetText(x and Time(x.t) or "")
-            end
-            r.stripe:SetColorTexture(1, e.now and 0.82 or 1, e.now and 0 or 1, e.now and 0.12 or ((off + i) % 2 == 0 and 0.05 or 0))
+        { 331, L.LAD_2ND }, { 430, L.LAD_3RD } })
+    p.lv.Set(#list, mine and VIEW_TIP or VIEW, (who or "") .. "/" .. per, function(r, k)
+        local e = list[k]
+        r.l = e.l
+        r.level:SetText(string.format(L.LAD_LEVEL_N, e.l))
+        if e.now then
+            r.took:SetText(e.now.t and Time(e.now.t) or L.LAD_WAITING)
+            r.afk:SetText(L.LAD_GOING)
+            r.dead:SetText(e.now.d)
+        else
+            r.took:SetText(Time(e.x.t))
+            r.afk:SetText(Away(e.x.k))
+            r.dead:SetText(e.x.d)
         end
-    end
+        local best = ns.Ladder.Level(e.l)
+        for j, b in ipairs(r.top) do
+            local x = best[j]
+            b.go = x and x.p.name
+            b:EnableMouse(x ~= nil)
+            if not x then b.text:SetText(ns.GREY .. "-|r")
+            elseif x.p.name == ns.me then b.text:SetText(ns.GREEN .. L.LAD_YOU .. "|r")
+            else b.text:SetText(Name(x.p)) end
+            b.time:SetText(x and Time(x.t) or "")
+        end
+        r.stripe:SetColorTexture(1, e.now and 0.82 or 1, e.now and 0 or 1, e.now and 0.12 or (k % 2 == 0 and 0.05 or 0))
+    end)
     p.none:SetText(#list == 0 and (not mine and L.LAD_NO_LEVELS or person and person.l == ns.Ladder.MaxLevel() and L.LAD_NO_LEVELS_60 or L.LAD_NO_LEVELS_YOU) or "")
     if done == 0 then
         p.foot:SetText(mine and string.format(L.LAD_FOOT_NONE, WHEN[per]) or "")
@@ -263,20 +307,17 @@ end
 local function RefreshRows(p, list, fill)
     local place
     for i, x in ipairs(list) do if x.p.name == ns.me then place = i end end
-    for i, r in ipairs(p.rows) do
+    p.rows.Set(#list, VIEW, bd .. "/" .. (level or "") .. "/" .. per, function(r, i)
         local x = list[i]
-        r:SetShown(x ~= nil)
-        if x then
-            r.place:SetText(i)
-            r.name.go = x.p.name
-            r.name.text:SetText(Name(x.p))
-            r.a:SetText(""); r.b:SetText(""); r.c:SetText("")
-            r.wide.Show(false); r.short.Show(false)
-            fill(r, x)
-            local mine = x.p.name == ns.me
-            r.stripe:SetColorTexture(1, mine and 0.82 or 1, mine and 0 or 1, mine and 0.14 or (i % 2 == 0 and 0.05 or 0))
-        end
-    end
+        r.place:SetText(i)
+        r.name.go = x.p.name
+        r.name.text:SetText(Name(x.p))
+        r.a:SetText(""); r.b:SetText(""); r.c:SetText("")
+        r.wide.Show(false); r.short.Show(false)
+        fill(r, x)
+        local mine = x.p.name == ns.me
+        r.stripe:SetColorTexture(1, mine and 0.82 or 1, mine and 0 or 1, mine and 0.14 or (i % 2 == 0 and 0.05 or 0))
+    end)
     p.none:SetText(#list == 0 and L.LAD_NOBODY or "")
     return place
 end
@@ -324,9 +365,7 @@ local function Refresh(p)
     p.mineBtn:SetShown(list and who ~= nil)
     p.whose:SetShown(list and who ~= nil)
     p.tip:SetShown(list and who == nil)
-    for _, r in ipairs(p.lv) do r:SetShown(false) end
-    for _, r in ipairs(p.rows) do r:SetShown(false) end
-    if not list then p.pager.Set(1, 1, 1) end
+    if list then p.rows.Hide() else p.lv.Hide() end
     p.note:ClearAllPoints()
     p.note:SetPoint("TOPLEFT", RX + ((levels and level) and 204 or 4), -35)
 
@@ -375,5 +414,8 @@ local function Refresh(p)
     if not LD.Sharing() then p.foot:SetText(p.foot:GetText() .. "  " .. ns.GREY .. L.LAD_NOT_SHARED .. "|r") end
 end
 
-UI.AddPage("ladder", Build, Refresh, function() level, who, off = nil, nil, 0 end)
+UI.AddPage("ladder", Build, Refresh, function(p)
+    level, who = nil, nil
+    if p and p.lv then p.lv.key, p.rows.key = nil, nil end      -- opened again: from the top
+end)
 ns.Listen("LADDER", function() if UI.Showing("ladder") then UI.DirtySlow() end end)
