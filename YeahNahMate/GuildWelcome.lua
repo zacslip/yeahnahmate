@@ -152,7 +152,7 @@ end)
 -- instances), try again every 15 s for up to 10 minutes.
 local function Post(text, tries)
     tries = tries or 0
-    local locked = C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown()
+    local locked = C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and ns.IsTrue(C_ChatInfo.InChatMessagingLockdown())
     if locked then
         if tries < 40 then C_Timer.After(15, function() ns.Safe(Post, text, tries + 1) end) end
         return

@@ -30,7 +30,7 @@ local function Send()
         ns.Fire("WHISPERED", to, text)
         return
     end
-    if C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown() then
+    if C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and ns.IsTrue(C_ChatInfo.InChatMessagingLockdown()) then
         ns.Print(L.WHISPER_LOCKED)
         return
     end

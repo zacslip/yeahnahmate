@@ -99,6 +99,12 @@ Fight(700, 0, 50)
 check(me.tot.dmg == 1700 and me.tot.mend == 90 and me.tot.hurt == 150, "a meter reset starts again from nothing, the total stays")
 Tick(20)
 check(me.tot.dmg == 1700, "nothing counted twice")
+local plain, hidden = C_DamageMeter.GetCombatSessionFromType, SecretInfo({ m = true }, { "m" }).m
+C_DamageMeter.GetCombatSessionFromType = function() return { combatSources = { { totalAmount = 700, isLocalPlayer = hidden } } } end
+Fight(700, 0, 50)
+C_DamageMeter.GetCombatSessionFromType = plain
+Fight(700, 0, 50)
+check(me.tot.dmg == 1700 and me.tot.hurt == 150, "whose row it is hidden: not a reset, nothing counted twice")
 Tick(100)
 local run = me.life.cur
 check(run > 200, "time without dying runs")
@@ -337,3 +343,35 @@ check(math.abs(m2.total - before.total - 12) <= 1.5, "the clock carries on (" ..
 two.Ladder.Fresh()
 check(two.Ladder.Score(two.Ladder.Get(ns.me), "foe", 1) == 15, "kills since I last played, still the same day: today's (" .. two.Ladder.Score(two.Ladder.Get(ns.me), "foe", 1) .. ")")
 check(m2.tot.dmg == me.tot.dmg, "the meter isn't counted again after a /reload")
+
+-- Log-in before the game knows its reset times: today's scores stay.
+local realDay, realWeek = C_DateAndTime.GetSecondsUntilDailyReset, C_DateAndTime.GetSecondsUntilWeeklyReset
+C_DateAndTime.GetSecondsUntilDailyReset, C_DateAndTime.GetSecondsUntilWeeklyReset = function() return 0 end, function() return 0 end
+local three = Again()
+Tick(5)
+C_DateAndTime.GetSecondsUntilDailyReset, C_DateAndTime.GetSecondsUntilWeeklyReset = realDay, realWeek
+Tick(8)
+three.Ladder.Fresh()
+check(three.Ladder.Score(three.Ladder.Get(ns.me), "foe", 1) == 15, "reset times not known yet at log-in: today's score isn't lost")
+
+-- A /reload while dead: the time as a ghost isn't time without dying.
+UnitIsDeadOrGhost = function() return true end
+local four = Again()
+local cur = four.Ladder.Mine().life.cur
+Tick(30)
+check(four.Ladder.Mine().life.cur == cur, "dead at log-in: the run waits")
+UnitIsDeadOrGhost = function() return false end
+Tick(10)
+check(four.Ladder.Mine().life.cur > cur, "alive again: it goes on")
+
+-- Sharing switched off on another character: this one's card comes off the boards too when it logs in.
+YeahNahMateDB.settings.shareLadder = false
+YeahNahMateDB.chars[ns.me].ladder.life.best = 1e9        -- (nothing else to send)
+YeahNahMateDB.guilds[ns.Guild.key].ladder[ns.me].x = nil
+for _, old in ipairs({ ns, two, three, four }) do old.Comm.OthersOnline = function() return 0 end end     -- (they still run, on the same saved data)
+local five = Again()
+local off
+five.Listen("SENT", function(msg, channel) if msg.t == "LAD" and channel == "GUILD" then off = msg end end)
+five.Comm.OthersOnline = function() return 1 end
+Tick(70)
+check(off and off.x == true, "sharing off on another character: this one says so at log-in")

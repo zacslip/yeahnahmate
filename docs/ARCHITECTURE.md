@@ -117,7 +117,7 @@ their hello, `ns.ChecksCopies`): an older one may hold something a forged copy g
 
 What's left: a modified addon can still pass on a made-up copy of an ordinary guildie's own things (an
 event, including a cancel or a move, a request, a question, a streamer card, alt links, a recruiter
-claim) in that guildie's name. The author's own message always beats a copy, so it lasts until they're
+claim, Ladder scores) in that guildie's name. The author's own message always beats a copy, so it lasts until they're
 next online; it carries no rights and sets off no pop-ups or chat posts. Copies are only taken by
 whisper from a guildie we asked. One edge: records I only heard by copy can be made to vanish, which
 in a narrow case could make my client post the managers' own title card text about me when I don't

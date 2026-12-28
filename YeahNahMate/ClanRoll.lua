@@ -496,7 +496,7 @@ end
 local function Real(r) return R.CanRun(ns.me, r.race) end
 
 local function Sender()
-    if C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown() then return nil end
+    if C_ChatInfo and C_ChatInfo.InChatMessagingLockdown and ns.IsTrue(C_ChatInfo.InChatMessagingLockdown()) then return nil end
     return (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
 end
 

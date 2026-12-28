@@ -57,7 +57,7 @@ function Ladder.Sharing() return ns.settings.shareLadder ~= false end
 local function Ends(fn, length)
     local now = GetServerTime()
     local left = type(fn) == "function" and Num(ns.Public(fn(), "number"), length) or nil
-    if left then return math.floor((now + left) / 3600 + 0.5) * 3600 end
+    if left then return math.floor((now + (left > 0 and left or length)) / 3600 + 0.5) * 3600 end
     return (math.floor(now / length) + 1) * length
 end
 function Ladder.DayEnds() return Ends(C_DateAndTime and C_DateAndTime.GetSecondsUntilDailyReset, DAY) end
@@ -175,6 +175,9 @@ local function ReadMeter()
         if type(rows) ~= "table" or ns.IsSecret(rows) then return end
         now[k] = 0
         for _, row in ipairs(rows) do
+            -- Whose row it is can be hidden too. Taking that for "not on the list" would look like a meter
+            -- reset, and count everything in it again.
+            if type(row) == "table" and ns.IsSecret(row.isLocalPlayer) then return end
             if type(row) == "table" and ns.IsTrue(row.isLocalPlayer) then
                 local n = Num(ns.Public(row.totalAmount, "number"))
                 if not n then return end                -- still hidden: next time
@@ -286,7 +289,7 @@ local function Tick()
         flying = nil
         ns.Fire("LADDER")
     end
-    Roll()
+    if not first then Roll() end                    -- the first one waits for the game's reset times (LOGIN)
     Stamp()
 end
 
@@ -317,6 +320,7 @@ ns.Listen("LOGIN", function()
     if me.total and me.level and me.lv == level and me.xp == xp then playedAt = GetTime() end
     if me.lv ~= level then ResetLevel(level, not (level == 1 and xp == 0)) elseif not playedAt then me.part = true end
     lastTick = GetTime()
+    if UnitIsDeadOrGhost and ns.IsTrue(UnitIsDeadOrGhost("player")) then deadNow = true end     -- a /reload while dead
     -- Another addon may ask for time played at log-in: then we don't have to.
     C_Timer.After(10, function()
         ns.Safe(function()
@@ -464,7 +468,12 @@ function Ladder.SetSharing(on)
 end
 
 ns.Listen("LOGIN", function()
-    C_Timer.After(30, function() ready = true end)
+    C_Timer.After(30, function()
+        ready = true
+        -- Sharing was switched while I was on another character: this one's card follows.
+        local card = (Store() or {})[ns.me]
+        if card and (card.x == true) == Ladder.Sharing() then changed = true end
+    end)
     C_Timer.NewTicker(30, function() if GetTime() - lastSent >= GAP then ns.Safe(Send) end end)
 end)
 
