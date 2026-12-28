@@ -361,7 +361,7 @@ local function Take(owner, msg, direct, relayer)
             if type(msg.cl) == "table" then
                 for _, name in ipairs(msg.cl) do
                     name = type(name) == "string" and ns.Key(name)
-                    if name and ns.Guild.IsMember(name) then
+                    if name and ns.Guild.IsMember(name) and not (name == ns.me and old.uncl) then
                         old.cl = old.cl or {}
                         if not old.cl[name] then old.cl[name] = msg.ev; old.clRelayed = old.clRelayed or {}; old.clRelayed[name] = true end
                     end
@@ -386,7 +386,7 @@ local function Take(owner, msg, direct, relayer)
         if type(msg.cl) == "table" then
             for _, name in ipairs(msg.cl) do
                 name = type(name) == "string" and ns.Key(name)
-                if name and ns.Guild.IsMember(name) and not r.cl[name] then
+                if name and ns.Guild.IsMember(name) and not r.cl[name] and not (name == ns.me and r.uncl) then
                     r.cl[name] = msg.ev; r.clRelayed = r.clRelayed or {}; r.clRelayed[name] = true
                 end
             end
@@ -431,7 +431,7 @@ local function Take(owner, msg, direct, relayer)
     if type(msg.cl) == "table" then
         for _, name in ipairs(msg.cl) do
             name = type(name) == "string" and ns.Key(name)
-            if name and ns.Guild.IsMember(name) and not r.cl[name] then
+            if name and ns.Guild.IsMember(name) and not r.cl[name] and not (name == ns.me and r.uncl) then
                     r.cl[name] = msg.ev; r.clRelayed = r.clRelayed or {}; r.clRelayed[name] = true
                 end
         end

@@ -361,7 +361,8 @@ ns.Listen("LOGIN", function() C_Timer.NewTicker(30, function() ns.Safe(Tidy) end
 -- longer absence: their addons ended it when I went offline.
 ns.OnEvent("PLAYER_LOGOUT", function()
     if ns.me then
-        ns.Dungeons.Mine().meet = mine and { race = mine.race, since = mine.since, asks = mine.asks, out = GetServerTime() } or nil
+        ns.Dungeons.Mine().meet = mine and { race = mine.race, since = mine.since, asks = mine.asks, out = GetServerTime(),
+            real = M.CanRun(ns.me, mine.race) } or nil
     end
 end)
 local function Resume()
@@ -369,6 +370,8 @@ local function Resume()
     if not ns.Guild.loaded then C_Timer.After(5, function() ns.Safe(Resume) end) return end
     mine.back = nil
     if M.ICanRun(mine.race) then Announce(true) return end
+    -- The guild may still see it (not one from test mode): tell them it's over.
+    if mine.real then ns.Comm.Send({ t = "CMT", r = mine.race }, "GUILD") end
     M.active[mine.race], mine = nil, nil        -- my rank changed, or test mode went off
     Changed()
 end
@@ -379,7 +382,7 @@ ns.Listen("LOGIN", function()
     if mine or type(was) ~= "table" or type(was.since) ~= "number" or type(was.out) ~= "number" or not ns.Clans.CleanRace(was.race) then return end
     local now = GetServerTime()
     if now - was.out > BACK or now >= was.since + LIVE then return end
-    mine = { race = was.race, since = was.since, asks = type(was.asks) == "table" and was.asks or {}, invited = {}, back = true }
+    mine = { race = was.race, since = was.since, asks = type(was.asks) == "table" and was.asks or {}, invited = {}, back = true, real = was.real }
     M.active[mine.race] = { organiser = ns.me, since = mine.since }
     C_Timer.After(12, function() ns.Safe(Resume) end)
 end)

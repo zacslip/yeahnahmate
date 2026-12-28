@@ -244,6 +244,7 @@ local function OnGather(msg, from, channel, isSelf)
         local isNew = G.active[id] == nil
         G.active[id] = { organiser = from, key = key, at = msg.at, since = GetServerTime() }
         if isNew then
+            G.asked[id] = nil           -- a new one: I can ask again
             ns.Fire("GATHER_STARTED", G.active[id], e)
         elseif G.asked[id] then
             -- Started again: the organiser was reloading, so my ask may have been lost.
@@ -255,7 +256,7 @@ local function OnGather(msg, from, channel, isSelf)
             end)
         end
     else
-        if G.active[id] and G.active[id].organiser == from then G.active[id] = nil end
+        if G.active[id] and G.active[id].organiser == from then G.active[id], G.asked[id] = nil, nil end
     end
     Changed()
 end
@@ -301,7 +302,7 @@ local function Tidy()
     for id, a in pairs(G.active) do
         local m = ns.Guild.Get(a.organiser)
         if now >= a.at + LIVE or (a.organiser ~= ns.me and (not m or not m.online)) then
-            G.active[id] = nil; changed = true
+            G.active[id], G.asked[id] = nil, nil; changed = true
         end
     end
     if mine and now >= mine.at + LIVE then mine = nil; changed = true end

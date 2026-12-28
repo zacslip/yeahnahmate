@@ -46,6 +46,14 @@ Hello("Bluey Heeler")
 Tick(15)
 cl = Sent("CL", before + 1)
 check(#cl == 1 and cl[1].x == true, "taken back meanwhile: they hear that")
+-- Their own copy still lists me (they were offline): it doesn't put me back.
+INJECT("YNM", Msg({ t = "RQ", id = 5, ev = now, it = "Linen Bag", n = 1, u = now + 86400, cl = { ns.me } }), "WHISPER", "Bluey Heeler")
+Tick(61)
+before = #SENT
+Hello("Bluey Heeler")
+Tick(15)
+cl = Sent("CL", before + 1)
+check(#cl == 1 and cl[1].x == true and not R.Store()["Bluey Heeler:5"].cl[ns.me], "their old list doesn't put me back on it")
 before = #SENT
 Hello("Bingo Heeler", true)
 Tick(15)
@@ -230,6 +238,15 @@ before = #SENT
 St.Changed(); Tick(31)
 check(#Sent("ST", before + 1) == 1, "back to how it was, after a change nobody was on to hear: sent again")
 
+-- The roster can say nobody's on when someone just logged in: looked at again.
+ns.Comm.OthersOnline = function() return 0 end
+IsResting = function() return true end
+St.Changed(); Tick(31)
+before = #SENT
+ns.Comm.OthersOnline = others
+Tick(31)
+check(#Sent("ST", before + 1) == 1, "a change nobody seemed on to hear goes out once someone is")
+
 ---------------------------------------------------------------------------------------------------
 -- 10. Taking a wrong claim off a recruiter with many recruits.
 for i = 1, 7 do claims["Mate" .. i .. " Heeler"] = { by = "Bluey Heeler", at = now - i } end
@@ -272,7 +289,15 @@ ns.ClanMeet.AskInvite("Troll"); Tick(2)
 before = #SENT
 INJECT("YNM", Msg({ t = "CMT", r = "Troll", on = true }), "GUILD", "Bluey Heeler"); Tick(8)
 check(#Sent("CAK", before + 1) == 1, "the same organiser starts again: my ask goes again")
+-- A gathering that stops and starts again can be asked again.
+INJECT("YNM", Msg({ t = "EVT", id = 9, ev = now, ti = "Dance", at = now + 1800, k = "s" }), "GUILD", "Bluey Heeler"); Tick(1)
+local function Gth(on) INJECT("YNM", Msg({ t = "GTH", o = "Bluey Heeler", id = 9, at = now + 1800, on = on }), "GUILD", "Bluey Heeler"); Tick(1) end
+Gth(true)
+check(ns.Gather.AskInvite("Bluey Heeler:9", now + 1800), "(I ask for an invite)")
+Gth(nil); Gth(true)
+check(not ns.Gather.HaveAsked("Bluey Heeler:9", now + 1800), "stopped and started again: I can ask again")
 check(ns.ClanMeet.Start("Orc"), "(I start a meeting)")
+ns.ClanChallenge.deputies.Troll = { who = "Chilli Heeler", un = GetServerTime() + 3600, by = "Bluey Heeler" }
 INJECT("YNM", Msg({ t = "CAK", r = "Orc" }), "WHISPER", "Bingo Heeler")
 local key = ns.Calendar.Save(nil, { title = "Guild meeting", at = now + 1800, k = "s" })
 local ev = ns.Calendar.Store()[key]
@@ -304,6 +329,7 @@ Tick(40)
 local m = two.ClanMeet.Mine()
 check(m and m.race == "Orc" and m.asks["Bingo Heeler"], "after /reload my meeting is still on, with who asked")
 check(m and m.asks["Chilli Heeler"], "a new ask counts")
+check(two.Clans.IsDeputy("Chilli Heeler", "Troll"), "a second in command is still one")
 local g = two.Gather.Mine()
 check(g and g.key == key and g.asks["Bingo Heeler"], "my gathering too")
 check(#Sent("CMT", before + 1) >= 1 and #Sent("GTH", before + 1) >= 1, "the guild hears they're on again")

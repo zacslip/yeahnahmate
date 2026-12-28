@@ -104,8 +104,10 @@ function SendNow()
     pending = false
     if not ready or not IsInGuild() then return end
     if ns.Comm.OthersOnline() == 0 and not (ns.Sim and ns.Sim.IsOn()) then
-        -- Whoever logs in next hears how I am now in our HI, so what I sent last no longer counts.
-        lastSent = nil
+        -- Whoever logs in next hears how I am in our HI, so what I sent last no longer counts. Looked at
+        -- again shortly: the roster can be a minute behind, and someone may be on already.
+        lastSent, pending = nil, true
+        C_Timer.After(GAP, function() ns.Safe(SendNow) end)
         return
     end
     local s = Status.Mine()
