@@ -550,7 +550,9 @@ local function Take(author, msg, direct, relayer)
         local old = b.streamers[author]
         local live = msg.live == true
         b.streamers[author] = { tw = tw, when = OneLine(msg.when, 60), about = OneLine(msg.about, 100), live = live or nil,
-            liveAt = live and ((old and old.live and old.liveAt) or GetServerTime()) or nil, ev = msg.ev,
+            -- Still the same stream? Not if I last saw them live over 6 hours ago.
+            liveAt = live and ((old and old.live and old.liveAt and GetServerTime() - old.liveAt < Board.LIVE_FOR and old.liveAt)
+                or GetServerTime()) or nil, ev = msg.ev,
             direct = (direct or mb) and true or nil, mb = mb }
         return true
     elseif type(msg.k) == "string" and Board.kinds[msg.k] then

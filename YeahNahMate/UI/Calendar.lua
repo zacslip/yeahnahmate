@@ -521,7 +521,7 @@ local function LoadForm(p)
     p.formLoaded = true
     local e = p.editKey and ns.Calendar.Store()[p.editKey]
     if e then
-        local t = date("*t", e.at)
+        local t = date("*t", ns.Calendar.NextAt(e))      -- a weekly event: this week's
         p.formDay = Noon(t.year, t.month, t.day)
         f.hour = t.hour % 12; if f.hour == 0 then f.hour = 12 end
         f.minute = t.min - t.min % 15

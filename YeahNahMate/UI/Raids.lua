@@ -526,7 +526,7 @@ local function Build(p)
         p.form = key and "edit" or "new"
         p.editKey = key
         local e = key and ns.Calendar.Store()[key]
-        local at = e and e.at or (GetServerTime() + 86400)
+        local at = e and ns.Calendar.NextAt(e) or (GetServerTime() + 86400)
         local t = date("*t", at)
         f.day = math.floor((time({ year = t.year, month = t.month, day = t.day, hour = 12 }) - time({
             year = date("*t").year, month = date("*t").month, day = date("*t").day, hour = 12 })) / 86400 + 0.5)

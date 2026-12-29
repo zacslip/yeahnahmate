@@ -564,7 +564,17 @@ ns.Listen("SETTINGS", function()
     if now == nil then return end
     local mine = Prof.MyData()
     mine.pv = GetServerTime()
+    mine.told = now
     Prof.BroadcastSoon(1)
+end)
+-- The setting is for all my characters, but only the one I'm on tells the guild. Each remembers what it last
+-- told (told); if that has changed since, its list counts as new and our hello says how it is now.
+ns.Listen("LOGIN", function()
+    local now, mine = ns.settings.shareProfessions, Prof.MyData()
+    if now == nil or mine.told == now then return end
+    -- Not known yet (before 0.41.0): only "off" is worth telling everyone once more.
+    if mine.pv > 0 and (mine.told ~= nil or now == false) then mine.pv = math.max(GetServerTime(), mine.pv + 1) end
+    mine.told = now
 end)
 ns.Listen("LOADED", function() lastShare = ns.settings.shareProfessions; shareLoaded = true end)
 

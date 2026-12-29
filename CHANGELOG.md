@@ -16,6 +16,18 @@
 - Fixed: a raid recorded by several guildies would have counted several times in the all-time totals once it was six months old.
 - Fixed: group members are matched to the guild roster everywhere, also if the game only gives a first name.
 - Recruiters: nobody else's addon can change who you said recruited you. The menu for taking off a wrong claim no longer runs off the panel, and scrolls.
+- Fixed: turning recipe sharing off (or on) now covers all your characters. Each one tells the guild the next time you log in on it.
+- Raid stats: a raid keeps its first bosses and their loot when someone who joined late takes over the recording.
+- Raid stats: bosses killed on an earlier day no longer show up as 0-second kills when the recorder logs back in mid-raid.
+- Raid stats: the weeks on the You page now follow the raid reset, so no more "2 of 1". Restoring an old backup code can't count a raid twice.
+- Fixed: a loot master picked by the raid leader is now known to raiders who join, log in or /reload after the pick, so they can roll.
+- Fixed: raids posted in the addon pass on lineup changes you missed while offline, and a weekly raid starts each week with an empty lineup.
+- Fixed: editing a weekly event opens on this week's date, not its first one.
+- Fixed: a withdrawn clan leader challenge could come back as open.
+- Fixed: a streamer who went live again could show as not live.
+- Fixed: after one guildie had posted 10 welcomes in an hour, nobody else took over. The next in line does now.
+- Fixed: guildies no longer vanish from the map for a moment when the game sends only part of the guild list.
+- Fixed: you can ask for an invite again when an organiser stops gathering and starts anew.
 
 ## 0.40.2
 

@@ -270,6 +270,18 @@ local function MoveAnswers(e, oldAt, newAt)
     local delta = newAt - oldAt
     for _, a in pairs(e.rs or {}) do a.at = a.at + delta end
 end
+-- Before an event changes to newAt (newW: still weekly?). A weekly event that becomes a one-off keeps the
+-- answers of the week it's on; its own date is the first week's.
+local function MoveTo(e, newAt, newW)
+    MoveAnswers(e, (e.w and not newW and e.at) and Cal.NextAt(e) or e.at, newAt)
+end
+-- The form shows a weekly event's current week. Still weekly: the first date moves by as much as that week
+-- was moved, so every addon (older ones too) works out the same weeks and keeps the answers.
+local function SavedAt(e, fields)
+    local at = math.floor(fields.at)
+    if e and e.w and fields.w and e.at then return e.at + at - Cal.NextAt(e) end
+    return at
+end
 
 -- fields: title, at (server time), k, nt, nh, nd, note, w, mute, im, an, pl, pm, px, py (px/py 0-1000).
 -- Returns the key, or nil and
@@ -289,8 +301,9 @@ function Cal.Save(key, fields)
     if e and e.owner ~= ns.me then                          -- a Calendar moderator edits it
         if e.x then return nil, "gone" end
         if not Cal.CanRemove() then return nil, "denied" end
-        MoveAnswers(e, e.at, math.floor(fields.at))
-        e.title, e.at, e.k = title, math.floor(fields.at), fields.k
+        local at = SavedAt(e, fields)
+        MoveTo(e, at, fields.w)
+        e.title, e.at, e.k = title, at, fields.k
         local roles = fields.k == "d"
         e.nt, e.nh, e.nd = roles and Count(fields.nt, 2) or 0, roles and Count(fields.nh, 2) or 0, roles and Count(fields.nd, 4) or 0
         e.note, e.w = Clean(fields.note, MAX_NOTE), fields.w and true or nil
@@ -318,8 +331,9 @@ function Cal.Save(key, fields)
         e = { owner = ns.me, id = id, rs = {}, direct = true }
         store[key] = e
     end
-    MoveAnswers(e, e.at, math.floor(fields.at))
-    e.title, e.at, e.k = title, math.floor(fields.at), fields.k
+    local at = SavedAt(e, fields)
+    MoveTo(e, at, fields.w)
+    e.title, e.at, e.k = title, at, fields.k
     local roles = fields.k == "d"
     e.nt = roles and Count(fields.nt, 2) or 0
     e.nh = roles and Count(fields.nh, 2) or 0
@@ -470,7 +484,7 @@ local function TakeEvent(owner, msg, direct, relayer)
                 return false
             end
             local e = old or { owner = owner, id = msg.id, rs = {} }
-            MoveAnswers(e, e.at, math.floor(msg.at))
+            MoveTo(e, math.floor(msg.at), msg.w == true)
             e.title, e.at, e.k = title, math.floor(msg.at), msg.k
             e.nt, e.nh, e.nd = Count(msg.nt, 2), Count(msg.nh, 2), Count(msg.nd, 4)
             e.note, e.w, e.v, e.x = Clean(msg.note, MAX_NOTE), msg.w == true or nil, msg.ev, nil
@@ -500,6 +514,16 @@ local function TakeEvent(owner, msg, direct, relayer)
                 if trustLd then e.ldCopy = nil elseif e.ld ~= ldBefore then e.ldCopy = e.ld and true or nil end
             end
             store[key] = e
+            kept = true
+        end
+    end
+    -- A lineup has its own version: a newer one counts on the same event too (the leader changed it while I
+    -- was offline), from the poster or a copy naming the leader I already hold as confirmed.
+    local r = store[key]
+    if not newer and r and r.k == "r" and not r.x and msg.x ~= true and type(msg.lv) == "number" and msg.lv > (r.lv or 0) then
+        local ld = type(msg.ld) == "string" and msg.ld ~= "" and ns.Key(msg.ld) or nil
+        if trustLd or (msg.ld ~= nil and ld == r.ld and not r.ldCopy) then
+            ns.Raids.Take(r, { ln = msg.ln, lv = msg.lv })
             kept = true
         end
     end
@@ -609,7 +633,7 @@ ns.Comm.On("EVM", function(msg, from, channel, isSelf)
     e = e or { owner = owner, id = msg.id, rs = {} }
     -- What I held as confirmed before, to tell what an older moderator's edit changed (below).
     local was = { im = e.im or 0, an = e.an, ld = e.ld, imOk = not e.imCopy, ldOk = not e.ldCopy }
-    MoveAnswers(e, e.at, math.floor(msg.at))
+    MoveTo(e, math.floor(msg.at), msg.w == true)
     e.title, e.at, e.k = title, math.floor(msg.at), msg.k
     e.nt, e.nh, e.nd = Count(msg.nt, 2), Count(msg.nh, 2), Count(msg.nd, 4)
     e.note, e.w = Clean(msg.note, MAX_NOTE), msg.w == true or nil

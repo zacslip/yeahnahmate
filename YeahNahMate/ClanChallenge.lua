@@ -24,7 +24,6 @@ ns.ClanChallenge = X
 
 local OPEN_FOR = 14 * 86400
 local KEEP = 30 * 86400
-local WITHDRAWN_KEEP = 86400
 local ASK_WINDOW = 300
 X.DEPUTY_FOR = 30 * 60
 local ST = { o = true, w = true, won = true, lost = true }
@@ -269,14 +268,15 @@ end
 ns.Listen("LOGIN", function() C_Timer.After(58, function() ns.Safe(AskAll) end) end)
 X.AskAll = AskAll
 
--- Tidying: open ones after 14 days, withdrawn after a day, results after 30 days, departed guildies.
+-- Tidying: open ones after 14 days, withdrawn ones too (a guildie who missed it still holds it as open until
+-- then, and would bring it back), results after 30 days, departed guildies.
 local function Tidy()
     local store = X.Store()
     if not store then return end
     local now = GetServerTime()
     for key, c in pairs(store) do
         local age = now - (c.ev or 0)
-        if (c.st == "o" and now - c.at >= OPEN_FOR) or (c.st == "w" and age >= WITHDRAWN_KEEP) or age >= KEEP
+        if ((c.st == "o" or c.st == "w") and now - c.at >= OPEN_FOR) or age >= KEEP
             or (ns.Guild.complete and c.owner ~= ns.me and not ns.Guild.IsMember(c.owner)) then
             store[key] = nil
         end

@@ -250,6 +250,16 @@ function W.Posters(wr)
     return names
 end
 
+-- My posts in the last hour (kept per character, through a /reload).
+local function Posts()
+    local c, now, keep = Mine(), GetServerTime(), {}
+    for _, t in ipairs(type(c.welPosts) == "table" and c.welPosts or {}) do
+        if type(t) == "number" and now - t < 3600 then keep[#keep + 1] = t end
+    end
+    c.welPosts = keep
+    return keep
+end
+
 -- Post the welcome for a new member (I'm the one doing it). test = "dry" (show only on my
 -- screen) or "live" (really send, but don't count it as done).
 function W.PostFor(newName, test)
@@ -259,18 +269,14 @@ function W.PostFor(newName, test)
     local line = ns.CutBytes(W.TAG .. filled, CHAT_MAX)
     local did = {}
     if w.gc then
-        local c = Mine()
-        c.welPosts = type(c.welPosts) == "table" and c.welPosts or {}
-        local now, keep = GetServerTime(), {}
-        for _, t in ipairs(c.welPosts) do if type(t) == "number" and now - t < 3600 then keep[#keep + 1] = t end end
-        c.welPosts = keep
+        local keep = Posts()
         if test == "dry" then
             print(L.WEL_TEST_LINE .. L.WEL_WOULD_POST .. " " .. line)
             did[#did + 1] = "guild (dry)"
         elseif #keep >= W.MAX_WELCOMES_HOUR then
             did[#did + 1] = "no post (10 this hour)"
         else
-            keep[#keep + 1] = now
+            keep[#keep + 1] = GetServerTime()
             Post(line)
             did[#did + 1] = "guild"
         end
@@ -303,6 +309,11 @@ function W.OnJoin(newName)
     C_Timer.After(3 + (place - 1) * 15, function()
         ns.Safe(function()
             if Welcomed(key) or not W.Get().on then return end
+            -- I've posted my 10 this hour: the next in line takes it (the last one still shows the pop-up).
+            if W.Get().gc and #Posts() >= W.MAX_WELCOMES_HOUR and place < math.min(3, #W.Posters(W.Get().wr)) then
+                ns.Log("welcome for " .. key .. ": left to the next in line (10 this hour)")
+                return
+            end
             W.PostFor(newName)
         end)
     end)

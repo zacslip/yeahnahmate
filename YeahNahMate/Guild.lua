@@ -51,6 +51,8 @@ end
 -- updates every few seconds in a big guild, and building 500 fresh tables each time made about
 -- 5 MB of garbage a minute (the memory number in Settings climbed to 12 MB between sweeps).
 local scanNo = 0
+local KEEP_MISSING = 300        -- a guildie missing from a part read is kept this long
+local lastKey
 function Guild.Scan()
     if not ns.me then return end            -- before login my own name isn't known yet
     UpdateGuildName()
@@ -60,7 +62,7 @@ function Guild.Scan()
     local myGUID = UnitGUID and Public(UnitGUID("player"), "string")
     Guild.complete = false
     if IsInGuild() then
-        local total = tonumber((GetNumGuildMembers())) or 0
+        local total = tonumber((Public((GetNumGuildMembers())))) or 0
         local read = 0
         for i = 1, total do
             local name, rank, rankIndex, level, _, zone, note, _, online, status, class, _, _, _, _, _, guid =
@@ -94,7 +96,7 @@ function Guild.Scan()
                     y, mo, d, h = tonumber(Public(y)), tonumber(Public(mo)), tonumber(Public(d)), tonumber(Public(h))
                     if y or mo or d or h then m.offDays = (y or 0) * 365 + (mo or 0) * 30 + (d or 0) + (h or 0) / 24 end
                 end
-                m.scan = scanNo
+                m.scan, m.readAt = scanNo, GetTime()
                 Guild.list[#Guild.list + 1] = m
             end
         end
@@ -111,6 +113,17 @@ function Guild.Scan()
             end
         end
     end
+    -- The game sent only part of the list (a loading screen, or it hid some of it): whoever is missing is
+    -- still a guildie, for a few minutes.
+    if IsInGuild() and not Guild.complete and Guild.key == lastKey then
+        for _, m in pairs(members) do
+            if m.scan ~= scanNo and not m.sim and m.readAt and GetTime() - m.readAt < KEEP_MISSING then
+                m.scan = scanNo
+                Guild.list[#Guild.list + 1] = m
+            end
+        end
+    end
+    lastKey = Guild.key
     -- Whoever wasn't in this read has left (or sim mode ended).
     for name, m in pairs(members) do
         if m.scan ~= scanNo then members[name] = nil end

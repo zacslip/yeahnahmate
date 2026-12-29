@@ -1307,13 +1307,15 @@ end
 
 -- The saved-raid list: bosses that turned "killed" since the record started (or since the /reload).
 local savedSeen = {}             -- record key -> { [loose boss name] = true } killed when first looked
+local settling = {}              -- record key -> true until the game has answered our first ask: right after
+                                 -- log-in its list is still empty, and says nothing about what's down
 function RN.CheckSaved()
     local n = RN.Current()
     if not n or n.dev or not GetNumSavedInstances or not GetSavedInstanceEncounterInfo then return 0 end
     local ok, num = pcall(GetNumSavedInstances)
     num = ok and Public(num, "number") or 0
     -- The first look (when the record starts or resumes) only notes what's down already.
-    local first = savedSeen[n.k] == nil
+    local first = savedSeen[n.k] == nil or settling[n.k] == true
     savedSeen[n.k] = savedSeen[n.k] or {}
     local seen = savedSeen[n.k]
     local found = 0
@@ -1353,6 +1355,8 @@ local function AskSaved()
     pcall(RequestRaidInfo)
 end
 StartSaved = function()
+    local n = RN.Current()
+    if n and savedSeen[n.k] == nil and RequestRaidInfo then settling[n.k] = true end
     ns.Safe(RN.CheckSaved)
     askedAt = 0
     AskSaved()
@@ -1597,6 +1601,94 @@ local function KeepLink(n, prev)
     end
 end
 
+-- A raider who joined late and became the recorder starts their own record, without the first bosses: put
+-- in the pulls it lacks from the copy I hold, with who was there and the loot. A raid fights one boss at a
+-- time, so a pull that overlaps one already there is the same one. Returns how many went in.
+local function Merge(n, prev)
+    if not prev or prev == n or n.dev or prev.dev then return 0 end
+    local add = {}
+    for _, pe in ipairs(prev.e) do
+        local clash = pe.o == 1 and HasKill(n, pe.i, pe.n)
+        for _, e in ipairs(n.e) do
+            if (pe.s or pe.f) - 10 <= e.f and (e.s or e.f) - 10 <= pe.f then clash = true end
+        end
+        if not clash and #n.e + #add < RN.MAX_E then add[#add + 1] = pe end
+    end
+    if #add == 0 then return 0 end
+    -- Everyone in my copy, by their place in this one. A pull without a list means "everyone", so those
+    -- get their list before anybody is added.
+    local place, whole = {}, #n.m
+    for i, k in ipairs(n.m) do place[k] = i end
+    for i, k in ipairs(prev.m) do
+        if not place[k] and #n.m < RN.MAX_M then
+            n.m[#n.m + 1] = k
+            place[k] = #n.m
+            n.c[#n.m], n.ro[#n.m] = prev.c[i] or "?", prev.ro and prev.ro[i] or ""
+        end
+    end
+    if #n.m > whole then
+        for _, e in ipairs(n.e) do
+            if not e.k then
+                e.k = {}
+                for i = 1, whole do e.k[i] = i end
+            end
+        end
+    end
+    if #(prev.x or {}) > #(n.x or {}) then n.x = prev.x end
+    -- The pulls, in order of time; loot follows its pull.
+    local was, from = {}, {}
+    for i, e in ipairs(n.e) do was[i] = e end
+    for i, pe in ipairs(prev.e) do from[i] = pe end
+    local new = {}                  -- my copy's pull -> the one put in
+    for _, pe in ipairs(add) do
+        local e = {}
+        for f, v in pairs(pe) do e[f] = v end
+        e.k = {}
+        for i, k in ipairs(prev.m) do
+            local there = pe.k == nil
+            for _, j in ipairs(pe.k or {}) do if j == i then there = true end end
+            if there and place[k] then e.k[#e.k + 1] = place[k] end
+        end
+        e.pm = pe.pm and RN.EncodeRows(n, RN.DecodeRows(prev, pe)) or nil
+        new[pe] = e
+        n.e[#n.e + 1] = e
+    end
+    table.sort(n.e, function(a, b) if a.s ~= b.s then return a.s < b.s end return a.f < b.f end)
+    local at = {}
+    for i, e in ipairs(n.e) do at[e] = i end
+    local have = {}
+    for _, l in ipairs(n.l) do
+        l.e = was[l.e] and at[was[l.e]] or 0
+        have[l.i] = (have[l.i] or 0) + 1
+    end
+    local function Loot(l, e)
+        if #n.l < RN.MAX_L then n.l[#n.l + 1] = { i = l.i, e = e, c = l.c, q = l.q, w = l.w } end
+    end
+    for _, l in ipairs(prev.l) do
+        local e = new[from[l.e]]
+        if e then
+            Loot(l, at[e])
+        elseif (have[l.i] or 0) > 0 then
+            have[l.i] = have[l.i] - 1       -- both copies have this one
+        else
+            Loot(l, 0)
+        end
+    end
+    n.g = math.max(n.g or 0, prev.g or 0)
+    n.at, n.lt = math.min(n.at, prev.at), math.max(n.lt or n.at, prev.lt or prev.at)
+    return #add
+end
+RN.Merge = Merge
+
+-- Pulls went in: a newer version, shared so the recorder and everyone else have the whole raid too (the
+-- first copy heard stops the others, see Share).
+local function Merged(n, got)
+    if got == 0 then return end
+    n.nv = n.nv + 1
+    ns.Log("raid record: put " .. got .. " earlier pull(s) from my copy into it")
+    Share(n)
+end
+
 function RN.Take(n, from)
     local list = RN.Nights()
     heard[n.k] = math.max(heard[n.k] or 0, #n.e)    -- the sender's count, before short wipes go
@@ -1626,6 +1718,8 @@ function RN.Take(n, from)
         RN.cur = n.k
         n.mine = true
         if not list[n.k] or n.nv > list[n.k].nv then list[n.k] = n end
+        list[n.k].mine = true
+        Merged(list[n.k], Merge(list[n.k], cur))
         RN.FillGaps(list[n.k])
         ns.Log("raid record: joined " .. from .. "'s record of our raid")
         ns.Fire("RAID_NIGHT")
@@ -1638,6 +1732,8 @@ function RN.Take(n, from)
     if old then n.li, n.gl = n.li or old.li, n.gl or old.gl end   -- older recorders send no lockout ID / leader
     n.mine = old and old.mine or nil
     list[n.k] = n
+    -- A raid I was in: pulls my copy has and this one lacks stay.
+    if old and old.mine then Merged(n, Merge(n, old)) end
     local got = RN.FillGaps(n)
     if got > 0 then ns.Log("raid record: " .. got .. " pull(s) got numbers from another raider's copy") end
     ns.Fire("RAID_NIGHT")
@@ -1841,7 +1937,9 @@ function RN.FoldMine(me, T, hist)
             local row = { at = p.f, secs = p.f - p.s, n = p.n, w = WipesBefore(me, p) }
             for _, f in ipairs(RN.ME_FIELDS) do row[f] = p[f] end
             row.dead = p.dead or 0
-            h[#h + 1] = row
+            local there = false                    -- (a restored backup can have brought it already)
+            for _, x in ipairs(h) do if x.at == row.at then there = true end end
+            if not there then h[#h + 1] = row end
         end
         Add(Sub(T, "dead"), b, p.dead or 0)
         if p.dd then
@@ -1883,7 +1981,12 @@ function RN.Prune()
     local mine = RN.Mine()
     for k, me in pairs(mine) do
         if (me.at or 0) < cut then
-            if not me.dev then RN.FoldMine(me) end
+            if not me.dev then
+                RN.FoldMine(me)
+                local T = RN.MineTotals()           -- remembered, so an old backup can't count it again
+                T.done = type(T.done) == "table" and T.done or {}
+                T.done[k] = me.at or 0
+            end
             mine[k] = nil
         end
     end
@@ -1908,7 +2011,7 @@ function RN.Attendance(since, nights)
                 end
             end
         end
-        local week = math.floor((n.at - 4 * DAY) / (7 * DAY))     -- weeks start on Monday (5 Jan 1970 was one)
+        local week = ns.RaidStats.Week(n.at)                      -- the game's weeks, reset to reset
         for i, kills in pairs(got) do
             local key = n.m[i]
             local a = out[key]
@@ -1930,7 +2033,11 @@ ns.OnEvent("ENCOUNTER_END", function(id, name, _, _, success) RN.OnPullEnd(id, n
 pcall(ns.OnEvent, "BOSS_KILL", function(id, name)
     C_Timer.After(5, function() ns.Safe(RN.BackupKill, id, name, "boss kill") end)
 end)
-ns.OnEvent("UPDATE_INSTANCE_INFO", function() ns.Safe(RN.CheckSaved) end)
+ns.OnEvent("UPDATE_INSTANCE_INFO", function()
+    ns.Safe(RN.CheckSaved)
+    local n = RN.Current()
+    if n then settling[n.k] = nil end
+end)
 ns.OnEvent("PLAYER_REGEN_ENABLED", function() C_Timer.After(3, AskSaved) end)
 ns.OnEvent("CHAT_MSG_LOOT", function(text) RN.OnLootLine(text) end)
 ns.OnEvent("CHAT_MSG_MONEY", function(text)
@@ -2106,9 +2213,21 @@ function RN.MeRestore(code)
     if d.who ~= ns.me then return false, "other", d.who end
     local mine, hist = RN.Mine(), RN.MineHist()
     local recs, kills = 0, 0
+    -- Already counted here: folded into the totals since the backup was made.
+    local done, cut = RN.MineTotals().done, Now() - RN.KEEP_DAYS * DAY
+    local function Counted(k, me)
+        if type(done) == "table" and done[k] then return true end
+        if me.at >= cut then return false end
+        for _, p in ipairs(me.p) do             -- (folded before 0.41.0: its kills are in the history)
+            for _, h in ipairs(type(p) == "table" and p.o == 1 and hist[RN.MeRaidKey(me) .. ":" .. tostring(p.i)] or {}) do
+                if h.at == p.f then return true end
+            end
+        end
+        return false
+    end
     for k, me in pairs(d.me) do
         if type(k) == "string" and type(me) == "table" and type(me.at) == "number" and type(me.p) == "table"
-            and type(me.l) == "table" and not mine[k] then
+            and type(me.l) == "table" and not mine[k] and not Counted(k, me) then
             mine[k] = me
             recs = recs + 1
         end

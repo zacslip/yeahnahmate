@@ -103,18 +103,35 @@ function Raids.MyRollRole()
     return nil
 end
 
+-- The pick again, for a guildie who joined the group, logged in or reloaded since (leader only).
+local toldPick = {}
+local function TellPick(name)
+    toldPick[name] = true
+    C_Timer.After(3 + math.random() * 3, function()
+        local p = Raids.picked
+        if p and p.by == ns.me and Raids.Leader() == ns.me and Raids.Units()[name] and not (ns.Sim and ns.Sim.IsFake(name)) then
+            ns.Comm.Send({ t = "RLM", w = p.who }, "WHISPER", name)
+        end
+    end)
+end
+local function PickKnown()
+    toldPick = {}
+    for k in pairs(Raids.Units()) do toldPick[k] = true end
+end
+
 -- The leader picks (or, with nil, takes back) a loot master. Only my click, only as leader.
 function Raids.PickLootMaster(key)
     if ns.me ~= Raids.Leader() then return false end
     if key and not Raids.Units()[key] then return false end
     Raids.picked = key and { by = ns.me, who = key } or nil
+    PickKnown()
     ns.Comm.Send({ t = "RLM", w = key }, "GUILD")
     ns.Fire("RAIDS_LOOTMASTER")
     return true
 end
 
 ns.Comm.On("RLM", function(msg, from, channel, isSelf)
-    if isSelf or channel ~= "GUILD" then return end
+    if isSelf or (channel ~= "GUILD" and channel ~= "WHISPER") then return end
     if from ~= Raids.Leader() then return end           -- not my group's leader: not for me
     local who = type(msg.w) == "string" and ns.Key(msg.w) or nil
     Raids.picked = who and { by = from, who = who } or nil
@@ -127,6 +144,33 @@ ns.OnEvent("GROUP_ROSTER_UPDATE", function()
         Raids.picked = nil
         ns.Fire("RAIDS_LOOTMASTER")
     end
+    if Raids.picked and Raids.picked.by == ns.me then
+        for k in pairs(Raids.Units()) do
+            if not toldPick[k] and ns.Comm.users[k] then TellPick(k) end
+        end
+    end
+end)
+ns.Listen("HI_IN", function(msg, from)
+    if msg.ask == true and Raids.picked and Raids.picked.by == ns.me and Raids.Units()[from] then TellPick(from) end
+end)
+
+-- The pick lives through a /reload, while the same leader still leads my group.
+ns.OnEvent("PLAYER_LOGOUT", function()
+    if ns.me then
+        ns.Dungeons.Mine().picked = Raids.picked and { by = Raids.picked.by, who = Raids.picked.who, out = GetServerTime() } or nil
+    end
+end)
+ns.Listen("LOGIN", function()
+    local c = ns.Dungeons.Mine()
+    local was = c.picked
+    c.picked = nil
+    if type(was) ~= "table" or type(was.out) ~= "number" or GetServerTime() - was.out > 300 then return end
+    C_Timer.After(5, function()                 -- the group is known by then
+        if Raids.picked or type(was.who) ~= "string" or was.by ~= Raids.Leader() then return end
+        Raids.picked = { by = was.by, who = was.who }
+        PickKnown()
+        ns.Fire("RAIDS_LOOTMASTER")
+    end)
 end)
 
 ---------------------------------------------------------------------------------------------------
@@ -249,8 +293,11 @@ function Raids.Join(key, how, role)
     return true
 end
 
-local function InSet(e)
+-- A weekly raid's lineup is for the raid that was next when it was made (its version is that time), so last
+-- week's doesn't carry over.
+local function InSet(e, at)
     local set = {}
+    if e.w and e.lv and Cal().NextAt(e, e.lv) ~= (at or Cal().NextAt(e)) then return set end
     for _, k in ipairs(e.ln or {}) do set[k] = true end
     return set
 end
@@ -259,7 +306,7 @@ end
 -- { { name, a = y/m, r = role, isIn }, ... }: In first, then Signed up, then Bench; names in order.
 function Raids.People(e, at)
     at = at or Cal().NextAt(e)
-    local inSet, out = InSet(e), {}
+    local inSet, out = InSet(e, at), {}
     for name, a in pairs(e.rs or {}) do
         if a.at == at and (a.a == "y" or a.a == "m") then
             out[#out + 1] = { name = name, a = a.a, r = a.r, isIn = inSet[name] or false }
@@ -278,7 +325,7 @@ function Raids.StatusOf(e, name, at)
     at = at or Cal().NextAt(e)
     local a = e.rs and e.rs[name]
     if not a or a.at ~= at or (a.a ~= "y" and a.a ~= "m") then return nil end
-    if InSet(e)[name] then return "in" end
+    if InSet(e, at)[name] then return "in" end
     return a.a == "y" and "signed" or "bench"
 end
 
@@ -301,9 +348,11 @@ function Raids.SetIn(key, name, on)
     if not e or not Raids.CanLead(e) or type(name) ~= "string" then return false end
     local set = InSet(e)
     if (set[name] or false) == (on and true or false) then return false end
-    if on and #(e.ln or {}) >= MAX_IN then return false end
-    set[name] = on and true or nil
     local list = {}
+    for k in pairs(set) do list[#list + 1] = k end
+    if on and #list >= MAX_IN then return false end
+    set[name] = on and true or nil
+    list = {}
     for k in pairs(set) do list[#list + 1] = k end
     e.ln = CleanList(list)
     e.lv = math.max(GetServerTime(), (e.lv or 0) + 1)
@@ -324,6 +373,20 @@ ns.Comm.On("RLU", function(msg, from, channel, isSelf)
     if type(msg.lv) ~= "number" or msg.lv <= (e.lv or 0) or ns.Future(msg.lv, false) then return end
     e.ln, e.lv = CleanList(msg.ln), msg.lv
     ns.Fire("CALENDAR")
+end)
+
+-- A guildie who logs in (the poster too) hears the lineups of raids I lead for someone else: the poster's
+-- own copy can be older than my last change.
+ns.Listen("HI_IN", function(msg, from)
+    if msg.ask ~= true or (ns.Sim and ns.Sim.IsFake(from)) then return end
+    C_Timer.After(9 + math.random() * 4, function()
+        for _, it in ipairs(Raids.List()) do
+            local e = it.e
+            if e.ld == ns.me and e.owner ~= ns.me and not e.ldCopy and e.lv then
+                ns.Comm.Send({ t = "RLU", o = e.owner, id = e.id, ln = e.ln or {}, lv = e.lv }, "WHISPER", from, "BULK")
+            end
+        end
+    end)
 end)
 
 ---------------------------------------------------------------------------------------------------
