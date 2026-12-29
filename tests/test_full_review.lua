@@ -128,10 +128,10 @@ local function Night(k, by, age, pulls)
 end
 local T = RN.Totals()
 local was = (T.nights or {}).bd or 0
-Night("a@1", "Bluey Heeler", RN.KEEP_DAYS + 1, 1)
-Night("b@1", "Bingo Heeler", RN.KEEP_DAYS - 1, 2)
+Night("a@1", "Bluey Heeler", RN.KEEP_DAYS + 0.2, 1)
+Night("b@1", "Bingo Heeler", RN.KEEP_DAYS - 0.2, 2)
 check(RN.Prune() == 0 and RN.Nights()["a@1"] and ((T.nights or {}).bd or 0) == was, "one copy still young: the raid waits")
-RN.Nights()["b@1"].at = now - (RN.KEEP_DAYS + 1) * DAY + 60
+RN.Nights()["b@1"].at = now - (RN.KEEP_DAYS + 0.1) * DAY
 check(RN.Prune() == 2 and not next(RN.Nights()), "both old: both go")
 check(T.nights.bd == was + 1 and T.kills["bd:1"] == 1 and T.kills["bd:2"] == 1, "counted once, from the fuller copy")
 
@@ -150,7 +150,13 @@ check(peer ~= nil or next(ns.Comm.users), "(I asked a guildie for what they hold
 AskedBy({ t = "RCL", o = "Bingo Heeler", by = "Chilli Heeler", at = 1, fx = 1 })
 check(claims["Bingo Heeler"].by == "Bluey Heeler", "a made-up copy doesn't replace Bingo's own answer")
 AskedBy({ t = "RCL", o = ns.me, by = "Chilli Heeler", at = 1 })
-check(claims[ns.me] == nil, "nobody answers for me")
+check(claims[ns.me] and Rec.CanFix(), "a new PC: a copy brings my answer back, mine to change")
+local passed = 0
+for _, m in ipairs(Rec.Mine and Rec.Mine() or {}) do if m.t == "RCL" then passed = passed + 1 end end
+check(passed == 0, "not sent on as my own word")
+AskedBy({ t = "RCL", o = ns.me, by = "Bingo Heeler", at = 0, fx = 1 })
+check(claims[ns.me].by == "Chilli Heeler", "another copy doesn't change it")
+claims[ns.me] = nil
 AskedBy({ t = "RCL", o = "Bandit Heeler", by = "Chilli Heeler", at = 5, fx = 1 })
 check(claims["Bandit Heeler"] and claims["Bandit Heeler"].by == "Chilli Heeler", "a copy about someone I haven't heard from still counts")
 INJECT("YNM", Msg({ t = "RCL", by = "Bluey Heeler", at = now - 400 }), "GUILD", "Bandit Heeler")

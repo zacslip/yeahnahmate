@@ -112,7 +112,7 @@ end
 local function Announce(on, channel, target)
     if not mine then return end
     local msg = { t = "CMT", r = mine.race, on = on or nil }
-    if not M.CanRun(ns.me, mine.race) then
+    if not M.CanRun(ns.me, mine.race) and (on or not mine.real) then
         -- Test mode only: not sent. SENT still fires, so sim fakes react as if it had gone.
         ns.Log("(dev) clan meeting kept on this screen: your guild rank can't run it")
         ns.Fire("SENT", msg, channel or "GUILD", target)
@@ -125,7 +125,8 @@ function M.Start(race)
     if not race or not M.ICanRun(race) then return false end
     if mine and mine.race ~= race then M.Stop() end
     if mine then return true end
-    mine = { race = race, since = GetServerTime(), asks = {}, invited = {} }
+    mine = { race = race, since = GetServerTime(), asks = {}, invited = {},
+        real = M.CanRun(ns.me, race) }           -- (not in test mode: the guild sees it)
     M.active[race] = { organiser = ns.me, since = mine.since }
     Announce(true)
     Changed()
@@ -303,6 +304,12 @@ ns.Comm.On("CMT", function(msg, from, channel, isSelf)
     if isSelf then return end
     local race = ns.Clans.CleanRace(msg.r)
     if not race then return end
+    -- Whoever runs it can always end it, also once they may no longer run one.
+    if msg.on ~= true and M.active[race] and M.active[race].organiser == from then
+        M.active[race], M.asked[race] = nil, nil
+        Changed()
+        return
+    end
     if not M.CanRun(from, race) then
         ns.Log("dropped: a clan meeting from " .. from .. ", who can't run the " .. race .. " clan's meetings")
         return
@@ -322,9 +329,6 @@ ns.Comm.On("CMT", function(msg, from, channel, isSelf)
                 end
             end)
         end
-    elseif M.active[race] and M.active[race].organiser == from then
-        M.active[race] = nil
-        M.asked[race] = nil
     end
     Changed()
 end)
@@ -362,7 +366,7 @@ ns.Listen("LOGIN", function() C_Timer.NewTicker(30, function() ns.Safe(Tidy) end
 ns.OnEvent("PLAYER_LOGOUT", function()
     if ns.me then
         ns.Dungeons.Mine().meet = mine and { race = mine.race, since = mine.since, asks = mine.asks, out = GetServerTime(),
-            real = M.CanRun(ns.me, mine.race) } or nil
+            real = mine.real } or nil
     end
 end)
 local function Resume()

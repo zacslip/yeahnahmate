@@ -585,8 +585,8 @@ function RN.Send(n, channel, target)
 end
 
 -- A pull ended: send it now if I record the night, else only if the recorder stays quiet.
-local function Share(n)
-    if RN.Recorder() == ns.me then RN.Send(n) return end
+local function Share(n, wait)            -- wait: always take turns
+    if not wait and RN.Recorder() == ns.me then RN.Send(n) return end
     local want = #n.e
     -- A random extra wait, so several copies don't all go at the same moment (the first one heard stops the rest).
     C_Timer.After(RN.FALLBACK + math.random() * 20, function()
@@ -1601,14 +1601,20 @@ local function KeepLink(n, prev)
     end
 end
 
+-- Could two records be the same raid? Not with different raid links (another team) or lockout IDs.
+local function SameRaid(a, b)
+    return a.r == b.r and (not a.p or not b.p or a.p == b.p) and (not a.li or not b.li or a.li == b.li)
+end
+
 -- A raider who joined late and became the recorder starts their own record, without the first bosses: put
 -- in the pulls it lacks from the copy I hold, with who was there and the loot. A raid fights one boss at a
 -- time, so a pull that overlaps one already there is the same one. Returns how many went in.
 local function Merge(n, prev)
-    if not prev or prev == n or n.dev or prev.dev then return 0 end
+    if not prev or prev == n or n.dev or prev.dev or not SameRaid(n, prev) then return 0 end
     local add = {}
     for _, pe in ipairs(prev.e) do
-        local clash = pe.o == 1 and HasKill(n, pe.i, pe.n)
+        -- (a wipe that short, or without a known length, is a reset the recorder may have left out on purpose)
+        local clash = (pe.o == 1 and HasKill(n, pe.i, pe.n)) or (pe.o ~= 1 and pe.f - (pe.s or pe.f) < RN.MIN_WIPE)
         for _, e in ipairs(n.e) do
             if (pe.s or pe.f) - 10 <= e.f and (e.s or e.f) - 10 <= pe.f then clash = true end
         end
@@ -1667,7 +1673,15 @@ local function Merge(n, prev)
     for _, l in ipairs(prev.l) do
         local e = new[from[l.e]]
         if e then
-            Loot(l, at[e])
+            -- It may be there as trash loot already (they joined after the kill, while it was handed out).
+            local there
+            for _, x in ipairs(n.l) do if not there and x.e == 0 and x.i == l.i then there = x end end
+            if there then
+                there.e, there.w = at[e], there.w or l.w
+                have[l.i] = (have[l.i] or 1) - 1
+            else
+                Loot(l, at[e])
+            end
         elseif (have[l.i] or 0) > 0 then
             have[l.i] = have[l.i] - 1       -- both copies have this one
         else
@@ -1681,12 +1695,13 @@ end
 RN.Merge = Merge
 
 -- Pulls went in: a newer version, shared so the recorder and everyone else have the whole raid too (the
--- first copy heard stops the others, see Share).
+-- first copy heard stops the others, see Share). Straight away only from the recorder in that raid's group:
+-- once it has disbanded everyone would think they are, and all send at once.
 local function Merged(n, got)
     if got == 0 then return end
     n.nv = n.nv + 1
-    ns.Log("raid record: put " .. got .. " earlier pull(s) from my copy into it")
-    Share(n)
+    ns.Log("raid record: put " .. got .. " pull(s) it lacked into it")
+    Share(n, not (Raids().InGroup() and RN.cur == n.k))
 end
 
 function RN.Take(n, from)
@@ -1694,7 +1709,14 @@ function RN.Take(n, from)
     heard[n.k] = math.max(heard[n.k] or 0, #n.e)    -- the sender's count, before short wipes go
     RN.DropShortWipes(n)
     local cur = RN.Current()
-    if cur and cur.k ~= n.k and cur.r == n.r and InMembers(n, ns.me) and math.abs(cur.at - n.at) <= RN.GAP then
+    local ours = cur and cur.k ~= n.k and cur.r == n.r and InMembers(n, ns.me) and math.abs(cur.at - n.at) <= RN.GAP
+    if ours and not SameRaid(n, cur) then
+        -- Another team's record: mine stays as it is. From someone in my group it's the raid I'm in now (an
+        -- alt, after a raid with the other team).
+        ours = false
+        if Raids().Units()[from] then RN.cur, n.mine = n.k, true end
+    end
+    if ours then
         KeepLink(n, cur)
         KeepRows(n, cur)
         KeepRows(n, list[n.k])
@@ -1726,11 +1748,17 @@ function RN.Take(n, from)
         return true
     end
     local old = list[n.k]
-    if old and old.nv >= n.nv then return false end
+    if old and old.nv >= n.nv then
+        -- Older than mine, but it can hold pulls mine lacks (I joined late and record; a raider sent theirs).
+        local got = old.mine and Merge(old, n) or 0
+        Merged(old, got)
+        if got > 0 then ns.Fire("RAID_NIGHT") end
+        return got > 0
+    end
     KeepLink(n, old)
     KeepRows(n, old)
     if old then n.li, n.gl = n.li or old.li, n.gl or old.gl end   -- older recorders send no lockout ID / leader
-    n.mine = old and old.mine or nil
+    n.mine = n.mine or (old and old.mine) or nil
     list[n.k] = n
     -- A raid I was in: pulls my copy has and this one lacks stay.
     if old and old.mine then Merged(n, Merge(n, old)) end
@@ -1961,18 +1989,22 @@ function RN.Prune()
     local list, cut, n = RN.Nights(), Now() - RN.KEEP_DAYS * DAY, 0
     -- Several guildies record the same raid (same p): it counts once, from the fullest copy (as RN.List
     -- shows it), and only when every copy is old enough, so a later one can't be counted again.
-    local raids = {}
+    -- A weekly raid posted in the addon has the same p every week: copies of one raid start within a day.
+    local raids, latest, sorted = {}, {}, {}        -- raids: record -> its raid
     for _, night in pairs(list) do
-        if not night.dev and RN.IsGuild(night) then
-            local r = raids[night.p] or { at = 0 }
-            raids[night.p] = r
-            r.at = math.max(r.at, night.at or 0)
-            if RN.HasNews(night) and (not r.best or Fuller(night, r.best)) then r.best = night end
-        end
+        if not night.dev and RN.IsGuild(night) then sorted[#sorted + 1] = night end
     end
-    for _, r in pairs(raids) do if r.at < cut and r.best then RN.Fold(r.best) end end
+    table.sort(sorted, function(a, b) return (a.at or 0) < (b.at or 0) end)
+    for _, night in ipairs(sorted) do
+        local id, at = night.p .. "/" .. tostring(night.r), night.at or 0
+        local r = latest[id]
+        if not r or at - r.first > DAY then r = { first = at }; latest[id] = r end
+        raids[night], r.at = r, at
+        if RN.HasNews(night) and (not r.best or Fuller(night, r.best)) then r.best = night end
+    end
+    for night, r in pairs(raids) do if r.at < cut and r.best == night then RN.Fold(night) end end
     for k, night in pairs(list) do
-        local r = not night.dev and RN.IsGuild(night) and raids[night.p]
+        local r = raids[night]
         if (r and r.at or night.at or 0) < cut then
             list[k] = nil
             n = n + 1

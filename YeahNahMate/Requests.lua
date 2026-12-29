@@ -304,6 +304,9 @@ function R.ModRemove(key)
     return true
 end
 
+-- Did this character of mine take back a claim on it?
+local function TookBack(r, name) return type(r.uncl) == "table" and r.uncl[name] == true end
+
 -- I'll make it (or, again, I can't after all).
 function R.Claim(key, on)
     local store = R.Store()
@@ -311,7 +314,10 @@ function R.Claim(key, on)
     if not r or r.x or r.owner == ns.me then return end
     r.cl = r.cl or {}
     r.cl[ns.me] = on and GetServerTime() or nil
-    r.uncl = not on or nil          -- taken back: the poster hears that too when they're next on
+    if on and r.clRelayed then r.clRelayed[ns.me] = nil end      -- my own word now
+    -- Taken back: the poster hears that too when they're next on. By name: my characters share these.
+    r.uncl = type(r.uncl) == "table" and r.uncl or {}
+    r.uncl[ns.me] = not on or nil
     ns.Comm.Send({ t = "CL", o = r.owner, id = r.id, x = (not on) or nil }, "GUILD")
     Changed()
 end
@@ -361,7 +367,7 @@ local function Take(owner, msg, direct, relayer)
             if type(msg.cl) == "table" then
                 for _, name in ipairs(msg.cl) do
                     name = type(name) == "string" and ns.Key(name)
-                    if name and ns.Guild.IsMember(name) and not (name == ns.me and old.uncl) then
+                    if name and ns.Guild.IsMember(name) and not TookBack(old, name) then
                         old.cl = old.cl or {}
                         if not old.cl[name] then old.cl[name] = msg.ev; old.clRelayed = old.clRelayed or {}; old.clRelayed[name] = true end
                     end
@@ -386,7 +392,7 @@ local function Take(owner, msg, direct, relayer)
         if type(msg.cl) == "table" then
             for _, name in ipairs(msg.cl) do
                 name = type(name) == "string" and ns.Key(name)
-                if name and ns.Guild.IsMember(name) and not r.cl[name] and not (name == ns.me and r.uncl) then
+                if name and ns.Guild.IsMember(name) and not r.cl[name] and not TookBack(r, name) then
                     r.cl[name] = msg.ev; r.clRelayed = r.clRelayed or {}; r.clRelayed[name] = true
                 end
             end
@@ -431,7 +437,7 @@ local function Take(owner, msg, direct, relayer)
     if type(msg.cl) == "table" then
         for _, name in ipairs(msg.cl) do
             name = type(name) == "string" and ns.Key(name)
-            if name and ns.Guild.IsMember(name) and not r.cl[name] and not (name == ns.me and r.uncl) then
+            if name and ns.Guild.IsMember(name) and not r.cl[name] and not TookBack(r, name) then
                     r.cl[name] = msg.ev; r.clRelayed = r.clRelayed or {}; r.clRelayed[name] = true
                 end
         end
@@ -591,10 +597,10 @@ ns.Listen("HI_IN", function(_, from)
     C_Timer.After(5 + math.random() * 4, function()
         for _, r in pairs(R.Store() or {}) do
             if r.owner == from and not r.x and r.u > GetServerTime() then
-                if r.cl and r.cl[ns.me] then
-                    ns.Comm.Send({ t = "CL", o = from, id = r.id }, "WHISPER", from, "BULK")
-                elseif r.uncl then
+                if TookBack(r, ns.me) then
                     ns.Comm.Send({ t = "CL", o = from, id = r.id, x = true }, "WHISPER", from, "BULK")
+                elseif r.cl and r.cl[ns.me] and not (r.clRelayed and r.clRelayed[ns.me]) then
+                    ns.Comm.Send({ t = "CL", o = from, id = r.id }, "WHISPER", from, "BULK")
                 end
             end
         end

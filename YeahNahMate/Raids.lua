@@ -145,7 +145,9 @@ ns.OnEvent("GROUP_ROSTER_UPDATE", function()
         ns.Fire("RAIDS_LOOTMASTER")
     end
     if Raids.picked and Raids.picked.by == ns.me then
-        for k in pairs(Raids.Units()) do
+        local units = Raids.Units()
+        for k in pairs(toldPick) do if not units[k] then toldPick[k] = nil end end     -- left: told again if they're back
+        for k in pairs(units) do
             if not toldPick[k] and ns.Comm.users[k] then TellPick(k) end
         end
     end

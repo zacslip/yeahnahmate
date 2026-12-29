@@ -270,17 +270,35 @@ local function MoveAnswers(e, oldAt, newAt)
     local delta = newAt - oldAt
     for _, a in pairs(e.rs or {}) do a.at = a.at + delta end
 end
--- Before an event changes to newAt (newW: still weekly?). A weekly event that becomes a one-off keeps the
--- answers of the week it's on; its own date is the first week's.
+-- Would a weekly event moved from its first date to newAt have its current week moved by as much?
+local function SameMove(e, newAt)
+    return Cal.NextAt({ at = newAt, w = true }) == Cal.NextAt(e) + newAt - e.at
+end
+-- Before an event changes to newAt (newW: still weekly?): the answers go along. When a weekly event becomes a
+-- one-off, or starts again from a later date, they are the current week's.
 local function MoveTo(e, newAt, newW)
-    MoveAnswers(e, (e.w and not newW and e.at) and Cal.NextAt(e) or e.at, newAt)
+    local from = e.at
+    if e.w and e.at and not (newW and SameMove(e, newAt)) then from = Cal.NextAt(e) end
+    MoveAnswers(e, from, newAt)
 end
 -- The form shows a weekly event's current week. Still weekly: the first date moves by as much as that week
--- was moved, so every addon (older ones too) works out the same weeks and keeps the answers.
+-- was moved, so every addon (older ones too) works out the same weeks and keeps the answers. Moved so far that
+-- an earlier week would come first: it starts again from the date picked.
 local function SavedAt(e, fields)
     local at = math.floor(fields.at)
-    if e and e.w and fields.w and e.at then return e.at + at - Cal.NextAt(e) end
+    if e and e.w and fields.w and e.at then
+        local first = e.at + at - Cal.NextAt(e)
+        if SameMove(e, first) then return first end
+    end
     return at
+end
+-- A raid's lineup counts for the week of its version (Raids.lua): when the raid moves, a lineup that was for
+-- this week gets a new version, so it still is.
+local function LineupStays(e, move)
+    local now = e.k == "r" and e.w and e.lv and Cal.NextAt(e, e.lv) == Cal.NextAt(e)
+    local was = e.at
+    move()
+    if now and e.at ~= was then e.lv = math.max(GetServerTime(), e.lv + 1) end
 end
 
 -- fields: title, at (server time), k, nt, nh, nd, note, w, mute, im, an, pl, pm, px, py (px/py 0-1000).
@@ -303,7 +321,7 @@ function Cal.Save(key, fields)
         if not Cal.CanRemove() then return nil, "denied" end
         local at = SavedAt(e, fields)
         MoveTo(e, at, fields.w)
-        e.title, e.at, e.k = title, at, fields.k
+        LineupStays(e, function() e.title, e.at, e.k = title, at, fields.k end)
         local roles = fields.k == "d"
         e.nt, e.nh, e.nd = roles and Count(fields.nt, 2) or 0, roles and Count(fields.nh, 2) or 0, roles and Count(fields.nd, 4) or 0
         e.note, e.w = Clean(fields.note, MAX_NOTE), fields.w and true or nil
@@ -333,7 +351,7 @@ function Cal.Save(key, fields)
     end
     local at = SavedAt(e, fields)
     MoveTo(e, at, fields.w)
-    e.title, e.at, e.k = title, at, fields.k
+    LineupStays(e, function() e.title, e.at, e.k = title, at, fields.k end)
     local roles = fields.k == "d"
     e.nt = roles and Count(fields.nt, 2) or 0
     e.nh = roles and Count(fields.nh, 2) or 0
@@ -519,11 +537,11 @@ local function TakeEvent(owner, msg, direct, relayer)
     end
     -- A lineup has its own version: a newer one counts on the same event too (the leader changed it while I
     -- was offline), from the poster or a copy naming the leader I already hold as confirmed.
-    local r = store[key]
-    if not newer and r and r.k == "r" and not r.x and msg.x ~= true and type(msg.lv) == "number" and msg.lv > (r.lv or 0) then
+    local raid = store[key]
+    if not newer and raid and raid.k == "r" and not raid.x and msg.x ~= true and type(msg.lv) == "number" and msg.lv > (raid.lv or 0) then
         local ld = type(msg.ld) == "string" and msg.ld ~= "" and ns.Key(msg.ld) or nil
-        if trustLd or (msg.ld ~= nil and ld == r.ld and not r.ldCopy) then
-            ns.Raids.Take(r, { ln = msg.ln, lv = msg.lv })
+        if trustLd or (msg.ld ~= nil and ld == raid.ld and not raid.ldCopy) then
+            ns.Raids.Take(raid, { ln = msg.ln, lv = msg.lv })
             kept = true
         end
     end

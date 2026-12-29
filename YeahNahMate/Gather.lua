@@ -220,6 +220,13 @@ local function OnGather(msg, from, channel, isSelf)
     local owner = type(msg.o) == "string" and ns.Key(msg.o) or nil
     if not owner or type(msg.id) ~= "number" or type(msg.at) ~= "number" then return end
     local key = owner .. ":" .. msg.id
+    -- Whoever runs it can always end it, also once they may no longer gather or the event is cancelled.
+    local running = G.active[Id(key, msg.at)]
+    if msg.on ~= true and running and running.organiser == from then
+        G.active[Id(key, msg.at)], G.asked[Id(key, msg.at)] = nil, nil
+        Changed()
+        return
+    end
     local e = Event(key)
     if not e then
         local hid = Id(key, msg.at)
@@ -255,8 +262,6 @@ local function OnGather(msg, from, channel, isSelf)
                 end
             end)
         end
-    else
-        if G.active[id] and G.active[id].organiser == from then G.active[id], G.asked[id] = nil, nil end
     end
     Changed()
 end
@@ -325,6 +330,8 @@ local function Resume()
     mine.back = nil
     local e = Event(mine.key)
     if e and G.CanGather(ns.me, e) then Announce(true) return end
+    local owner, id = mine.key:match("^(.*):(%d+)$")
+    if owner then ns.Comm.Send({ t = "GTH", o = owner, id = tonumber(id), at = mine.at }, "GUILD") end
     G.active[Id(mine.key, mine.at)], mine = nil, nil       -- the event was cancelled, or my rank changed
     Changed()
 end

@@ -158,7 +158,7 @@ function R.ClaimOf(name)
     local best
     for owner, c in pairs(s.claims) do
         if Person(owner) == who then
-            local this = { owner = owner, by = c.by, at = c.at, fx = c.fx, ft = c.ft }
+            local this = { owner = owner, by = c.by, at = c.at, fx = c.fx, ft = c.ft, cp = c.cp }
             if not best or Beats(this, best) then best = this end
         end
     end
@@ -208,7 +208,7 @@ local fixing = false
 
 function R.CanFix()
     local c = R.MyClaim()
-    return c ~= nil and c.by ~= "" and not c.fx and not R.IsHidden(Person(ns.me))
+    return c ~= nil and c.by ~= "" and (not c.fx or c.cp) and not R.IsHidden(Person(ns.me))
 end
 
 function R.Fixing() return fixing and R.CanFix() end
@@ -372,7 +372,13 @@ end
 -- prove who wrote it. Nobody else's copy speaks for me or my characters.
 local function TakeClaim(owner, msg, direct)
     local s = R.Store()
-    if not direct and Same(owner, ns.me) then return false end
+    -- (but on a new PC, without my own answer, it's how I get it back: cp = from a copy, mine to change, and
+    -- never sent on as my word).
+    local cp
+    if not direct and Same(owner, ns.me) then
+        if R.ClaimOf(ns.me) then return false end
+        cp = true
+    end
     if type(msg.by) ~= "string" or ns.Future(msg.at, true) or not Member(owner) then return false end
     local by = msg.by == "" and "" or ns.Key(msg.by)
     if not by or (by ~= "" and (not Member(by) or Same(owner, by))) then
@@ -389,7 +395,7 @@ local function TakeClaim(owner, msg, direct)
         if (old.fx and true or false) == (fx and true or false) and old.at <= msg.at then return false end
     end
     local ft = fx and type(msg.ft) == "number" and msg.ft > 0 and msg.ft <= msg.at and msg.ft or nil
-    s.claims[owner] = { by = by, at = msg.at, fx = fx, ft = ft, d = direct or nil }
+    s.claims[owner] = { by = by, at = msg.at, fx = fx, ft = ft, d = direct or nil, cp = cp }
     return true
 end
 
@@ -465,10 +471,12 @@ local function MineToSend()
     for to, e in pairs(s.shares[ns.me] or {}) do
         if now - e.at < SHARE_KEEP then out[#out + 1] = ShareMessage(ns.me, to, e) end
     end
-    if s.claims[ns.me] then out[#out + 1] = ClaimMessage(ns.me, s.claims[ns.me]) end
+    if s.claims[ns.me] and not s.claims[ns.me].cp then out[#out + 1] = ClaimMessage(ns.me, s.claims[ns.me]) end
     for who, h in pairs(s.hidden) do if h.sb == ns.me then out[#out + 1] = HideMessage(who, h) end end
     return out
 end
+
+R.Mine = MineToSend
 
 ns.Sync.Register("recruit", function(author)
     local list = {}
@@ -478,7 +486,7 @@ ns.Sync.Register("recruit", function(author)
     -- A correction counts here as its first answer, so older versions (which keep that) never look
     -- behind and re-ask at every log-in. Versions that understand corrections use "recruitfx" below.
     local c = s.claims[author]
-    if c then list[#list + 1] = c.fx and c.ft or c.at end
+    if c and not c.cp then list[#list + 1] = c.fx and c.ft or c.at end
     for _, h in pairs(s.hidden) do if h.sb == author then list[#list + 1] = h.at end end
     return list
 end, MineToSend)
@@ -486,11 +494,11 @@ end, MineToSend)
 ns.Sync.Register("recruitfx", function(author)
     local s = R.Store()
     local c = s and s.claims[author]
-    return c and c.fx and { c.at } or {}
+    return c and c.fx and not c.cp and { c.at } or {}
 end, function()
     local s = R.Store()
     local c = s and s.claims[ns.me]
-    return c and c.fx and { ClaimMessage(ns.me, c) } or {}
+    return c and c.fx and not c.cp and { ClaimMessage(ns.me, c) } or {}
 end)
 
 -- A guildie who just logged in gets what I wrote.

@@ -338,16 +338,17 @@ ns.Comm.On("DEP", function(msg, from, channel, isSelf)
     ns.Fire("CLANMEET")
 end)
 
--- Second in commands I know of are kept through a /reload (whoever gave mine may have logged off since).
+-- Second in commands I know of are kept through a /reload (whoever gave mine may have logged off since), not
+-- through a longer absence: one could have been ended meanwhile.
 ns.OnEvent("PLAYER_LOGOUT", function()
-    if ns.me then ns.Dungeons.Mine().deputies = next(X.deputies) and X.deputies or nil end
+    if ns.me then ns.Dungeons.Mine().deputies = next(X.deputies) and { out = GetServerTime(), list = X.deputies } or nil end
 end)
 ns.Listen("LOGIN", function()
     local c = ns.Dungeons.Mine()
     local was = c.deputies
     c.deputies = nil
-    if type(was) ~= "table" then return end
-    for race, d in pairs(was) do
+    if type(was) ~= "table" or type(was.list) ~= "table" or type(was.out) ~= "number" or GetServerTime() - was.out > 300 then return end
+    for race, d in pairs(was.list) do
         if not X.deputies[race] and ns.Clans.CleanRace(race) and type(d) == "table" and type(d.who) == "string"
             and type(d.un) == "number" and d.un > GetServerTime() and d.un <= GetServerTime() + 4 * 3600 then
             X.deputies[race] = d
