@@ -1,7 +1,7 @@
--- Guildies marked in public chat (13 Dec; Meat DoesMurder's idea, 2 Dec): our owl crest in front of a
+-- Guildies marked in public chat (13 Dec; Meat DoesMurder's idea, 2 Dec): the guild's emblem in front of a
 -- guildie's line in General, Trade and the other public channels, so you can see who's in the guild.
 -- Only on this screen: a chat filter (the game's own way for addons to change a chat line) adds the
--- owl to the line's text. Names are never changed and nothing is sent. The profession window probe
+-- emblem to the line's text (UI/Tabard.lua; our owl for a guild without a tabard). Names are never changed and nothing is sent. The profession window probe
 -- (ProfProbe.lua, 13 Dec) showed public lines and their senders are readable on Forever and the filter
 -- works. Settings > General > "Mark guildies in chat" turns it off (on unless unticked).
 local ADDON, ns = ...
@@ -11,6 +11,7 @@ ns.ChatMark = CM
 
 CM.ICON = "Interface\\AddOns\\YeahNahMate\\Media\\crestowl"   -- the owl alone, as beside recipes
 CM.MARK = "|T" .. CM.ICON .. ":0|t "                           -- as tall as the chat text
+function CM.Mark() return ns.UI.Tabard.TextMark(CM.ICON, 0) .. " " end
 
 function CM.On() return ns.settings.chatMark ~= false end
 
@@ -29,14 +30,15 @@ function CM.IsGuildie(sender, guid)
     return false
 end
 
--- The filter: a guildie's line gets the owl; every other line goes through untouched. (Arguments as the
+-- The filter: a guildie's line gets the emblem; every other line goes through untouched. (Arguments as the
 -- game passes them to CHAT_MSG_CHANNEL: text, sender, ..., the sender's GUID 12th.)
 function CM.Filter(_, _, text, sender, ...)
     if not CM.On() then return false end
     if type(text) ~= "string" or (issecretvalue and issecretvalue(text)) then return false end
-    if text:sub(1, #CM.MARK) == CM.MARK then return false end      -- already marked
+    local mark = CM.Mark()
+    if text:sub(1, #mark) == mark then return false end      -- already marked
     if not CM.IsGuildie(sender, select(10, ...)) then return false end
-    return false, CM.MARK .. text, sender, ...
+    return false, mark .. text, sender, ...
 end
 
 -- Added once, at load. With the setting off it passes every line through.

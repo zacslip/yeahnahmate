@@ -61,7 +61,7 @@ UI.Open("gm")
 Tick(1)
 local gm
 for _, o in ipairs(CREATED) do if o.viewCards and o.welcomeView then gm = o end end
-check(gm and #gm.viewCards == 3, "GM tab: Managers, Moderators, Welcome cards")
+check(gm and #gm.viewCards == 4, "GM tab: Managers, Moderators, Welcome, Features cards")
 check(gm.viewCards[3].green:IsShown() and gm.viewCards[3].text:GetText():find(L.WEL_CARD_ON, 1, true), "Welcome card green while it's on")
 -- Welcome page: loads what's saved, rank stepper, Save.
 gm.viewCards[3]:Click()

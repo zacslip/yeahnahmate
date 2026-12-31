@@ -126,7 +126,11 @@ local function MoreText()
 end
 
 Next = function()
-    if not ns.settings.qAlert then queue = {} return end
+    if not ns.settings.qAlert or not ns.Features.On("ask") then
+        queue = {}
+        if frame and frame:IsShown() and not ns.Features.On("ask") then frame:Hide() end
+        return
+    end
     if frame and frame:IsShown() then frame.more:SetText(MoreText()) return end
     if #queue == 0 then return end
     if Quiet() then
@@ -159,7 +163,7 @@ QAlert.Next = function() ns.Safe(Next) end
 function QAlert.Click(button) if frame then frame.btn:GetScript("OnClick")(frame.btn, button or "LeftButton") end end
 
 ns.Listen("QUESTION_ASKED", function(q)
-    if not ns.settings.qAlert or not q or q.owner == ns.me then return end
+    if not ns.settings.qAlert or not q or q.owner == ns.me or not ns.Features.On("ask") then return end
     for _, k in ipairs(queue) do if k == q.key then return end end
     if #queue >= MAX_QUEUE then table.remove(queue, 1) end
     queue[#queue + 1] = q.key

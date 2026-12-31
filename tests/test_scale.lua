@@ -74,7 +74,21 @@ for i = 1, ONLINE - 1 do
     INJECT("YNM", Msg({ v = 1, t = "PROF", pv = now - i, p = List(i) }), "GUILD", names[i])
 end
 Deliver()
-local recvMs = (os.clock() - t0) * 1000
+local recvSecs = os.clock() - t0
+-- All of them hold other guild switches and another welcome than I do (Board.CatchUp), right after I log in.
+local mark = #SENT
+for i = 1, ONLINE - 1 do
+    INJECT("YNM", Msg({ v = 1, t = "HI", ver = ns.VERSION, l = 20 + i % 40, z = "Durotar", st = "g", n = 1, fth = 1234, wlh = 99 }), "GUILD", names[i])
+end
+Deliver()
+Tick(40)
+local asks = 0
+for i = mark + 1, #SENT do
+    local ok, m = Ser:Deserialize(SENT[i].text)
+    if ok and type(m) == "table" and m.t == "REQ" and m.w == "BRD" then asks = asks + 1 end
+end
+check(asks >= 1 and asks <= 6, "249 guildies with newer switches: I ask a few, not all (" .. asks .. ")")
+local recvMs = recvSecs * 1000
 check(ns.Comm.OthersOnline() == ONLINE - 1, (ONLINE - 1) .. " others online with the addon")
 Note(string.format("%d hellos + positions + recipe lists received in %.0f ms", (ONLINE - 1) * 3, recvMs))
 check(recvMs < 2000, "receiving everyone at once stays under 2 s of work")

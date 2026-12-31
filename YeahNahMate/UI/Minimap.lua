@@ -30,6 +30,7 @@ local function Build()
     icon:SetPoint("TOPLEFT", 6, -5)
     -- Round, to sit inside the button's ring (a texture of our own; nothing of the game's is changed).
     if icon.SetMask then icon:SetMask("Interface\\CharacterFrame\\TempPortraitAlphaMask") end
+    UI.Tabard.Round(b, icon, 22, "plain")
     local border = b:CreateTexture(nil, "OVERLAY")
     border:SetSize(53, 53)
     border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")

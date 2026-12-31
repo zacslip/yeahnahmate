@@ -29,6 +29,9 @@ function Sync.Register(name, versions, messages)
     kinds[name] = { versions = versions, messages = messages }
 end
 
+-- Not for a part of the addon the guild switched off (Features.lua).
+local function On(name) return not ns.Features or ns.Features.SyncOn(name) end
+
 -- Newest version, how many changed since `since`, and a checksum of those versions (0.10.0).
 -- The newest and the count miss an old copy: I was offline when the author edited something, then
 -- online for their next new thing, so both numbers match while I still hold the old one. The sum
@@ -51,7 +54,7 @@ ns.Listen("HI_OUT", function(msg)
     local sv
     for _, name in ipairs(order) do
         local top, n, h = Summary(name, ns.me, since)
-        if top > 0 then sv = sv or {}; sv[name] = { v = top, n = n, s = since, h = h } end
+        if top > 0 and On(name) then sv = sv or {}; sv[name] = { v = top, n = n, s = since, h = h } end
     end
     msg.sv = sv
 end)
@@ -63,7 +66,7 @@ ns.Listen("HI_IN", function(msg, from)
     local now = GetServerTime()
     for _, name in ipairs(order) do
         local sv = msg.sv[name]
-        if type(sv) == "table" and type(sv.v) == "number" and type(sv.n) == "number" and type(sv.s) == "number"
+        if On(name) and type(sv) == "table" and type(sv.v) == "number" and type(sv.n) == "number" and type(sv.s) == "number"
             and not ns.Future(sv.v, false) and sv.s <= now and sv.s > now - 2 * WINDOW then
             local top, n, h = Summary(name, from, sv.s)
             -- Behind: older newest, fewer, or the same count with different versions (an old copy).

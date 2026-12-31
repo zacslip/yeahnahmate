@@ -396,7 +396,7 @@ function ns.GuildData()
     if not key or not ns.db then return nil end
     local g = ns.db.guilds[key]
     if type(g) ~= "table" then
-        g = {}
+        g = { born = ns.VERSION }           -- which version made it (nil: before 0.42.0; Features.lua)
         ns.db.guilds[key] = g
     end
     if type(g.users) ~= "table" then g.users = {} end

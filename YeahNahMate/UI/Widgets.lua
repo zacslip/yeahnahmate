@@ -780,7 +780,9 @@ function UI.MemberTooltip(owner, m)
     end
     if ns.Clans then
         local race, roles = ns.Clans.Race(m.name), ns.Clans.Roles(m.name)
-        if race then
+        if race and not ns.Features.On("clans") then
+            GameTooltip:AddLine(ns.Clans.RaceName(race), 0.8, 0.8, 0.8)      -- no clans in this guild: just the race
+        elseif race then
             local lead = ns.Clans.IsLeader(m.name, race)
             GameTooltip:AddLine(string.format(lead and L.CLAN_LEADER_TIP or "%s", string.format(L.TIP_CLAN, ns.Clans.RaceName(race))),
                 0.8, 0.8, 0.8)

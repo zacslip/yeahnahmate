@@ -127,8 +127,9 @@ local function Guildie(unit)
     if inGuild == false and not Plates.preview then return nil end
     local member = key and ns.Guild.IsMember(key)
     if not (member or inGuild or Plates.preview) then return nil end
-    local race = member and ns.Clans.Race(key) or nil
-    if not race and UnitRace then
+    local clans = ns.Features.On("clans")         -- no clans in this guild: everyone's brackets are gold
+    local race = clans and member and ns.Clans.Race(key) or nil
+    if clans and not race and UnitRace then
         local _, file = UnitRace(unit)
         race = ns.Clans.CleanRace(ns.Public(file, "string"))
     end

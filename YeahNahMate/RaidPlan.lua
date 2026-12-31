@@ -157,23 +157,18 @@ end
 
 -- Discord mode: Discord raids are showing (Teams on and the app's data here).
 function RP.DiscordMode()
-    if ns.RaidPreview and ns.RaidPreview.On() then return false end
     return ns.RaidTeams.On() and #ns.RaidTeams.Raids() > 0
 end
 
--- Raids are organised on Discord (Zacslip, 9 Dec): no one posts a raid in the addon, Teams on or off.
--- Post a raid and the Calendar's Raid button grey out. The form's code stays for now; tests turn
--- POSTING on to keep it covered.
-RP.POSTING = false
-function RP.PostOff()
-    return not RP.POSTING
-end
+-- Raids are organised on Discord (the guild's choice, Features.lua): no one posts a raid in the addon,
+-- so Post a raid and the Calendar's Raid button grey out. Raids already posted still show and work.
+function RP.PostOff() return ns.Features.RaidMode() == "d" end
 
 -- The Discord raids starting on a day (local time), for the Calendar: { plan, key, at }, by start.
 -- Past ones too (a past day still shows what was on), as long as the app still has them.
 function RP.OnDay(y, m, d)
     local out = {}
-    if not ns.RaidTeams.On() then return out end
+    if not ns.RaidTeams.On() or not ns.Features.On("raids") then return out end
     for _, r in ipairs(ns.RaidTeams.Raids()) do
         local t = date("*t", r.start)
         if t.year == y and t.month == m and t.day == d then

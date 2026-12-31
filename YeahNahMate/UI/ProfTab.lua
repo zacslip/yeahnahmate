@@ -81,6 +81,27 @@ local function CopyPoints(from, to, src, dst)
     if w and h and n < 2 then to:SetSize(w, h) end
 end
 
+-- The guild's tabard as one of our side tabs' icon: the cloth fills the tab and is cut to its shape by the game's
+-- own mask, like the icons on their tabs. Without the mask it's a square inside the tab's frame.
+local function TabardIcon(tab, ref, icon, layer, sub)
+    local b = UI.Tabard.Round(tab, icon, 44, "square", layer, sub)
+    local atlas = ns.Public(Call(ref and ref.Mask, "GetAtlas"), "string")
+    if not (atlas and atlas ~= "" and tab.CreateMaskTexture) then return b end
+    local ok = pcall(function()
+        local mask = tab:CreateMaskTexture()
+        mask:SetAtlas(atlas)
+        CopyPoints(ref.Mask, mask, ref, tab)
+        b.cloth:AddMaskTexture(mask)
+    end)
+    if ok then
+        b.wide, b.high = Num(ref.Mask, "GetWidth") or 55, Num(ref.Mask, "GetHeight") or 60
+        b.cloth:ClearAllPoints()
+        b.cloth:SetPoint("CENTER", tab, "CENTER")
+        b.Refresh()
+    end
+    return b
+end
+
 -- Every shown texture of their frame, copied onto ours (same layers). Returns how many.
 local function CopyLook(src, dst)
     if type(src) ~= "table" or type(src.GetRegions) ~= "function" then return 0 end
@@ -203,6 +224,7 @@ local function SetBadge(b, n, colour)
 end
 PT.GREEN_BG, PT.YELLOW_BG = GREEN_BG, YELLOW_BG
 -- Shared with the Looking For Group tab (UI/LFGTab.lua): copying their look, our badges.
+PT.TabardIcon = TabardIcon
 PT.CopyTexture, PT.CopyPoints, PT.MakeBadge, PT.SetBadge, PT.GOLD_BG = CopyTexture, CopyPoints, MakeBadge, SetBadge, GOLD_BG
 
 ---------------------------------------------------------------------------------------------------
@@ -378,6 +400,7 @@ local function MakeTab(win)
                 t:SetSize(TAB_ICON_SIZE, TAB_ICON_SIZE)
                 t:SetPoint("CENTER", TAB_ICON_X, TAB_ICON_Y)
                 icon = t
+                TabardIcon(tab, ref, t, layer, ns.Public(sub, "number"))
             elseif CopyTexture(rg, t) then
                 copied = copied + 1
                 CopyPoints(rg, t, ref, tab)
@@ -393,6 +416,7 @@ local function MakeTab(win)
         icon:SetTexture(TAB_ICON)
         icon:SetPoint("CENTER", TAB_ICON_X, TAB_ICON_Y)
         icon:SetSize(TAB_ICON_SIZE, TAB_ICON_SIZE)
+        TabardIcon(tab, ref, icon)
     end
     if copied == 0 then                  -- none of their look: a plain one
         local bg = tab:CreateTexture(nil, "BACKGROUND")
@@ -466,7 +490,7 @@ function PT.RowCounts()
             lb:ClearAllPoints()
             lb:SetPoint("RIGHT", row, "RIGHT", -4, 0)
             lb:SetFrameLevel((Num(row, "GetFrameLevel") or 1) + 5)
-            lb.text:SetText("|T" .. ROW_ICON .. ":14|t " .. n)
+            lb.text:SetText(UI.Tabard.TextMark(ROW_ICON, 14) .. " " .. n)
             lb:Show()
         end)
     end
@@ -538,10 +562,10 @@ function PT.CardLines()
                     local mine = c.lines[line]
                     cl.can:SetText((mine and mine.n > 0) and ((mine.ready and "|cff40ff40" or "|cffffd200")
                         .. L.PROFTAB_CARD_CAN:format(mine.n) .. "|r") or "")
-                    cl.text:SetText("|T" .. ROW_ICON .. ":14|t " .. words)
+                    cl.text:SetText(UI.Tabard.TextMark(ROW_ICON, 14) .. " " .. words)
                     cl.text:SetTextColor(1, 0.82, 0)
                 else
-                    cl.text:SetText("|T" .. ROW_ICON .. ":14|t " .. L.PROFTAB_CARD_NONE)
+                    cl.text:SetText(UI.Tabard.TextMark(ROW_ICON, 14) .. " " .. L.PROFTAB_CARD_NONE)
                     cl.can:SetText("")
                     cl.text:SetTextColor(0.6, 0.6, 0.6)
                 end
@@ -916,6 +940,7 @@ local function MakePanel(win)
     crest:SetTexture(UI.ICON)
     crest:SetSize(28, 28)
     crest:SetPoint("TOPLEFT", 60, -8)
+    UI.Tabard.Round(panel, crest, 30)
     panel.title = UI.Text(panel, L.PROFTAB_TITLE, "GameFontNormalLarge", 94, -10)
     panel.sub = UI.Text(panel, "", "GameFontHighlightSmall", 94, -28, 380)
     panel.addon = UI.Button(panel, L.PROFTAB_OPEN_ADDON, 170, 0, 0, function()
@@ -1029,7 +1054,7 @@ function PT.Tab() return tab end
 -- Settings > Professions > "Our tab on the profession window" (13 Dec): off takes everything of ours off
 -- their window (our tab, its panel, the numbers on their tabs, the counts beside recipes and the overview
 -- lines are all children of our tab, so hiding it hides them all and stops their updates).
-function PT.Enabled() return ns.settings.profWindow ~= false end
+function PT.Enabled() return ns.settings.profWindow ~= false and ns.Features.On("professions") end
 
 local function Make()
     if not PT.Enabled() then return false end

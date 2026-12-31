@@ -159,7 +159,7 @@ function Cal.OnDay(y, m, d)
             elseif e.at >= dayStart and e.at < dayEnd then
                 at = e.at
             end
-            if at then list[#list + 1] = { e = e, key = key, at = at } end
+            if at and ns.Features.EventOn(e) then list[#list + 1] = { e = e, key = key, at = at } end
         end
     end
     table.sort(list, function(a, b) if a.at ~= b.at then return a.at < b.at end return a.key < b.key end)
@@ -173,7 +173,7 @@ function Cal.Upcoming(n)
     if not store then return list end
     local now = GetServerTime()
     for key, e in pairs(store) do
-        if not e.x and e.at then
+        if not e.x and e.at and ns.Features.EventOn(e) then
             local at = Cal.NextAt(e, now)
             if at >= now - LIVE then list[#list + 1] = { e = e, key = key, at = at } end
         end
@@ -853,7 +853,7 @@ local function RemindImportant(now)
     local store = Cal.Store()
     if not store then return end
     for _, e in pairs(store) do
-        if (e.im or 0) > 0 and Cal.IsImportant(e) and e.at then
+        if (e.im or 0) > 0 and Cal.IsImportant(e) and e.at and ns.Features.EventOn(e) then
             local at = Cal.NextAt(e, now)
             local left = at - now
             if left > 0 then
@@ -876,7 +876,7 @@ local function AnnounceImportant(now)
     local store = Cal.Store()
     if not store then return end
     for key, e in pairs(store) do
-        if e.an and not e.anSeen and e.owner ~= ns.me and e.at and Cal.IsImportant(e) then
+        if e.an and not e.anSeen and e.owner ~= ns.me and e.at and Cal.IsImportant(e) and ns.Features.EventOn(e) then
             e.anSeen = true
             local at = Cal.NextAt(e, now)
             if at > now then ns.Fire("IMPORTANT_NEW", e, at, key) end

@@ -729,12 +729,29 @@ function CU.RefreshPop()
 end
 
 -- auto: opened by itself for a member (closes itself after the result).
+-- The window serves the clan roll and the raid roll: it opens while the guild uses the one asked for
+-- (none asked for: either).
+local function RollOn(race)
+    local F = ns.Features
+    if race == nil then return F.On("clans") or F.On("raids") end
+    return F.On(ns.ClanRoll.IsRaid(race) and "raids" or "clans")
+end
+function CU.CloseOff() if pop and pop:IsShown() and not RollOn(pop.race) then CU.ClosePop() end end
 function CU.OpenPop(auto, race)
+    if not RollOn(race) then
+        if not auto then ns.Print(L.FEAT_OFF_CHAT) end
+        return
+    end
     pop = pop or BuildPop()
     if not pop:IsShown() then pop.auto = auto and true or nil end
     -- No clan given (/ynm roll): the latest roll's, not whatever the window showed last time.
     local cur = ns.ClanRoll.cur
-    pop.race = race or (cur and cur.race) or pop.race
+    -- One whose part is switched off: the other kind.
+    local show = race or (cur and cur.race) or pop.race or CU.lastRace or ns.Clans.MyRace()
+    if not RollOn(show) or (show == nil and not ns.Features.On("clans")) then
+        show = ns.Features.On("raids") and ns.Raids.ROLL or ns.Clans.MyRace()
+    end
+    pop.race = show
     pop.pinned = (not auto and race) or nil
     if race and pop.msg then pop.msg:SetText(CU.Prefs().msg or "") end
     pop:Show()

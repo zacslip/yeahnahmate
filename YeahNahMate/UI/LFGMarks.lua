@@ -40,7 +40,7 @@ local function Num(f, method) return ns.Public(Call(f, method), "number") end
 local function FirstName(name) return (name or ""):match("^%S+") or name end
 
 -- Settings > "Guild marks in LFG lists" (step 4, 15 Dec); read every redraw, so it takes effect at once.
-function LM.On() return ns.settings.lfgMarks ~= false end
+function LM.On() return ns.settings.lfgMarks ~= false and ns.Features.On("dungeons") end
 
 ---------------------------------------------------------------------------------------------------
 -- Who's a guildie in one of their results
@@ -132,6 +132,7 @@ local function Mark(kind)
         m = CreateFrame("Frame", nil, holder)
         m.tex = m:CreateTexture(nil, "OVERLAY")
         m.tex:SetAllPoints()
+        m.round = ns.UI.Tabard.Round(m, m.tex, 18, "glow", "OVERLAY")
         m:SetScript("OnEnter", Tip)
         m:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
         pool[used] = m
@@ -145,6 +146,7 @@ end
 
 local function Put(kind, size, rel, point, relPoint, x, y)
     local m = Mark(kind)
+    m.round.Set(kind ~= "ring", size)
     if kind ~= "ring" then size = math.floor(size * GLOW + 0.5) end
     m:SetSize(size, size)
     m:SetPoint(point, rel, relPoint, x, y)

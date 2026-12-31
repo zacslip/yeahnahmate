@@ -79,6 +79,18 @@ check(lines:find("1 more at another level", 1, true), "tooltip: the others")
 tab:GetScript("OnClick")(tab)
 local panel = LT.Panel()
 check(panel and panel:IsShown() and panel:GetParent() == win, "click lays our page over their window")
+-- Their round eye is drawn again over our page, where theirs is (31 Dec: the page covered its lower half).
+panel:Hide()
+check(not panel.top.eye:IsShown(), "no eye of theirs to read: none drawn")
+local eye = CreateFrame("Button", "LFGParentFramePortrait", win)
+eye.texture = eye:CreateTexture()
+eye.texture.GetAtlas = function() return "groupfinder-eye-frame" end
+for k, v in pairs({ GetLeft = 95, GetTop = 710, GetWidth = 64, GetHeight = 64 }) do eye.texture[k] = function() return v end end
+panel.GetLeft, panel.GetTop = function() return 102 end, function() return 679 end
+panel:Show()
+local ept = panel.top.eye._pt
+check(panel.top.eye:IsShown() and ept[2] == panel and ept[4] == -7 and ept[5] == 31, "the eye, over ours, in its own place")
+panel.GetLeft, panel.GetTop = nil, nil
 check(tab.selected:IsShown(), "our tab looks picked while it's open")
 check(panel.myGroup:IsShown(), "leading a group: it opens on my group")
 panel.pickView(1)

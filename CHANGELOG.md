@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.42.0
+
+- New: made for any guild. On the GM tab's new **Features** page, the guild master and managers can turn off the parts their guild doesn't use: Clans, Raids, Dungeons, Calendar, Professions, Ask, Ladder, Streamers and Leveling. The tab, its buttons and its pop-ups go away for every guildie, and nothing saved is deleted, so turning it on again brings it all back. Your own sharing choices in Settings still count.
+- Guildies still on an older version keep seeing everything until they update.
+- Clans starts off in a guild that's new to the addon. Guilds that already have the addon keep it.
+- New: raids without Discord. Guildies can post raids and sign up on the Raids tab, and those raids get the guild's raid stats and loot. The Features page has the choice between the addon and Discord (Raid-Helper). Guilds that already have Discord raids stay on Discord.
+- New: a first steps card for the guild master of a guild new to the addon.
+- The default welcome, greeting and Share message now suit any guild. Messages your guild wrote are kept.
+- New: your guild's own banner at the top of the window, made from its tabard: the emblem, the colours and the edge, with crossed swords for the Horde or the Alliance. It changes when your tabard does. A small round one is on the minimap button, the pop-ups, our tabs on the game's windows and the guild marks, and guildies' lines in public chat start with your guild's emblem. Guilds without a tabard keep the owl.
+- The window's title bar is gone, so it takes up less room. The X is in the top right corner of the guild's banner.
+- Tabs: Ladder is now next to Dungeons, and the GM tab is last.
+- Professions: the recipe list remembers which headings you opened, after a /reload too.
+- Fixed: the Professions tab could count the guild's recipes but show an empty list. One wrong recipe number in one guildie's list was enough to stop it.
+
 ## 0.41.0
 
 - New: the **Ladder** tab, a bit of friendly competition. See how long each of your levels took, with time AFK and deaths, next to the three fastest guildies. Boards for fastest to 60, enemies killed (only ones worth XP or honor, no greys), total damage, healing and damage taken, deaths, longest without dying and time on flight paths, by day, week or all time, with everyone in the guild who shares. Levels you finished before this update can't be added, as the game doesn't keep their times. Fastest to 60 counts AFK time for everyone, so it's fair on those already 60.

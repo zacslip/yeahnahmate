@@ -26,6 +26,7 @@ local function Build(p)
         { L.STAT_GROUPS, "dungeons" }, { L.STAT_REQUESTS, "professions" },
     }
     local bw = (736 - 3 * 10) / 4
+    p.statW = bw + 10
     for i, s in ipairs(labels) do
         local b = Box(p, (i - 1) * (bw + 10), -96, bw, 60)
         b:EnableMouse(true)
@@ -36,6 +37,7 @@ local function Build(p)
         b.num = Text(b, "", "GameFontHighlightLarge", 12, -8)
         b.label = Text(b, s[1], "GameFontNormalSmall", 12, -31)
         b.extra = Text(b, "", "GameFontDisableSmall", 12, -43, bw - 20)
+        b.part = s[2]
         p.stats[i] = b
     end
     -- "Guildies online" opens the guild breakdown (classes, levels, professions...).
@@ -66,14 +68,14 @@ local function Build(p)
     end
     p.nearNone = Text(p, "", "GameFontDisableSmall", 6, -192, 430)
 
-    Header(p, L.NEXT_UP, 462, -166, 274)
+    p.nextHead = Header(p, L.NEXT_UP, 462, -166, 274)
     p.next = {}
     for i = 1, 4 do
         local r = UI.Row(p, 462, -188 - (i - 1) * 40, 274, 38)
         r.title = Text(r, "", "GameFontHighlight", 6, -4, 262)
         r.when = Text(r, "", "GameFontHighlightSmall", 6, -21, 262)
         r.ask = Button(r, L.ASK_SHORT, 60, 208, -8, function() if r.key then ns.Gather.AskInvite(r.key, r.at) end end, 22)
-        r:SetScript("OnClick", function() UI.Select("calendar") end)
+        r:SetScript("OnClick", function() UI.Select(ns.Features.On("calendar") and "calendar" or "raids") end)
         p.next[i] = r
     end
     p.nextNone = Text(p, L.NEXT_NONE, "GameFontDisableSmall", 466, -192, 266)
@@ -91,12 +93,23 @@ local function Build(p)
 end
 
 local function Refresh(p)
-    p.hello:SetText(string.format(L.HELLO, UnitName("player") or "mate"))
+    p.hello:SetText(string.format(L.HELLO, ns.me and ns.me:match("^%S+") or ""))
     local msg, by = ns.Board.HomeMessage()
     if msg then
         p.sub:SetText(ns.GOLD .. (by and string.format(L.HOME_FROM, by:match("^%S+") or by) or L.HOME_MOTD) .. "|r " .. msg)
     else
         p.sub:SetText(ns.GREY .. (ns.Guild.name and string.format(L.HELLO_SUB, ns.Guild.name) or L.HELLO_SUB_NOGUILD) .. "|r")
+    end
+
+    -- Parts the guild switched off don't show; the boxes after them move up.
+    local On, slot = ns.Features.On, 0
+    for _, b in ipairs(p.stats) do
+        b:SetShown(On(b.part))
+        if On(b.part) then
+            b:ClearAllPoints()
+            b:SetPoint("TOPLEFT", slot * p.statW, -96)
+            slot = slot + 1
+        end
     end
 
     local s = ns.Roster.Stats()
@@ -141,7 +154,7 @@ local function Refresh(p)
         if e.live and e.name ~= ns.me then live[#live + 1] = e.name:match("^%S+") or e.name end
     end
     p.live.text:SetText(#live > 0 and ("|cffff3030" .. L.LIVE_NOW .. "|r  " .. table.concat(live, ", ")) or "")
-    p.live:SetShown(#live > 0)
+    p.live:SetShown(#live > 0 and On("streamers"))
 
     local Q = ns.Questions
     local nOpen = Q.OpenCount()
@@ -152,9 +165,12 @@ local function Refresh(p)
     end
     p.ask.text:SetText(line .. ns.GREY .. "  »|r")
     p.ask.stripe:SetColorTexture(1, 1, 1, 0.04)
+    p.ask:SetShown(On("ask"))
 
     local up = ns.Calendar.Upcoming(4)
-    p.nextNone:SetShown(#up == 0)
+    local events = On("calendar") or On("raids")
+    p.nextHead:SetText(events and L.NEXT_UP or "")
+    p.nextNone:SetShown(#up == 0 and events)
     for i, r in ipairs(p.next) do
         local u = up[i]
         if u then

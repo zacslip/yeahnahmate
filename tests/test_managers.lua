@@ -73,7 +73,7 @@ for _, o in ipairs(CREATED) do if o.mgrView and o.modRows then gm = o end end
 check(gm:IsShown() and gm.rows[1]:IsShown() and gm.rows[1].name:GetText():find("Bingo Heeler", 1, true)
     and gm.rows[2]:IsShown() and not gm.rows[3]:IsShown(), "the managers are listed")
 check(gm.addBtn:IsShown() and gm.rows[1].remove:IsShown() and ns.Board.CanSetRank(), "a manager can change the list and the ranks")
-check(gm.viewCards[1].pts:GetText() == ns.L.GM_YOU_MANAGER_TIP and gm.viewCards[1].bar:IsShown() and #gm.viewCards == 3, "three cards; Managers picked, says I was named")
+check(gm.viewCards[1].pts:GetText() == ns.L.GM_YOU_MANAGER_TIP and gm.viewCards[1].bar:IsShown() and #gm.viewCards == 4, "four cards; Managers picked, says I was named")
 gm.powersBtn:Click()
 Tick(1)
 check(gm.powersBtn:IsShown() and gm.mgrView:IsShown(), "What can managers do? sits on the Managers view")

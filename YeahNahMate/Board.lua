@@ -262,7 +262,7 @@ end
 -- In /ynm dev editor mode, don't send what my real rank couldn't.
 local function DevBlocked(msg)
     if not Board.Testing() or msg.o ~= nil then return false end
-    if (msg.k == "mgr" or msg.k == "rank") and not Board.IsManager(ns.me) then return true end
+    if (msg.k == "mgr" or msg.k == "rank" or msg.k == "feat") and not Board.IsManager(ns.me) then return true end
     if msg.k == "info" and not Board.CanModerate(ns.me, "info") then return true end
     if msg.k == "strm" and msg.mo ~= nil and not Board.CanModerate(ns.me, "strm") then return true end
     return false
@@ -742,6 +742,37 @@ function Board.Ask(peer)
     end
 end
 ns.Listen("LOGIN", function() C_Timer.After(50, function() ns.Safe(AskBoard) end) end)
+
+-- Catching up on a card managers write (the welcome, the guild's switches), found by tests/multi.py: it
+-- isn't pushed at log-in, and asking one random guildie can miss it. So every hello carries a checksum of
+-- the one I hold (field; hash() gives it). Someone who just logged in and hears a different one asks that
+-- guildie for the board (twice at most). A manager who hears a newcomer with a different one asks them
+-- (they may hold the newer card). Nothing extra is sent while everyone holds the same.
+function Board.CatchUp(field, hash)
+    local loginAt, askedAfterLogin, askedNewcomer = nil, 0, {}
+    ns.Listen("LOGIN", function() loginAt, askedAfterLogin = GetTime(), 0 end)
+    ns.Listen("HI_OUT", function(msg) msg[field] = hash() end)
+    ns.Listen("HI_IN", function(msg, from)
+        local theirs = msg[field]
+        if type(theirs) ~= "number" or (ns.Sim and ns.Sim.IsFake(from)) or theirs == hash() then return end
+        local now = GetTime()
+        if loginAt and now - loginAt < 180 and askedAfterLogin < 2 then
+            askedAfterLogin = askedAfterLogin + 1
+            C_Timer.After(askedAfterLogin * 8, function()
+                if theirs ~= hash() then ns.Safe(Board.Ask, from) end
+            end)
+        elseif msg.ask == true and Board.IsManager(ns.me) and not (askedNewcomer[from] and now - askedNewcomer[from] < 600) then
+            askedNewcomer[from] = now
+            C_Timer.After(10 + math.random() * 20, function()
+                if theirs ~= hash() then ns.Safe(Board.Ask, from) end
+            end)
+        end
+        -- A manager sends what they wrote themselves (as their own messages, which always count).
+        if Board.IsManager(ns.me) then
+            C_Timer.After(3 + math.random() * 5, function() ns.Safe(Board.PushMine, from) end)
+        end
+    end)
+end
 
 -- Departed guildies' cards go (after a full roster read); live switches itself off after 6 hours.
 ns.Listen("ROSTER", function()

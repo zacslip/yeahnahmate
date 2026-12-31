@@ -22,8 +22,6 @@ local function Sent(t, from)
     return list
 end
 local R, Raids, L, UI, Cal = ns.ClanRoll, ns.Raids, ns.L, ns.UI, ns.Calendar
--- Posting raids is off for everyone (raids are organised on Discord); on here so the form stays covered.
-ns.RaidPlan.POSTING = true
 ns.settings.sharePosition, ns.settings.shareProfessions = false, false
 RANDOM_ROLL_RESULT = "%s rolls %d (%d-%d)"
 function UnitRace() return "Orc", "Orc", 2 end
@@ -482,6 +480,12 @@ do
     p.viewBtns[1]:Click(); Tick(1)
 end
 
-check(UI.raidsPage.list.warn and UI.raidsPage.list.warn:IsShown() and UI.raidsPage.list.warn:GetText():find(L.RAIDS_LIST_WARN, 1, true),
-    "the Raids list warns that it may be wrong (trust Discord)")
+-- The warning (trust Discord) only shows in a guild with its raids on Discord.
+check(UI.raidsPage.list.warn and not UI.raidsPage.list.warn:IsShown(), "raids posted here: no word of Discord on the list")
+ns.RaidTeams.ON = true
+ns.GuildData().board = ns.GuildData().board or {}
+ns.GuildData().board.feat = { off = {}, rm = "d", by = "Chilli Heeler", ev = 5 }
+UI.Open("raids"); Tick(1); UI.Dirty(); Tick(1)
+check(UI.raidsPage.list.warn:IsShown() and UI.raidsPage.list.warn:GetText():find(L.RAIDS_LIST_WARN, 1, true)
+    and not UI.raidsPage.post:IsEnabled(), "raids on Discord: the list warns that it may be wrong (trust Discord), no posting")
 check(#ERRORS == 0, "no errors (" .. (ERRORS[1] or "none") .. ")")

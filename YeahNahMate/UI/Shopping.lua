@@ -475,6 +475,7 @@ end
 
 -- rid: a recipe to add (or, if listed, to show lit up).
 function SU.Open(rid)
+    if not ns.Features.On("professions") then ns.Print(L.FEAT_OFF_CHAT) return end
     win = win or Build()
     win:Show()
     if rid then

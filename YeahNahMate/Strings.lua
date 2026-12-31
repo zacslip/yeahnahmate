@@ -62,7 +62,7 @@ L.MOD_TAB_TIP = {
     info = "Edit the guild info, the Home message and the Discord invite.",
 }
 L.GM_VIEW_WELCOME = "Welcome"
-L.WEL_DEFAULT = "Welcome to the guild, {name}! Say g'day in guild chat."
+L.WEL_DEFAULT = "Welcome to the guild, {name}! Say hi in guild chat."
 L.WEL_CARD_ON = "On"
 L.WEL_CARD_OFF = "Off"
 L.WEL_CARD_TIP = "New member message"
@@ -89,6 +89,50 @@ L.WEL_WOULD_POST = "would post in guild chat:"
 L.SET_POP_WELCOME = "Welcomes for new guildies"
 L.SET_WEL_POST = "Post welcomes from my character"
 L.SET_WEL_POST_TIP = "If your rank is one the managers picked, the addon posts the guild's welcome message in guild chat from your character, without a click, when someone new joins. Untick and it never posts from your character: another officer posts it."
+-- Features (Features.lua, UI/GMFeatures.lua): the guild's switches
+L.GM_VIEW_FEATURES = "Features"
+L.FEAT_CARD = "%d of %d on"
+L.FEAT_CARD_TIP = "What your guild uses"
+L.FEAT_INTRO = "Turn off what your guild doesn't use. Its tab, buttons and pop-ups go away for everyone, and nothing saved is deleted. Guildies on versions before 0.42.0 still see everything until they update."
+L.FEAT_NAME = { calendar = "Calendar", raids = "Raids", dungeons = "Dungeons", professions = "Professions", ask = "Ask",
+    ladder = "Ladder", streamers = "Streamers", leveling = "Leveling", clans = "Clans" }
+L.FEAT_WHAT = {
+    calendar = "Guild events, who's going, reminders and gathering.",
+    raids = "Raids, sign-ups, raid rolls, loot and raid stats.",
+    dungeons = "Dungeon groups and who's available, also on the game's LFG window.",
+    professions = "Who can make what, craft requests and the shopping list.",
+    ask = "Guildies' questions and answers.",
+    ladder = "Friendly competition: fastest levels, kills, damage and more.",
+    streamers = "Guildies' Twitch channels and who's live.",
+    leveling = "Quests and dungeons for each player's level.",
+    clans = "A clan for each race, with its own leader, rolls and meetings.",
+}
+L.FEAT_RAIDS_WHERE = "Raids are on:"
+L.FEAT_RAIDS_ADDON = "The addon"
+L.FEAT_RAIDS_DISCORD = "Discord"
+L.FEAT_RAIDS_ADDON_TIP = "Guildies post raids and sign up on the Raids tab."
+L.FEAT_RAIDS_DISCORD_TIP = "For guilds using the Raid-Helper bot. Sign-ups stay on Discord and nobody posts raids here. The raids show on the Raids tab once someone in the guild runs the Raid Link app."
+L.FEAT_RAIDS_AUTO = "Picked by itself"
+L.FEAT_RAIDS_OFF = "Raids are off"
+L.FEAT_BY = "Last changed by %s."
+L.FEAT_BY_NOBODY = "Nobody has changed these yet."
+L.FEAT_OFF_TIP = "Your guild has this part turned off. The guild master or a manager can turn it on (GM tab > Features)."
+L.FEAT_OFF_CHAT = "Yeah Nah Mate: your guild has this part turned off. The guild master or a manager can turn it on (GM tab > Features)."
+-- First steps for a new guild's guild master (UI/Setup.lua)
+L.SETUP_BTN = "First steps"
+L.SETUP_HEAD = "Set it up for your guild"
+L.SETUP_INTRO = "You're the guild master, so these are yours to set. All optional, and you can change them any time on the GM tab."
+L.SETUP_FEATURES = "Pick what your guild uses"
+L.SETUP_FEATURES_WHAT = "Turn off the parts you don't need."
+L.SETUP_MANAGERS = "Name managers"
+L.SETUP_MANAGERS_WHAT = "Guildies who can change all this too."
+L.SETUP_WELCOME = "Write a welcome"
+L.SETUP_WELCOME_WHAT = "Posted for you when someone joins."
+L.SETUP_INFO = "Add guild info and your Discord invite"
+L.SETUP_INFO_WHAT = "Shown on the Info and Home tabs."
+L.SETUP_OPEN = "Open"
+L.SETUP_DONE = "Done"
+L.SETUP_AGAIN = "Find this again on GM > Features > First steps."
 L.GM_CARD_MANAGERS = "%d named"
 L.GM_POWERS_BTN = "What can managers do?"
 L.GM_EDIT_INFO = "Edit guild info"
@@ -118,7 +162,7 @@ L.SEND = "Send"
 L.CANCEL = "Cancel"
 
 -- Home
-L.HELLO = "G'day, %s!"
+L.HELLO = "Hi, %s!"
 L.HELLO_SUB = "Here's what %s is up to."
 L.HELLO_SUB_NOGUILD = "Join a guild and your guildmates will show up here."
 L.STAT_ONLINE = "Guildies online"
@@ -392,7 +436,7 @@ L.CAL_REMOVE = "Remove"
 L.DEV_RANK_ON = "(dev) Showing the addon as guild rank %d sees it, on this screen only. Nothing is sent that your real rank couldn't send. /ynm dev rank off to stop."
 L.DEV_RANK_OFF = "(dev) Back to your real guild rank."
 L.DEV_CONSOLE_NONE = "(dev) The developer console addon isn't installed."
-L.GM_POWERS = "Managers have the guild master's access:\n\n- See this tab, name managers, tick who moderates each tab\n- Write and switch on the welcome message\n- Moderate every tab\n\nEach tab's moderators (the ranks ticked on the Moderators card) can:\n- Calendar: edit or remove anyone's event, gather for any event\n- Dungeons: close anyone's group, take down anyone's listing\n- Professions: remove anyone's craft request\n- Ask: remove questions, or one guildie's posts\n- Streamers: edit or remove anyone's card\n- Info: edit the guild info, Home message and Discord invite\n\nNobody can take the guild master's access away."
+L.GM_POWERS = "Managers have the guild master's access:\n\n- See this tab, name managers, tick who moderates each tab\n- Write and switch on the welcome message\n- Turn parts of the addon on or off (Features)\n- Moderate every tab\n\nEach tab's moderators (the ranks ticked on the Moderators card) can:\n- Calendar: edit or remove anyone's event, gather for any event\n- Dungeons: close anyone's group, take down anyone's listing\n- Professions: remove anyone's craft request\n- Ask: remove questions, or one guildie's posts\n- Streamers: edit or remove anyone's card\n- Info: edit the guild info, Home message and Discord invite\n\nNobody can take the guild master's access away."
 L.TAB_NAME = { cal = "Calendar", dun = "Dungeons", prof = "Professions", ask = "Ask", strm = "Streamers", info = "Info" }
 L.MODERATES = "Moderates: %s"
 L.RANK_MANAGER = "Manager (the guild master's access)"
@@ -728,6 +772,7 @@ L.CAT_ENCHANTS = "Enchants"
 L.CAT_OTHER = "Other"
 L.ASK = "Ask"
 L.ASK_TEXT = "Hey %s, could you make me %s?"
+L.PROF_FOOT_CLOSED = "Click a heading to see its recipes."
 L.PROF_FOOT = "Grey tick: everyone who can make it is offline. ~ means the level is an estimate. Lists fill in as guildies open their profession windows."
 L.PROF_BY_LINE = "By profession"
 L.PROF_BY_TYPE = "By type"
@@ -860,7 +905,7 @@ L.RING_GOLD = "Gold"
 L.SHARE_NOT_ASKED = "(not answered yet)"
 
 -- Welcome page (first run)
-L.WELCOME_HELLO = "G'day! Welcome to %s"
+L.WELCOME_HELLO = "Welcome to %s"
 L.WELCOME_YOUR_GUILD = "your guild"
 L.WELCOME_INTRO = "Yeah Nah Mate is %s's guild addon: guildies on your map, who's near your level, dungeon groups, the guild calendar, professions and craft requests. It all stays inside the guild: only guildmates with the addon see it, and nothing goes to any website."
 L.WELCOME_ALWAYS = "Always shared with guildmates who have it"
@@ -881,7 +926,7 @@ L.SET_WELCOME_HINT = "What Yeah Nah Mate shares (only with guildmates who have i
 -- Settings
 L.SET_BUTTON = "Minimap and chat"
 L.SET_CHAT_MARK = "Mark guildies in chat"
-L.SET_CHAT_MARK_TIP = "Puts the guild's owl in front of a guildie's line in General, Trade and the other public channels, "
+L.SET_CHAT_MARK_TIP = "Puts your guild's emblem in front of a guildie's line in General, Trade and the other public channels, "
     .. "so you can see who's in the guild.\n\nOnly on your screen: names and words aren't changed and nothing is sent. "
     .. "Untick to see public chat without it."
 L.SET_MINIMAP = "Show the minimap button"
@@ -946,7 +991,7 @@ L.ABOUT_CMD_ERRORS = "The last errors, if there are any"
 L.ABOUT_CMD_ERRCLEAR = "Wipe the saved errors, to see if one comes back"
 L.ABOUT_CMD_RESET = "Move this window back to the middle of the screen"
 -- Recruiters (Recruit.lua, UI/Recruit.lua)
-L.RECRUIT_MSG_DEFAULT = "G'day! Grab our guild addon, Yeah Nah Mate. You'll find it in the guild Discord, in the yeah-nah-mate-addon channel, or ask me for details."
+L.RECRUIT_MSG_DEFAULT = "Hi! Our guild uses an addon called Yeah Nah Mate. You'll find it on CurseForge, or ask me for details."
 L.RECRUIT_TITLE = "Addon recruiting"
 L.RECRUIT_SUB = "Spread Yeah Nah Mate (the addon, not the guild)"
 L.RECRUIT_TAB_TIP = "Share the Yeah Nah Mate addon with guildies who don't have it yet, and see who's got the most guildies onto it. (This is about the addon, not recruiting to the guild.)"
@@ -1862,21 +1907,6 @@ L.RAIDS_AMULET_NO = "No Drakefire Amulet: can't enter Onyxia's Lair."
 L.RAIDS_SAVED_TIP = "Saved to this raid: %d of %d bosses down, resets in %d h."
 L.RAIDS_NOT_SAVED = "Not saved to this raid."
 L.RAIDS_POST_BTN = "Post a raid"
--- The Raids tab's early look (RaidPreview.lua): example data until raids go live in the addon
-L.RAIDS_PREVIEW_HEAD = "Early look: this is example data"
-L.RAIDS_PREVIEW_TEXT = "The Raids tab is nearly ready. Everything on it for now is made up, so you can see how it works: posted raids, signing up, the lineup, loot, the guild's raid stats and your own numbers."
-L.RAIDS_PREVIEW_ASK = "What do you think? Anything missing? Tell us on the guild Discord:"
-L.RAIDS_PREVIEW_ASK_NO_LINK = "What do you think? Anything missing? Tell us on the guild Discord."
-L.RAIDS_PREVIEW_POST_TIP = "Posting raids opens in the next update. For now the raids here are examples."
-L.RAIDS_PREVIEW_NOTE = "Example raid: made up to show how it works."
-L.RAIDS_PREVIEW_ROLL_HEAD = "Raid roll isn't switched on yet"
-L.RAIDS_PREVIEW_ROLL_TEXT = "It works the same as the clan roll on the Clans tab: the leader starts a roll for an item, everyone in the group rolls, and the highest roll wins. Winners show on the Loot list. It comes on in the next update."
-L.RAIDS_PREVIEW_YOU = "Example data"
-L.RAIDS_PREVIEW_YOU_TIP = "Stats and You are filled with made-up numbers for now, as an example of what they'll show. Your own raid numbers show here in a later update."
-L.RAIDS_PREVIEW_BOSS = "Example boss %d"
-L.RAIDS_PREVIEW_POP_TITLE = "New: the Raids tab (early look)"
-L.RAIDS_PREVIEW_POP_TEXT = "Have a look and tell us what you think on Discord."
-L.RAIDS_PREVIEW_OPEN = "Open Raids"
 L.RAIDS_POST_TIP = "Any guildie can post a raid: pick the raid, the day and the time. It also shows on the Calendar."
 L.RAIDS_ALL_TITLE = "Raids (%d)"
 L.RAIDS_READ = "Discord: read %s (%s)"
@@ -1896,6 +1926,7 @@ L.RAIDS_SHARE_RELOAD_TIP = "You have the Raid Link app. It reads Discord every 3
 L.RAIDS_LIST_WARN = "This list may be wrong. Trust Discord, not this, for now."
 L.RAIDS_MINE_HINT = "Gold rows are yours: you posted, lead or joined them."
 L.RAIDS_ALL_EMPTY = "No raids posted yet. Click Post a raid to start one."
+L.RAIDS_ALL_EMPTY_DISCORD = "No raids here yet. Raids are organised on Discord."
 L.RAIDS_OPEN_TIP = "Click to open this raid: sign up, see the lineup."
 -- Discord raids in the Raids list (dev builds with Teams on, RaidPlan.lua).
 L.RAIDS_OPEN_DISCORD_TIP = "Click to open this raid's teams and groups (sign-ups are on Discord)."

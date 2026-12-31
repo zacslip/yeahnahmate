@@ -2,7 +2,7 @@
 ## Title: Yeah Nah Mate
 ## Notes: Guild map, roster, dungeon finder, calendar and professions, shared only with your guildmates.
 ## Author: zacslip
-## Version: 0.41.0
+## Version: 0.42.0
 ## SavedVariables: YeahNahMateDB
 ## OptionalDeps: QuestieDB
 ## IconTexture: Interface\AddOns\YeahNahMate\Media\crestmini
@@ -45,6 +45,7 @@ Calendar.lua
 Gather.lua
 Board.lua
 GuildWelcome.lua
+Features.lua
 Ladder.lua
 Clans.lua
 ClanMeet.lua
@@ -52,7 +53,7 @@ ClanChallenge.lua
 Raids.lua
 RaidNight.lua
 RaidStats.lua
-RaidPreview.lua
+RaidFakes.lua
 RaidTeams.lua
 RaidPlan.lua
 ClanRoll.lua
@@ -68,6 +69,7 @@ RollProbe.lua
 LadderProbe.lua
 VoiceCleanup.lua
 UI\Widgets.lua
+UI\Tabard.lua
 UI\Window.lua
 UI\About.lua
 UI\Whisper.lua
@@ -94,6 +96,8 @@ UI\Streamers.lua
 UI\Info.lua
 UI\Ladder.lua
 UI\GMWelcome.lua
+UI\GMFeatures.lua
+UI\Setup.lua
 UI\GM.lua
 UI\Settings.lua
 UI\Leveling.lua

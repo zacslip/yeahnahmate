@@ -341,15 +341,13 @@ local function BuildForm(p)
             -- Raid: posted on the Raids tab (Raids.lua), so the button takes you there.
             local b = kindButtons[i]
             b:SetScript("OnClick", function() p.mode = nil; UI.PostRaid() end)
-            -- Raids are organised on Discord (RaidPlan.PostOff), and the Raids tab's early look
-            -- (RaidPreview.lua): no posting raids. RefreshForm greys it out.
+            -- Raids are organised on Discord (RaidPlan.PostOff): no posting raids. RefreshForm greys it out.
             if b.SetMotionScriptsWhileDisabled then b:SetMotionScriptsWhileDisabled(true) end
             f.raidKind = b
             b:SetScript("OnEnter", function(self)
                 if not GameTooltip then return end
-                local preview = ns.RaidPreview and ns.RaidPreview.On()
-                local tip = ns.RaidPlan.PostOff() and L.RAIDS_POST_DISCORD_TIP
-                    or (preview and L.RAIDS_PREVIEW_POST_TIP or L.KIND_RAID_TIP)
+                local tip = not ns.Features.On("raids") and L.FEAT_OFF_TIP
+                    or (ns.RaidPlan.PostOff() and L.RAIDS_POST_DISCORD_TIP or L.KIND_RAID_TIP)
                 GameTooltip:SetOwner(self, "ANCHOR_TOP")
                 GameTooltip:AddLine(tip, 1, 1, 1, true)
                 GameTooltip:Show()
@@ -564,7 +562,7 @@ local function RefreshForm(p)
     f.hourStep.Refresh()
     f.minStep.Refresh()
     if f.raidKind then
-        f.raidKind:SetEnabled(not (ns.RaidPreview and ns.RaidPreview.On()) and not ns.RaidPlan.PostOff())
+        f.raidKind:SetEnabled(ns.Features.On("raids") and not ns.RaidPlan.PostOff())
     end
     local roles = f.kind == "d"
     f.roles.Refresh()

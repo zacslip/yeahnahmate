@@ -44,6 +44,7 @@ local function Build()
     icon:SetSize(32, 32)
     icon:SetPoint("TOPLEFT", 12, -13)
     icon:SetTexture(UI.ICON)
+    UI.Tabard.Round(frame, icon, 36)
     frame.title = UI.Text(frame, "", "GameFontNormal", 52, -10, 256)
     frame.text = UI.Text(frame, "", "GameFontHighlightSmall", 52, -30, 300)
     frame.show = UI.Button(frame, L.SHOW, 60, 306, -8, function()
@@ -65,7 +66,10 @@ end
 
 -- kind: which switch in Settings covers it (a key of settings.pop, or "remind"); nil always shows.
 -- action (optional): { label, fn } puts a button of its own in place of Show.
+-- Not for a part of the addon the guild switched off (Features.lua).
+Toast.PART = { group = "dungeons", signup = "dungeons", request = "professions", claim = "professions", qanswer = "ask" }
 function Toast.Allowed(kind)
+    if Toast.PART[kind] and not ns.Features.On(Toast.PART[kind]) then return false end
     if kind == "remind" then return ns.settings.remind ~= false end
     return kind == nil or ns.settings.pop[kind] ~= false
 end
@@ -95,7 +99,7 @@ local function NextImportant()
     while #important > 0 do
         local it = table.remove(important, 1)
         if it.valid() then
-            Display(it.title, it.text, nil, "calendar", true, 40, true)
+            Display(it.title, it.text, nil, it.tab or "calendar", true, 40, true)
             importantUp = true
             return true
         end
@@ -124,8 +128,8 @@ end
 
 -- An important event's pop-up: no switch turns it off and it always plays the sound. In a fight it
 -- waits until the fight is over. valid() says whether it's still worth showing.
-function Toast.Important(title, text, valid)
-    important[#important + 1] = { title = ns.GOLD .. title .. "|r", text = text, valid = valid or function() return true end }
+function Toast.Important(title, text, valid, tab)
+    important[#important + 1] = { title = ns.GOLD .. title .. "|r", text = text, valid = valid or function() return true end, tab = tab }
     if importantUp and frame and frame:IsShown() then return end
     NextImportant()                 -- takes the place of a normal pop-up that's showing
 end
@@ -176,17 +180,20 @@ ns.Listen("REQUEST_CLAIMED", function(name, r)
     Toast.Show(string.format(L.TOAST_CLAIMED, name:match("^%S+") or name, ns.Requests.ItemName(r)), "", "claim")
 end)
 
+-- The tab an event is on: the Calendar, or Raids for a raid in a guild that switched the Calendar off.
+local function EventTab(e) return (ns.Features.On("calendar") or not e.rd) and "calendar" or "raids" end
+
 -- A gathering started for an event I said I'm going to (or maybe): ask for an invite from the pop-up.
 ns.Listen("GATHER_STARTED", function(a, e)
     local mine = ns.Calendar.MyAnswer(e, a.at)
-    if mine ~= "y" and mine ~= "m" then return end
+    if (mine ~= "y" and mine ~= "m") or not ns.Features.EventOn(e) then return end
     Toast.Show(string.format(L.TOAST_GATHER, a.organiser:match("^%S+") or a.organiser, e.title), L.TOAST_GATHER_TEXT, "gather",
         { L.ASK_SHORT, function() ns.Gather.AskInvite(a.key, a.at) end })
 end)
 
 -- 15 minutes before an event I'm going to.
 ns.Listen("REMIND", function(e, at)
-    Toast.nextTab = "calendar"
+    Toast.nextTab = EventTab(e)
     Toast.Show(L.REMIND_TITLE, e.title .. "  " .. ns.UI.TimeText(at), "remind")
 end)
 
@@ -194,20 +201,20 @@ end)
 ns.Listen("IMPORTANT", function(e, at, mins)
     Toast.Important(string.format(L.TOAST_IMPORTANT_SOON, e.title),
         string.format(L.TOAST_IMPORTANT_IN, mins, ns.UI.TimeText(at)),
-        function() return not e.x and GetServerTime() < at end)
+        function() return not e.x and GetServerTime() < at end, EventTab(e))
 end)
 
 ns.Listen("IMPORTANT_NEW", function(e, at)
     Toast.Important(string.format(L.TOAST_IMPORTANT_NEW, e.title),
         ns.UI.DayText(at) .. " " .. ns.UI.TimeText(at),
-        function() return not e.x and GetServerTime() < at end)
+        function() return not e.x and GetServerTime() < at end, EventTab(e))
 end)
 
 -- Someone said they're going to my event.
 ns.Listen("ANSWERED", function(name, answer, e, at)
-    if answer ~= "y" then return end
+    if answer ~= "y" or not ns.Features.EventOn(e) then return end
     at = at or e.at                      -- the occurrence they answered (a weekly event has many)
-    Toast.nextTab = "calendar"
+    Toast.nextTab = EventTab(e)
     Toast.Show(string.format(L.TOAST_ANSWER, name, e.title), ns.UI.DayText(at) .. " " .. ns.UI.TimeText(at), "answer")
 end)
 

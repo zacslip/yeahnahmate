@@ -90,7 +90,14 @@ function Prof.MyVersion() return Prof.MyData().pv end
 
 local names = {}
 
+-- The game stores IDs in 32 bits: a bigger number is an "integer overflow" error, even in string.format's %d.
+-- 31 Dec: one guildie's list held 2331249630, and that one number emptied the whole Professions tab.
+function Prof.ValidID(id)
+    return type(id) == "number" and id > 0 and id <= 2147483647 and id == math.floor(id)
+end
+
 function Prof.RecipeName(id)
+    if not Prof.ValidID(id) then return tostring(id) end
     local n = names[id] or (ns.db and ns.db.recipeNames and ns.db.recipeNames[id])
     if n then return n end
     if C_Spell and C_Spell.GetSpellName then
@@ -259,6 +266,19 @@ local function Entry(id, r)
              item = item, cat = cat, icon = icon, skill = skill, est = est }
 end
 
+-- Saved lists from before 0.42.0 can hold a number that's no recipe: out it goes (a list already in the
+-- index is never edited, so only here, before they go in).
+local function DropBadIDs(name, p)
+    for _, d in pairs(p) do
+        for k = #(d.i or {}), 1, -1 do
+            if not Prof.ValidID(d.i[k]) then
+                ns.Log("dropped: recipe number " .. tostring(d.i[k]) .. " in " .. name .. "'s list")
+                table.remove(d.i, k)
+            end
+        end
+    end
+end
+
 function Prof.Rebuild()
     dirty = false
     wipe(pending)
@@ -269,7 +289,10 @@ function Prof.Rebuild()
     local store = Store()
     if store then
         for name, e in pairs(store) do
-            if name ~= ns.me and not e.off and type(e.p) == "table" and ns.Guild.IsMember(name) then AddPerson(name, e.p) end
+            if name ~= ns.me and not e.off and type(e.p) == "table" and ns.Guild.IsMember(name) then
+                DropBadIDs(name, e.p)
+                AddPerson(name, e.p)
+            end
         end
     end
     if ns.Sim and ns.Sim.Profs then
@@ -594,7 +617,7 @@ local function CleanProfs(p)
         local ids = {}
         for _, id in ipairs(d.i) do
             if type(id) ~= "number" or id <= 0 or id ~= math.floor(id) then return nil end
-            ids[#ids + 1] = id
+            if Prof.ValidID(id) then ids[#ids + 1] = id end      -- too big for the game: the rest still count
         end
         out[line] = { r = tonumber(d.r) or 0, m = tonumber(d.m) or 0, i = ids }
     end

@@ -22,7 +22,8 @@ professions are shared, and can turn it off any time.
 - **Ask**: questions to the guild with quest, item and dungeon links; the asker ticks the answers that helped.
 - **Ladder**: how long each of your levels took next to the fastest guildies, and boards for fastest to 60, kills, damage, healing, deaths and more. Sharing can be switched off in Settings.
 - **Streamers, Info**: guildies' Twitch cards, the officers' message and Discord invite.
-- **GM tab**: managers, which ranks moderate each tab, and a welcome in guild chat for new members.
+- **GM tab**: turn the parts your guild doesn't use off, name managers, pick which ranks moderate each tab,
+  and set a welcome in guild chat for new members.
 - **Raids from Discord**: if your guild organises raids with Raid-Helper on Discord, the free
   [YNM Raid Link](tools/raidlink/README.md) app (Windows, on one person's PC) brings them into the
   Raids tab, teams and all, for the whole guild.

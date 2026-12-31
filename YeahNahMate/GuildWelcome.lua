@@ -104,11 +104,7 @@ Board.kinds.wel = {
     end,
 }
 
--- Catching up (found by tests/multi.py): the card isn't pushed at log-in, and asking one random guildie
--- can miss it. So every hello carries a checksum of the card I hold (wlh). Someone who just logged in and
--- hears a different one asks that guildie for the board (twice at most). A manager who hears a newcomer
--- with a different one asks them (they may hold the newer card). Nothing extra is sent while everyone
--- holds the same.
+-- Catching up: every hello carries a checksum of the card I hold (wlh; Board.CatchUp).
 -- Versions before 0.41.0 send msh instead, which covers their milestone cards too, so it could never match
 -- ours: neither side reads the other's, or they'd ask each other for the board at every hello.
 local SUM_MOD = 2147483647
@@ -118,30 +114,7 @@ function W.Hash()
     return type(ev) == "number" and ev * 13 % SUM_MOD or 0
 end
 
-ns.Listen("HI_OUT", function(msg) msg.wlh = W.Hash() end)
-
-local loginAt, askedAfterLogin, askedNewcomer = nil, 0, {}
-ns.Listen("LOGIN", function() loginAt, askedAfterLogin = GetTime(), 0 end)
-
-ns.Listen("HI_IN", function(msg, from)
-    if type(msg.wlh) ~= "number" or (ns.Sim and ns.Sim.IsFake(from)) or msg.wlh == W.Hash() then return end
-    local now = GetTime()
-    if loginAt and now - loginAt < 180 and askedAfterLogin < 2 then
-        askedAfterLogin = askedAfterLogin + 1
-        C_Timer.After(askedAfterLogin * 8, function()
-            if msg.wlh ~= W.Hash() then ns.Safe(Board.Ask, from) end
-        end)
-    elseif msg.ask == true and Board.IsManager(ns.me) and not (askedNewcomer[from] and now - askedNewcomer[from] < 600) then
-        askedNewcomer[from] = now
-        C_Timer.After(10 + math.random() * 20, function()
-            if msg.wlh ~= W.Hash() then ns.Safe(Board.Ask, from) end
-        end)
-    end
-    -- A manager sends what they wrote themselves (as their own messages, which always count).
-    if Board.IsManager(ns.me) then
-        C_Timer.After(3 + math.random() * 5, function() ns.Safe(Board.PushMine, from) end)
-    end
-end)
+Board.CatchUp("wlh", W.Hash)
 
 ---------------------------------------------------------------------------------------------------
 -- Guild chat. The welcome is the one thing this addon sends there without a click (a deliberate choice:

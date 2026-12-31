@@ -522,10 +522,11 @@ end
 -- Load a .toc's files in order (skips blank lines and ## headers). Returns the namespace.
 function LoadAddon(dir, name, ns)
     ns = ns or {}
-    -- The Raids tab's early look (RaidPreview.lua) is off in tests unless one sets RAID_PREVIEW.
-    if ns.raidPreview == nil then ns.raidPreview = RAID_PREVIEW and true or false end
     -- Raids > Teams (RaidTeams.lua) is off too unless one sets RAID_TEAMS.
     if ns.raidTeams == nil then ns.raidTeams = RAID_TEAMS and true or false end
+    -- A guild new to the addon starts without Clans (Features.lua); tests start with everything on unless
+    -- one sets NEW_GUILD.
+    if ns.newGuildOff == nil and not NEW_GUILD then ns.newGuildOff = {} end
     local toc = assert(io.open(dir .. "/" .. name .. ".toc", "r"), "no toc in " .. dir)
     for line in toc:lines() do
         line = line:gsub("\r", "")

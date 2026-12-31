@@ -26,7 +26,7 @@ C.MAX_ROLES = 2
 local IS_ROLE = { t = true, h = true, d = true }
 local SEND_GAP = 3                  -- role changes go out 3 s after the last click
 
--- Races in the order clans are listed (Horde first: the guild this was made for); any other race
+-- Races in the order clans are listed (Horde, then Alliance); any other race
 -- the game names is listed after these.
 C.ORDER = { "Orc", "Troll", "Tauren", "Scourge", "Skyborne", "BloodElf", "Goblin",
             "Human", "Dwarf", "NightElf", "Gnome", "Draenei", "Worgen" }

@@ -402,6 +402,7 @@ end)
 function Comm.Send(msg, channel, target, prio, fast)
     if channel ~= "GUILD" and channel ~= "WHISPER" then return false end
     if fast and msg.t ~= "POS" then return false end
+    if ns.Features and not ns.Features.Allows(msg) then return false end     -- a part the guild switched off
     if channel == "WHISPER" and type(target) ~= "string" then return false end
     if channel == "WHISPER" and ns.Sim and ns.Sim.IsFake(target) then
         ns.Log("(sim) would whisper " .. msg.t .. " to " .. target)
@@ -516,6 +517,7 @@ function Comm.Receive(text, channel, sender, fast)
         ns.Log("ignored: unknown type " .. msg.t .. " from " .. from)
         return
     end
+    if ns.Features and not ns.Features.Allows(msg) then return end           -- a part the guild switched off
     if not isSelf then
         -- A real message from them: they're online, whatever the roster last said.
         local who = Fold(from)

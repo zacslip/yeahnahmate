@@ -316,6 +316,7 @@ local function MakeTab(win)
                 t:SetSize(TAB_ICON_SIZE, TAB_ICON_SIZE)
                 t:SetPoint("CENTER", TAB_ICON_X, TAB_ICON_Y)
                 icon = t
+                PT.TabardIcon(tab, ref, t, layer, ns.Public(sub, "number"))
             elseif PT.CopyTexture(rg, t) then
                 PT.CopyPoints(rg, t, ref, tab)
                 if rg == ref.SelectedTexture then selected = t
@@ -330,6 +331,7 @@ local function MakeTab(win)
         icon:SetTexture(TAB_ICON)
         icon:SetPoint("CENTER", TAB_ICON_X, TAB_ICON_Y)
         icon:SetSize(TAB_ICON_SIZE, TAB_ICON_SIZE)
+        PT.TabardIcon(tab, ref, icon)
         local bg = tab:CreateTexture(nil, "BACKGROUND")
         bg:SetAllPoints()
         bg:SetColorTexture(0.1, 0.1, 0.1, 0.9)
@@ -633,17 +635,22 @@ end
 
 -- Their frame's top-left corner (the ring round the eye) reaches down into our page: drawn again over
 -- ours, exactly where theirs is, from the page showing under ours.
-local function Corner()
-    local pg = Page()
-    local src = pg and pg.NineSlice and pg.NineSlice.TopLeftCorner
-    local t = panel.top.corner
+-- The eye itself too, under the ring: when something of theirs sits higher than usual, our page goes above
+-- that and covered the eye's lower half (his screenshot, 31 Dec).
+local function Again(src, t)
     local l, tp, w, h = Num(src, "GetLeft"), Num(src, "GetTop"), Num(src, "GetWidth"), Num(src, "GetHeight")
     local pl, pt = Num(panel, "GetLeft"), Num(panel, "GetTop")
-    if not (src and l and tp and w and h and pl and pt) or not ns.ProfTab.CopyTexture(src, t) then t:Hide() return end
+    if not (type(src) == "table" and l and tp and w and h and pl and pt) or not ns.ProfTab.CopyTexture(src, t) then t:Hide() return end
     t:ClearAllPoints()
     t:SetPoint("TOPLEFT", panel, "TOPLEFT", l - pl, tp - pt)
     t:SetSize(w, h)
     t:Show()
+end
+local function Corner()
+    local pg = Page()
+    Again(pg and pg.NineSlice and pg.NineSlice.TopLeftCorner, panel.top.corner)
+    local eye = _G.LFGParentFramePortrait
+    Again(type(eye) == "table" and Call(eye, "IsShown") and eye.texture or nil, panel.top.eye)
 end
 
 local function MakePanel(win)
@@ -659,10 +666,11 @@ local function MakePanel(win)
 
     -- Their look: the stone strip, the list's background and border, the line over the bottom buttons.
     local stone = p:CreateTexture(nil, "BACKGROUND", nil, -5)
-    stone:SetAllPoints()
+    stone:SetPoint("TOPLEFT", 0, -4)            -- 4 down: the gold line under their title bar stays in sight
+    stone:SetPoint("BOTTOMRIGHT")
     if not Their(browse and browse.Bg, stone, "groupfinder-Stat-StoneBG") then stone:SetColorTexture(0.12, 0.11, 0.1, 1) end
     local under = p:CreateTexture(nil, "BACKGROUND", nil, -6)
-    under:SetAllPoints()
+    under:SetAllPoints(stone)
     under:SetColorTexture(0, 0, 0, 1)
     local art = CreateFrame("Frame", nil, p)
     art:SetPoint("TOPLEFT", 2, -59)
@@ -684,6 +692,7 @@ local function MakePanel(win)
     p.top = CreateFrame("Frame", nil, p)
     p.top:SetAllPoints()
     p.top.corner = p.top:CreateTexture(nil, "OVERLAY")
+    p.top.eye = p.top:CreateTexture(nil, "ARTWORK")
 
     -- In the strip, where their dropdowns sit: the two lists.
     p.pickView, p.viewButtons = UI.Choice(p, { L.OPEN_GROUPS, L.AVAILABLE_GUILDIES }, 64, -24, { 150, 150 }, function(i)
@@ -972,7 +981,7 @@ function LT.Panel() return panel end
 
 -- Settings > "Our tab on the LFG window" (step 4, 15 Dec): off takes our tab off their window, and with it
 -- the badge and our page (both are ours, shown only through the tab).
-function LT.Enabled() return ns.settings.lfgTab ~= false end
+function LT.Enabled() return ns.settings.lfgTab ~= false and ns.Features.On("dungeons") end
 
 local function Make()
     if not LT.Enabled() then return false end

@@ -138,21 +138,36 @@ local function Fuller(a, b)
 end
 
 -- Nights, newest first, optionally only since a time and/or one raid: { night, ... }. nights: another
--- set of nights to list (the Raids tab's early look, RaidPreview.lua); default the saved ones.
+-- set of nights to list (for tests); default the saved ones.
 -- From the saved ones, only guild raids with something in them, one per Discord raid and team (the
--- fullest copy), unless all.
+-- fullest copy), unless all. A weekly raid posted in the addon has the same p every week: copies of one
+-- raid start within a day.
 function RN.List(since, code, nights, all)
     local out = {}
     local pick = not nights and not all
-    local best = {}
+    local best, posted = {}, {}
     for _, n in pairs(nights or RN.Nights()) do
         if (not since or (n.at or 0) >= since) and (not code or n.r == code) then
             if not pick then
                 out[#out + 1] = n
+            elseif RN.IsGuild(n) and RN.HasNews(n) and not n.p:match("^d:%d") then
+                posted[#posted + 1] = n
             elseif RN.IsGuild(n) and RN.HasNews(n) then
                 local b = best[n.p]
                 if not b or Fuller(n, b) then best[n.p] = n end
             end
+        end
+    end
+    table.sort(posted, function(a, b) return (a.at or 0) < (b.at or 0) end)
+    local latest = {}
+    for _, n in ipairs(posted) do
+        local r = latest[n.p]
+        if not r or (n.at or 0) - r.first > 86400 then
+            r = { first = n.at or 0 }
+            latest[n.p] = r
+            best[r] = n
+        elseif Fuller(n, best[r]) then
+            best[r] = n
         end
     end
     if pick then for _, n in pairs(best) do out[#out + 1] = n end end
@@ -323,15 +338,26 @@ end
 
 -- The raid post this night belongs to: one for the same raid within 3 hours that I posted, lead,
 -- or signed up for. Returns key, event, its time.
-local function FindPost(code)
-    local best, bestE, bestAt, bestD
+-- keys: the guildies in my group, me too. The raid most of them posted, lead or signed up for (a raider
+-- who never signed up still records the guild's raid); a tie: mine first, then the closest in time.
+local function FindPost(code, keys)
+    local best, bestE, bestAt, bestD, bestMine, bestN
     local now = Now()
+    local function On(e, at, k) return e.owner == k or e.ld == k or Raids().StatusOf(e, k, at) ~= nil end
     for _, it in ipairs(Raids().List()) do
         local e = it.e
         local d = math.abs(it.at - now)
         if e.rd == code and d <= 3 * 3600 then
-            local mine = e.owner == ns.me or e.ld == ns.me or Raids().StatusOf(e, ns.me, it.at) ~= nil
-            if mine and (not bestD or d < bestD) then best, bestE, bestAt, bestD = it.key, e, it.at, d end
+            local mine, c = On(e, it.at, ns.me), 0
+            for k in pairs(keys) do if On(e, it.at, k) then c = c + 1 end end
+            local better
+            if not best then better = true
+            elseif c ~= bestN then better = c > bestN
+            elseif mine ~= bestMine then better = mine
+            else better = d < bestD end
+            if c > 0 and better then
+                best, bestE, bestAt, bestD, bestMine, bestN = it.key, e, it.at, d, mine, c
+            end
         end
     end
     return best, bestE, bestAt
@@ -368,6 +394,23 @@ function RN.HalfGuild(n, live)
         g = math.min(#n.m, size)
     end
     return size == 0 or g * 2 >= size
+end
+
+-- Link the record to a raid posted in the addon, by the same rule (half the group are guildies), picked
+-- again as people come in until the first kill.
+local function LinkPost(n)
+    if n.p and (DiscordId(n) or Killed(n)) then return end
+    if not RN.HalfGuild(n, true) then
+        n.p, n.pa, n.pi, n.ps = nil, nil, nil, nil
+        return
+    end
+    local keys = { [ns.me] = true }
+    for _, p in ipairs(RN.Group()) do if p.key and p.guild then keys[p.key] = true end end
+    local pk, pe, pat = FindPost(n.r, keys)
+    if not pk then return end
+    n.p, n.pa = pk, pat
+    local c = Raids().Counts(pe, pat)
+    n.pi, n.ps = c.total, c.total + c.signed
 end
 
 local function LinkDiscord(n, keys, at)
@@ -418,6 +461,7 @@ end
 -- Start or carry on my night, if I'm in a group inside one of our raids.
 local StartSaved                 -- below: note the saved list when a record starts or resumes
 function RN.Check()
+    if not ns.Features.On("raids") then return nil end      -- the guild switched Raids off: nothing is recorded
     local code = RN.Here()
     if not code or not (Raids().InGroup() or Dev()) then return nil end
     RN.Fresh()
@@ -434,14 +478,8 @@ function RN.Check()
     local now = Now()
     n = { k = ns.me .. "@" .. now, r = code, at = now, lt = now, by = ns.me, m = {}, c = {}, ro = {}, x = {},
         e = {}, l = {}, g = 0, nv = 0, mine = true, dev = Dev() or nil, zn = code == RN.OTHER and RN.zone or nil }
-    local pk, pe, pat = FindPost(code)
-    if pk then
-        n.p, n.pa = pk, pat
-        local c = Raids().Counts(pe, pat)
-        n.pi, n.ps = c.total, c.total + c.signed
-    else
-        LinkDiscord(n)
-    end
+    LinkPost(n)
+    LinkDiscord(n)
     RN.Nights()[n.k] = n
     RN.cur = n.k
     StartSaved()
@@ -455,9 +493,14 @@ end
 local function TakeGroup(n)
     local idx = {}
     for i, k in ipairs(n.m) do idx[k] = i end
+    local wasP, wasAt = n.p, n.pa
+    LinkPost(n)
     LinkDiscord(n)
     local post, at
     if n.p then post, at = ns.Calendar.Store() and ns.Calendar.Store()[n.p], n.pa end
+    if post and (n.p ~= wasP or at ~= wasAt) then       -- another raid than before: its roles
+        for i, k in ipairs(n.m) do n.ro[i] = RoleOf(k, post, at, n) end
+    end
     local present, x = {}, {}
     for _, p in ipairs(RN.Group()) do
         if p.guild then
@@ -503,8 +546,9 @@ end
 function RN.ReadGroup(n)
     if not n or (InCombatLockdown and InCombatLockdown()) then return false end
     local before, hadLead = #n.m + #n.x * 100 + (n.gs or 0) * 10000, n.gl
+    local wasP = n.p
     TakeGroup(n)
-    if #n.m + #n.x * 100 + (n.gs or 0) * 10000 ~= before or n.gl ~= hadLead then
+    if #n.m + #n.x * 100 + (n.gs or 0) * 10000 ~= before or n.gl ~= hadLead or n.p ~= wasP then
         n.nv = math.max(Now(), n.nv + 1)
         ns.Fire("RAID_NIGHT")
         return true
@@ -2193,11 +2237,11 @@ ns.devCommands.raidlootfake = function()
 end
 
 -- /ynm dev raidhistory   8 weeks of fake nights (fakes and me), for Attendance and the stats. The
--- generator is RaidPreview.MakeHistory (the Raids tab's early look uses it too).
+-- generator is in RaidFakes.lua.
 ns.devCommands.raidhistory = function()
     local fakes = Fakes(30)
     if #fakes < 5 then ns.Print("(dev) This needs fake guildies: /ynm dev sim on") return end
-    local made = ns.RaidPreview.MakeHistory(RN.Nights(), RN.Mine(), fakes, true)
+    local made = ns.RaidFakes.MakeHistory(RN.Nights(), RN.Mine(), fakes)
     ns.Fire("RAID_NIGHT")
     ns.Print("(dev) " .. made .. " fake raids over 8 weeks (this screen only).")
 end
@@ -2280,15 +2324,6 @@ function RN.MeRestore(code)
     MergeTotals(RN.MineTotals(), d.t)
     ns.Fire("RAID_NIGHT")
     return true, recs, kills
-end
-
--- /ynm dev raidoldkills   fake kills older than the full records (the kept history), so the You
--- page's boss graphs and All time reach further back. Fake ones only; Clear fakes removes them.
-ns.devCommands.raidoldkills = function()
-    local made = ns.RaidPreview.MakeOldKills(RN.MineHist(), true)
-    ns.Fire("RAID_NIGHT")
-    ns.Print("(dev) " .. made .. " fake old kills (27-52 weeks ago) in your kept history (this screen only).")
-    return made
 end
 
 -- Clear fakes (Raids.lua's raidclear calls this): every dev night goes, pretend off.

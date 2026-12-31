@@ -1,27 +1,32 @@
--- The main window: title, tabs, pages, footer. Built the first time it opens.
+-- The main window: guild header, tabs, pages, footer. Built the first time it opens.
 -- Escape is handled on our own frame (OnKeyDown); never UISpecialFrames or the panel functions,
 -- which taint Blizzard's UI on Forever (CONTRIBUTING.md, Forever's rules).
 local ADDON, ns = ...
 local L = ns.L
 local UI = ns.UI
 
-local W, H = 760, 552               -- the guild header adds 52 to the mock-up's 500
+local W, H = 760, 532
 
--- Tabs in order (Zacslip, 4 Dec: Home, Roster, Calendar, Clans, Raids, then the rest), each as wide as its
--- word so they fit in one row (12 + widths + 4 between). The GM tab only shows for the guild master and their managers.
--- Settings has no tab: it opens from the gear in the header. The last tab's name follows my level (UI/Leveling.lua).
+-- Tabs in order, each as wide as its word so they fit in one row (LayoutTabs). The GM tab is last and only
+-- shows for the guild master and their managers. Settings has no tab: it opens from the gear in the header.
+-- The Leveling tab's name follows my level (UI/Leveling.lua).
 -- Each page file calls UI.AddPage(key, build, refresh).
 local function Managing() return ns.Board ~= nil and ns.Board.CanManage() end
 local TABS = {
     { "home", L.TAB_HOME, 46 }, { "roster", L.TAB_ROSTER, 52 }, { "calendar", L.TAB_CALENDAR, 64 },
     { "clans", L.TAB_CLANS, 50 }, { "raids", L.TAB_RAIDS, 48 }, { "dungeons", L.TAB_DUNGEONS, 68 },
-    { "professions", L.TAB_PROFESSIONS, 76 }, { "ask", L.TAB_ASK, 38 },
-    { "streamers", L.TAB_STREAMERS, 70 }, { "ladder", L.TAB_LADDER, 50 }, { "info", L.TAB_INFO, 38 }, { "gm", L.TAB_GM, 36, Managing },
-    { "leveling", L.TAB_LEVELING, 64 },
+    { "ladder", L.TAB_LADDER, 50 }, { "professions", L.TAB_PROFESSIONS, 76 }, { "ask", L.TAB_ASK, 38 },
+    { "streamers", L.TAB_STREAMERS, 70 }, { "info", L.TAB_INFO, 38 },
+    { "leveling", L.TAB_LEVELING, 64 }, { "gm", L.TAB_GM, 36, Managing },
 }
 
+-- Is this tab hidden (the GM tab for most, or a part the guild switched off, Features.lua)?
+local function TabOff(t)
+    return (t[4] ~= nil and not t[4]()) or not ns.Features.On(t[1])
+end
+
 local pages = {}                -- key -> { build, refresh, frame }
-local frame, title, foot, tabButtons, header, gear
+local frame, foot, tabButtons, header, gear
 local current = "home"
 local beforeSettings = "home"   -- the gear's second click goes back here
 local entered                   -- the page last moved to (for onEnter)
@@ -33,9 +38,48 @@ function UI.AddPage(key, build, refresh, onEnter)
     pages[key] = { build = build, refresh = refresh, onEnter = onEnter }
 end
 
--- The title bar is small and just says what this is; the guild gets the big header below it.
-local function TitleText()
-    return ns.GREY .. L.ADDON .. "|r"
+-- The window's edge and background: the art of the game's BasicFrameTemplateWithInset, put together here
+-- because that template always has a title bar. { atlas, w, h, from, x, y, to (nil = the window), its point,
+-- the far corner of a stretched piece: point, to, its point }
+local EDGE = {
+    { "UI-Frame-TopLeftCorner", 14, 14, "TOPLEFT", -6, 5 },
+    { "UI-Frame-TopCornerRightSimple", 11, 11, "TOPRIGHT", 0, 5 },
+    { "UI-Frame-BotCornerLeft", 14, 14, "BOTTOMLEFT", -6, -5 },
+    { "UI-Frame-BotCornerRight", 11, 11, "BOTTOMRIGHT", 0, -5 },
+    { "_UI-Frame-Bot", 256, 9, "BOTTOMLEFT", 0, 0, 3, "BOTTOMRIGHT", "BOTTOMRIGHT", 4, "BOTTOMLEFT" },
+    { "!UI-Frame-LeftTile", 16, 256, "TOPLEFT", 0, 0, 1, "BOTTOMLEFT", "BOTTOMLEFT", 3, "TOPLEFT" },
+    { "!UI-Frame-RightTile", 10, 256, "TOPRIGHT", 1, 0, 2, "BOTTOMRIGHT", "BOTTOMRIGHT", 4, "TOPRIGHT" },
+}
+
+local function BuildEdge()
+    local function Back(file, layer, x1, y1, x2, y2)
+        local t = frame:CreateTexture(nil, "BACKGROUND", nil, layer)
+        t:SetTexture(file, "REPEAT", "REPEAT")
+        t:SetHorizTile(true)
+        t:SetVertTile(true)
+        t:SetPoint("TOPLEFT", x1, y1)
+        t:SetPoint("BOTTOMRIGHT", x2, y2)
+    end
+    Back("Interface\\FrameGeneral\\UI-Background-Rock", -1, 2, -2, -2, 2)
+    Back("Interface\\FrameGeneral\\UI-Background-Marble", 1, 4, -4, -6, 4)
+    local made = {}
+    for i, e in ipairs(EDGE) do
+        local t = frame:CreateTexture(nil, "BORDER")
+        t:SetAtlas(e[1])
+        t:SetSize(e[2], e[3])
+        t:SetPoint(e[4], made[e[7]] or frame, e[8] or e[4], e[5], e[6])
+        if e[9] then t:SetPoint(e[9], made[e[10]], e[11]) end
+        if e[1]:find("^_") then t:SetHorizTile(true) elseif e[1]:find("^!") then t:SetVertTile(true) end
+        made[i] = t
+    end
+    -- The top edge: the bottom edge's art upside down, as the game's own _UI-Frame-Top does it.
+    local top = frame:CreateTexture(nil, "BORDER")
+    top:SetTexture("Interface\\FrameGeneral\\_UI-Frame", "REPEAT")
+    top:SetHorizTile(true)
+    top:SetTexCoord(0, 1, 0.2734375, 0.203125)
+    top:SetHeight(9)
+    top:SetPoint("TOPLEFT", made[1], "TOPRIGHT")
+    top:SetPoint("TOPRIGHT", made[2], "TOPLEFT")
 end
 
 -- The guild's banner across the top: crest, the guild's name big and gold, and how it's going.
@@ -46,19 +90,21 @@ local FACTION = {
 
 local function BuildHeader()
     header = CreateFrame("Frame", nil, frame)
-    header:SetPoint("TOPLEFT", 10, -26)
-    header:SetPoint("TOPRIGHT", -10, -26)
+    header:SetPoint("TOPLEFT", 10, -6)
+    header:SetPoint("TOPRIGHT", -10, -6)
     header:SetHeight(52)
-    header.bg = header:CreateTexture(nil, "BACKGROUND")
-    header.bg:SetAllPoints()
+    -- The banner's colours belong to the window, under its metal edge, so they fill it right into the corners.
+    header.bg = frame:CreateTexture(nil, "BACKGROUND", nil, 2)
+    header.bg:SetPoint("TOPLEFT", frame, "TOPLEFT", 2, -2)
+    header.bg:SetPoint("BOTTOMRIGHT", header, "BOTTOMRIGHT", 8, 0)
     header.bg:SetColorTexture(0, 0, 0, 0.55)
-    header.tint = header:CreateTexture(nil, "BORDER")
-    header.tint:SetPoint("TOPLEFT")
-    header.tint:SetPoint("BOTTOMLEFT")
-    header.tint:SetWidth(260)
-    header.line = header:CreateTexture(nil, "ARTWORK")
-    header.line:SetPoint("BOTTOMLEFT")
-    header.line:SetPoint("BOTTOMRIGHT")
+    header.tint = frame:CreateTexture(nil, "BACKGROUND", nil, 3)
+    header.tint:SetPoint("TOPLEFT", header.bg)
+    header.tint:SetPoint("BOTTOMLEFT", header.bg)
+    header.tint:SetWidth(268)
+    header.line = frame:CreateTexture(nil, "BACKGROUND", nil, 4)
+    header.line:SetPoint("BOTTOMLEFT", header.bg)
+    header.line:SetPoint("BOTTOMRIGHT", header.bg)
     header.line:SetHeight(2)
     header.line:SetColorTexture(0.9, 0.76, 0.36, 0.8)
     header.crest = header:CreateTexture(nil, "ARTWORK")
@@ -67,24 +113,27 @@ local function BuildHeader()
     header.crest:SetSize(48, 50)
     header.crest:SetPoint("TOPLEFT", 6, 0)
     header.crest:SetTexCoord(0.068, 0.932, 0.068, 0.968)
+    -- The guild's banner from its tabard (UI/Tabard.lua); the crest only shows for a guild without one.
+    header.banner = UI.Tabard.Make(header, 32, 3, 0.85)
     header.name = header:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
-    header.name:SetPoint("TOPLEFT", 62, -6)
+    header.name:SetPoint("TOPLEFT", 66, -6)
     header.name:SetJustifyH("LEFT")
     header.info = header:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    header.info:SetPoint("TOPLEFT", 64, -34)
+    header.info:SetPoint("TOPLEFT", 68, -34)
     header.info:SetJustifyH("LEFT")
     header.me = header:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    header.me:SetPoint("TOPRIGHT", -10, -10)
+    header.me:SetPoint("TOPRIGHT", -34, -10)     -- room on its right for the X
     header.me:SetJustifyH("RIGHT")
     header.ver = header:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    header.ver:SetPoint("TOPRIGHT", -60, -30)     -- room on its right for the About "i" and the Settings gear
+    header.ver:SetPoint("TOPRIGHT", -54, -34)     -- room on its right for the About "i" and the Settings gear
     header.ver:SetJustifyH("RIGHT")
 end
 
 local function RefreshHeader()
-    local faction = UnitFactionGroup and UnitFactionGroup("player")
-    local f = FACTION[faction] or FACTION.Horde
-    header.crest:SetTexture(UI.CREST)        -- the guild's own crest; the faction only picks the tint
+    local f = FACTION[UI.Tabard.Faction()] or FACTION.Horde
+    header.crest:SetTexture(UI.CREST)
+    header.crest:SetShown(not header.banner.Refresh())
+    UI.Tabard.Check()
     -- A fade from the faction's colour into the dark banner (a plain tint where gradients aren't available).
     header.tint:SetColorTexture(1, 1, 1, 1)
     local faded = header.tint.SetGradient and CreateColor and pcall(header.tint.SetGradient, header.tint, "HORIZONTAL",
@@ -122,7 +171,7 @@ local function BuildGear()
     if UI.aboutButton then
         gear:SetPoint("LEFT", UI.aboutButton, "RIGHT", 4, 0)
     else
-        gear:SetPoint("TOPRIGHT", -10, -28)
+        gear:SetPoint("TOPRIGHT", -4, -29)
     end
     local icon = gear:CreateTexture(nil, "ARTWORK")
     icon:SetAllPoints()
@@ -196,7 +245,7 @@ end
 -- its button and short ones (Ask, Info) don't take room they don't need. If they still don't fit (a long
 -- translation, a big UI font), the labels step down a font size. Without a measure (offline tests) the
 -- fixed widths in TABS are used.
-local TAB_GAP, TAB_MARGIN, TAB_ROW = 2, 12, W - 24
+local TAB_GAP, TAB_MARGIN, TAB_ROW, TAB_Y = 2, 12, W - 24, -62
 local function TabFont(b, small)
     if not b.SetNormalFontObject or not GameFontNormalSmall then return end
     b:SetNormalFontObject(small and GameFontNormalSmall or GameFontNormal)
@@ -221,7 +270,7 @@ local function LayoutTabs()
     local mask, n = 0, 0
     for i, t in ipairs(TABS) do
         local b = tabButtons[t[1]]
-        local on = not t[4] or t[4]()
+        local on = not TabOff(t)
         b:SetShown(on)
         if on then
             mask = mask + 2 ^ i
@@ -250,7 +299,7 @@ local function LayoutTabs()
         if i == #shown then w = 12 + TAB_ROW - x end
         s.b:SetWidth(w)
         s.b:ClearAllPoints()
-        s.b:SetPoint("TOPLEFT", x, -82)
+        s.b:SetPoint("TOPLEFT", x, TAB_Y)
         x = x + w + TAB_GAP
     end
     -- The fixed widths stood in: try the real ones on the next few redraws (not for ever: a label that
@@ -279,16 +328,15 @@ function UI.FreeKeyboard(all)
     return false
 end
 
--- Redraw the page that's showing (and the title and footer).
+-- Redraw the page that's showing (and the header and footer).
 local function RefreshNow()
     dirty = false
     if not frame or not frame:IsShown() then return end
     UI.FreeKeyboard(false)
     LayoutTabs()
     for _, t in ipairs(TABS) do
-        if t[1] == current and t[4] and not t[4]() then UI.Select("home") return end
+        if t[1] == current and TabOff(t) then UI.Select("home") return end
     end
-    title:SetText(TitleText())
     RefreshHeader()
     foot:SetText(FootText())
     local p = pages[current]
@@ -322,6 +370,7 @@ local UNDER = { breakdown = "home", settings = "gear" }
 
 function UI.Select(key)
     if not pages[key] then key = "home" end
+    for _, t in ipairs(TABS) do if t[1] == key and TabOff(t) then key = "home" end end
     if key == "settings" and current ~= "settings" then beforeSettings = current end
     current = key
     local tab = UNDER[key] or key
@@ -337,7 +386,7 @@ function UI.Select(key)
         entered = key
         if pages[key].onEnter and pages[key].frame then pages[key].onEnter(pages[key].frame) end
     end
-    RefreshNow()
+    RefreshLater()              -- through Safe, so an error in a page is saved
 end
 
 local function SavePosition()
@@ -357,14 +406,16 @@ local function PlaceWindow()
 end
 
 local function Build()
-    frame = CreateFrame("Frame", "YeahNahMateFrame", UIParent, "BasicFrameTemplateWithInset")
+    frame = CreateFrame("Frame", "YeahNahMateFrame", UIParent)
     frame:SetSize(W, H)
+    BuildEdge()
     frame:SetFrameStrata("DIALOG")
     -- with other addons' windows open, parts of ours drew over theirs and parts under
     -- (windows in the same strata mix by frame level). A top-level window lifts itself and
     -- everything in it above the others when it's clicked or opened, so it's never half-covered.
     frame:SetToplevel(true)             -- (opening it raises it too: the OnShow below)
     frame:SetClampedToScreen(true)
+    frame:SetClampRectInsets(0, 0, 18, 0)       -- room for the banner's swords above the top edge
     frame:SetMovable(true)
     frame:EnableMouse(true)
     frame:RegisterForDrag("LeftButton")
@@ -379,7 +430,6 @@ local function Build()
     -- Escape closes, handled here (see the top of the file).
     frame:EnableKeyboard(true)
     frame:SetPropagateKeyboardInput(true)
-    UI.PlainClose(frame)
     -- In combat the game doesn't let addons change whether keys pass through, so Escape still closes
     -- the window there but the game also sees that press (it may clear your target).
     frame:SetScript("OnKeyDown", function(self, key)
@@ -404,6 +454,7 @@ local function Build()
     frame:SetScript("OnHide", function(self)
         UI.FreeKeyboard(true)
         ComeBack(false)
+        ns.Setup.WindowClosed()
         C_Timer.After(0, function()
             if not InCombatLockdown() then self:SetPropagateKeyboardInput(true) end
         end)
@@ -419,11 +470,14 @@ local function Build()
         if not InCombatLockdown() then self:SetPropagateKeyboardInput(true) end
         ns.Guild.Request()
         UI.Select(current)
+        ns.Setup.WindowOpened()
     end)
 
-    title = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    title:SetPoint("TOP", 0, -6)
     BuildHeader()
+    -- The X, in the header's top right corner, centred over the gear.
+    frame.CloseButton = CreateFrame("Button", nil, header, "UIPanelCloseButton")
+    frame.CloseButton:SetPoint("TOPRIGHT", -2, -2)
+    UI.PlainClose(frame)
     -- The "i" left of the version: commands and help (UI/About.lua).
     if UI.BuildAbout then UI.BuildAbout(frame, header) end
     BuildGear()
@@ -431,7 +485,7 @@ local function Build()
     tabButtons = {}
     for i, t in ipairs(TABS) do
         local key = t[1]
-        local b = UI.Button(frame, t[2], t[3], 12 + (i - 1) * 60, -82, function() UI.Select(key) end, 24)
+        local b = UI.Button(frame, t[2], t[3], 12 + (i - 1) * 60, TAB_Y, function() UI.Select(key) end, 24)
         b.sel = b:CreateTexture(nil, "OVERLAY")
         b.sel:SetColorTexture(1, 0.82, 0, 1)
         b.sel:SetPoint("BOTTOMLEFT", 8, 2)
@@ -442,7 +496,7 @@ local function Build()
     end
 
     local content = CreateFrame("Frame", nil, frame)
-    content:SetPoint("TOPLEFT", 12, -114)
+    content:SetPoint("TOPLEFT", 12, -94)
     content:SetPoint("BOTTOMRIGHT", -12, 28)
 
     local function BuildPage(p)

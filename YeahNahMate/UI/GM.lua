@@ -3,7 +3,7 @@
 -- info does (Board.lua), so every client can check who may edit.
 -- Sidebar: Edit guild info on top, then three cards: Managers (the guild master names
 -- managers from a picker and picks which ranks may also edit; a manager sees the list), Moderators
--- and Welcome (GMWelcome.lua). What managers can do: a button by the Managers title.
+-- Welcome (GMWelcome.lua) and Features (GMFeatures.lua). What managers can do: a button by the Managers title.
 local ADDON, ns = ...
 local L = ns.L
 local UI = ns.UI
@@ -11,8 +11,8 @@ local Text, Button, Row = UI.Text, UI.Button, UI.Row
 local RX, RW = UI.RX, UI.RW
 
 local ROWS = 8
-local VIEW_NAMES = { L.GM_VIEW_MANAGERS, L.GM_VIEW_MODERATORS, L.GM_VIEW_WELCOME }
-local MOD_VIEW, WEL_VIEW = 2, 3
+local VIEW_NAMES = { L.GM_VIEW_MANAGERS, L.GM_VIEW_MODERATORS, L.GM_VIEW_WELCOME, L.GM_VIEW_FEATURES }
+local MOD_VIEW, WEL_VIEW, FEAT_VIEW = 2, 3, 4
 
 local function MemberName(name)
     local m = ns.Guild.Get(name)
@@ -271,7 +271,7 @@ local function BuildModerators(p)
     holder:SetAllPoints()
     p.modView = holder
     p.modSub = 1
-    p.modSwitch = UI.Choice(holder, { L.GM_RANKS_MOD, L.GM_RANKS_CLANS }, RX + RW - 212, 0, { 100, 108 }, function(i)
+    p.modSwitch, p.modSwitchBtns = UI.Choice(holder, { L.GM_RANKS_MOD, L.GM_RANKS_CLANS }, RX + RW - 212, 0, { 100, 108 }, function(i)
         p.modSub = i
         UI.Dirty()
     end)
@@ -322,6 +322,9 @@ local function BuildModerators(p)
 end
 
 local function RefreshModerators(p)
+    local clans = ns.Features.On("clans")
+    if not clans and p.modSub == 2 then p.modSwitch(1) end
+    for _, b in ipairs(p.modSwitchBtns) do b:SetShown(clans) end
     p.modTicks:SetShown(p.modSub ~= 2)
     p.clanRanks:SetShown(p.modSub == 2)
     if p.modSub == 2 then RefreshClanRanks(p) return end
@@ -370,7 +373,17 @@ local function BuildWelcome(p)
     UI.GMBuildWelcome(p, w)
 end
 
+-- Features: built in GMFeatures.lua.
+local function BuildFeatures(p)
+    local w = CreateFrame("Frame", nil, p)
+    w:SetAllPoints()
+    p.featuresView = w
+    UI.GMBuildFeatures(p, w)
+end
+
+local thePage
 local function Build(p)
+    thePage = p
     p.view = 1
     function p.pickView(i) p.view = i; p.picking = false; p.welT = nil; UI.Dirty() end
     -- Sidebar: cards like the other tabs. Edit guild info on top; Managers,
@@ -378,19 +391,20 @@ local function Build(p)
     p.editInfo = Button(p, L.GM_EDIT_INFO, UI.SIDE_W, 0, 0, function() UI.EditInfo() end, 34)
     if p.editInfo.SetNormalFontObject and GameFontNormalLarge then p.editInfo:SetNormalFontObject(GameFontNormalLarge) end
     local icons = { "Interface\\GroupFrame\\UI-Group-LeaderIcon", "Interface\\GroupFrame\\UI-Group-MainTankIcon",
-                    "Interface\\Icons\\INV_Misc_Note_01" }
+                    "Interface\\Icons\\INV_Misc_Note_01", "Interface\\Icons\\INV_Misc_Gear_01" }
     p.viewCards = {}
     for i, name in ipairs(VIEW_NAMES) do
         p.viewCards[i] = UI.SideBox(p, -46 - (i - 1) * 72, icons[i], name, function() p.pickView(i) end)
     end
     local foot = Text(p, L.GM_SIDE_FOOT, "GameFontDisableSmall", 0, -46 - #VIEW_NAMES * 72 - 4, UI.SIDE_W)
     foot:SetWordWrap(true)
-    foot:SetHeight(76)
+    foot:SetHeight(66)
     foot:SetJustifyV("TOP")
     p.viewTitle = UI.ViewTitle(p, 400)
     BuildManagers(p)
     BuildModerators(p)
     BuildWelcome(p)
+    BuildFeatures(p)
     BuildPowers(p)
 end
 
@@ -411,12 +425,18 @@ local function Refresh(p)
     p.viewCards[WEL_VIEW].text:SetText(wel.on and (ns.GREEN .. L.WEL_CARD_ON .. "|r") or (ns.GREY .. L.WEL_CARD_OFF .. "|r"))
     p.viewCards[WEL_VIEW].pts:SetText(L.WEL_CARD_TIP)
     p.viewCards[WEL_VIEW].SetActive(wel.on)
+    local nOn = 0
+    for _, k in ipairs(ns.Features.LIST) do if ns.Features.On(k) then nOn = nOn + 1 end end
+    p.viewCards[FEAT_VIEW].text:SetText(string.format(L.FEAT_CARD, nOn, #ns.Features.LIST))
+    p.viewCards[FEAT_VIEW].pts:SetText(L.FEAT_CARD_TIP)
     p.viewTitle:SetText(VIEW_NAMES[p.view])
     p.mgrView:SetShown(p.view == 1)
     p.modView:SetShown(p.view == MOD_VIEW)
     p.welcomeView:SetShown(p.view == WEL_VIEW)
+    p.featuresView:SetShown(p.view == FEAT_VIEW)
     if p.view == MOD_VIEW then RefreshModerators(p) return end
     if p.view == WEL_VIEW then UI.GMRefreshWelcome(p) return end
+    if p.view == FEAT_VIEW then UI.GMRefreshFeatures(p) return end
 
     -- Picking someone to add: the picker takes the whole view.
     p.picking = p.picking and gm or false
@@ -453,3 +473,10 @@ local function Refresh(p)
 end
 
 UI.AddPage("gm", Build, Refresh)
+
+-- Open the GM tab on one of its pages: "managers", "moderators", "welcome" or "features".
+local PAGE_OF = { managers = 1, moderators = MOD_VIEW, welcome = WEL_VIEW, features = FEAT_VIEW }
+function UI.OpenGM(which)
+    UI.Open("gm")
+    if thePage then thePage.pickView(PAGE_OF[which] or 1) end
+end

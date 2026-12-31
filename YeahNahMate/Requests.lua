@@ -380,10 +380,10 @@ local function Take(owner, msg, direct, relayer)
     if msg.x == "done" or msg.x == "cancel" then
         -- A finished request; from a copy it brings what was asked for and who was on it, for History.
         -- A "done" for a request we never saw, with nothing about what it was, is no use to anyone.
-        if not old and not (type(msg.rid) == "number" or (type(msg.it) == "string" and msg.it ~= "")) then return false end
+        if not old and not (ns.Prof.ValidID(msg.rid) or (type(msg.it) == "string" and msg.it ~= "")) then return false end
         local r = old or { owner = owner, id = msg.id, cl = {} }
         if not old then
-            r.rid = type(msg.rid) == "number" and msg.rid > 0 and math.floor(msg.rid) or nil
+            r.rid = ns.Prof.ValidID(msg.rid) and msg.rid or nil
             r.it, r.note = Clean(msg.it, MAX_ITEM), Clean(msg.note, MAX_NOTE)
             r.n = math.max(1, math.min(20, math.floor(tonumber(msg.n) or 1)))
             r.u = type(msg.u) == "number" and math.min(msg.u, now + R.LASTS) or msg.ev
@@ -422,7 +422,7 @@ local function Take(owner, msg, direct, relayer)
             store[oldestKey] = nil
         end
     end
-    local rid = type(msg.rid) == "number" and msg.rid > 0 and math.floor(msg.rid) or nil
+    local rid = ns.Prof.ValidID(msg.rid) and msg.rid or nil
     local it = Clean(msg.it, MAX_ITEM)
     if not rid and it == "" or type(msg.u) ~= "number" then
         ns.Log("dropped: bad request from " .. owner)

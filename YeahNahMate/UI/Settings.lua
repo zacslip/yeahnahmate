@@ -61,6 +61,26 @@ local function TipAll(buttons, title, text)
     for _, b in ipairs(buttons) do Tip(b, title, text) end
 end
 
+-- A switch for a part the guild has turned off (Features.lua) greys out, and its tooltip says why.
+local gated = {}
+local function Gate(c, part)
+    gated[#gated + 1] = { c, part }
+    if c.SetMotionScriptsWhileDisabled then c:SetMotionScriptsWhileDisabled(true) end
+    c:HookScript("OnEnter", function()
+        if GameTooltip and not ns.Features.On(part) then
+            GameTooltip:AddLine(L.FEAT_OFF_TIP, 1, 0.5, 0.25, true)
+            GameTooltip:Show()
+        end
+    end)
+end
+local function RefreshGates()
+    for _, x in ipairs(gated) do
+        local on = ns.Features.On(x[2])
+        x[1]:SetEnabled(on)
+        x[1]:SetAlpha(on and 1 or 0.5)
+    end
+end
+
 local function BuildGeneral(p, g)
     local s = ns.settings
 
@@ -153,6 +173,9 @@ local function BuildGeneral(p, g)
         Changed()
     end)
     Tip(p.shareLadder, L.SET_SHARE_LADDER, L.SET_SHARE_LADDER_TIP)
+    Gate(p.shareProf, "professions"); Gate(p.profWindow, "professions")
+    Gate(p.lfgTab, "dungeons"); Gate(p.lfgMarks, "dungeons")
+    Gate(p.shareLadder, "ladder")
     -- How much memory the addon uses (a guildie asked). Only our own addon, only when Settings opens.
     -- Under the right column, two lines' room so the note after the number isn't cut off.
     p.memory = Text(g, "", "GameFontHighlightSmall", 390, -274, 346)
@@ -203,6 +226,7 @@ local function BuildPops(p, g)
             Changed()
         end)
         Tip(p.pops[kind[1]], L[kind[2]], L[kind[2] .. "_TIP"] .. "\n\n" .. ns.GREY .. L.SET_POP_COMBAT .. "|r")
+        if ns.Toast.PART[kind[1]] then Gate(p.pops[kind[1]], ns.Toast.PART[kind[1]]) end
     end
     p.remind = UI.Check(g, L.SET_POP_REMIND, 0, -26 - #POP_KINDS * 22, s.remind, function(on) s.remind = on; Changed() end)
     -- Sound (right): on or off, which one, which volume slider.
@@ -411,6 +435,7 @@ end
 
 local function Refresh(p)
     local s = ns.settings
+    RefreshGates()
     p.share:SetChecked(s.sharePosition == true)
     p.notAsked:SetText(s.sharePosition == nil and L.SHARE_NOT_ASKED or "")
     p.world:SetChecked(s.showWorld)
@@ -429,7 +454,7 @@ local function Refresh(p)
     p.fitState:SetText(isDefault and L.PF_DEFAULT or (ns.GOLD .. L.PF_CHANGED .. "|r"))
     local rounds = P.Rounds()
     p.using:SetText(((rounds.plater or 0) > 0 and L.PF_USING_PLATER) or ((rounds.bg or 0) > 0 and L.PF_USING_GAME) or L.PF_USING_NONE)
-    local myRace = ns.Clans and ns.Clans.Race and ns.Clans.Race(ns.me)
+    local myRace = ns.Features.On("clans") and ns.Clans.Race(ns.me)
     local col = (myRace and P.COLOURS[myRace]) or P.GOLD
     for _, b in ipairs(p.preview.bars) do b:SetColorTexture(col[1], col[2], col[3], 0.95) end
     local game = p.fitKind ~= "plater"

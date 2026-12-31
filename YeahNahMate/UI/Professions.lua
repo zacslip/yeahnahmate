@@ -438,6 +438,12 @@ local function BuildWho(p)
         r:SetScript("OnClick", function(self)
             if self.cat then
                 p.open[self.cat] = not self.isOpen
+                -- The plain list's sections stay as they were left, after a /reload too (31 Dec: they all
+                -- closed again, and it looked like the recipes were gone).
+                if p.filter == 1 and not p.line and (p.search:GetText() or "") == "" then
+                    if type(ns.settings.profOpen) ~= "table" then ns.settings.profOpen = {} end
+                    ns.settings.profOpen[self.cat] = not self.isOpen or nil
+                end
                 UI.Dirty()
             end
         end)
@@ -938,11 +944,12 @@ local function WhoRows(p, list, query)
     end
     local sections = Sections(byLine, counts)
     local openByDefault = query ~= "" or not all or total <= 15 or (byLine and p.line ~= nil)
+    local left = query == "" and all and not p.line and type(ns.settings.profOpen) == "table" and ns.settings.profOpen or nil
     local rows, anyOpen = {}, false
     local isOpen = {}
     for _, s in ipairs(sections) do
         local open = p.open[s]
-        if open == nil then open = openByDefault end
+        if open == nil then open = openByDefault or (left ~= nil and left[s] == true) end
         isOpen[s] = open
         if open then anyOpen = true end
     end
@@ -962,7 +969,7 @@ local function WhoRows(p, list, query)
         local c = gathered[s]
         if c then for _, e in ipairs(c) do rows[#rows + 1] = e end end
     end
-    return rows, total
+    return rows, total, anyOpen
 end
 
 local function CatName(cat) return L["CAT_" .. cat:upper()] or cat end
@@ -980,7 +987,7 @@ local function RefreshWho(p)
     p.groupBtn:SetText(byLine and L.PROF_BY_TYPE or L.PROF_BY_LINE)
     local query = p.search:GetText() or ""
     p.hint:SetShown(query == "" and not p.search:HasFocus())
-    local list, total = WhoRows(p, P.Search(p.line, query, p.sortKey or "level", p.sortDesc), query)
+    local list, total, anyOpen = WhoRows(p, P.Search(p.line, query, p.sortKey or "level", p.sortDesc), query)
     local maxOffset = math.max(0, #list - ROWS)
     if p.offset > maxOffset then p.offset = maxOffset end
     p.count:SetText(string.format(L.FOUND, total))
@@ -1073,7 +1080,7 @@ local function RefreshWho(p)
             TickLeft(r)
         end
     end
-    local foot = L.PROF_FOOT
+    local foot = (total > 0 and not anyOpen) and L.PROF_FOOT_CLOSED or L.PROF_FOOT
     if not P.Sharing() and next(P.MyData().profs) then foot = L.PROF_YOURS_HIDDEN end
     p.foot:SetText(foot)
 end
