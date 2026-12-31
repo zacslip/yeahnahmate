@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.42.1
 
 - Guilds without a tabard now get a plain Horde or Alliance banner instead of the owl. When the guild gets a tabard, its own takes over.
 - The welcome message a new guild starts with is now "Welcome to the guild, {name}! G'day legend." Guilds that wrote their own keep it.
+- Professions: the Shopping list button is now called **My list**, so it no longer crowds "Made by".
 
 ## 0.42.0
 

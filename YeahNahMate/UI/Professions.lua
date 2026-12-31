@@ -361,7 +361,7 @@ local function BuildWho(p)
 
     BuildHeads(p, v)
     -- Over the Shopping column: opens or closes the shopping list, with how many recipes are on it.
-    p.shopBtn = Button(v, L.SHOP_OPEN_BTN, 96, RX + 340, -50, function() if ns.ShopUI then ns.ShopUI.Toggle() end end, 18)
+    p.shopBtn = Button(v, L.SHOP_OPEN_BTN, 74, RX + 346, -50, function() if ns.ShopUI then ns.ShopUI.Toggle() end end, 18)
     p.shopBtn:SetScript("OnEnter", function(self)
         if not GameTooltip then return end
         GameTooltip:SetOwner(self, "ANCHOR_TOP")

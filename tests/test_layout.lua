@@ -124,6 +124,8 @@ do
     end
     check(pp.groupBtn._pt[2] + pp.groupBtn._w <= 736, "the last one is inside the page")
     local made = pp.recipeHeads[3]
+    check(pp.shopBtn._pt[2] >= made._pt[2] + made._w and pp.shopBtn._pt[2] + pp.shopBtn._w <= pp.count._pt[2],
+        "My list sits between Made by and the count")
     check(pp.count._pt[2] >= made._pt[2] + made._w and pp.count._pt[3] < -51, "the count is right of the headings")
 end
 -- A recipe row, left to right: name, level, Made by, Shopping, Request, Ask. Nothing overlaps, and the

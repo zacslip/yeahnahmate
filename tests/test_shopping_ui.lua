@@ -196,7 +196,7 @@ ns.UI.Open("professions")
 Tick(1)
 local p
 for _, o in ipairs(CREATED) do if o.histView and o.shopBtn then p = o end end
-check(p and p.shopBtn:GetText() == string.format(L.SHOP_OPEN_BTN_N, S.Count()), "the Professions tab's button: Shopping list (" .. S.Count() .. ")")
+check(p and p.shopBtn:GetText() == string.format(L.SHOP_OPEN_BTN_N, S.Count()), "the Professions tab's button: My list (" .. S.Count() .. ")")
 local before = S.Count()
 p.shopBtn:Click()
 check(SU.IsShown() and S.Count() == before, "it opens the window with the same list")
