@@ -1,5 +1,5 @@
 -- The guild banner from the tabard (UI/Tabard.lua): the edge's style from the border texture, the colours
--- and emblem on the banner, and the addon's own crest for a guild without a tabard.
+-- and emblem on the banner, and the plain banner of my side for a guild without a tabard.
 local ns = LoadAddon("YeahNahMate", "YeahNahMate")
 LOGGED_IN = true
 FireEvent("PLAYER_LOGIN"); Tick(1)
@@ -16,17 +16,26 @@ ns.UI.Open("home"); Tick(1)
 for _, o in ipairs(CREATED) do
     if o.crest and o.banner then crest, banner = o.crest, o.banner end
 end
-check(crest:IsShown() and not banner:IsShown(), "no tabard function: the addon's crest")
+local function Plain(side) return banner:IsShown() and not crest:IsShown() and banner.emblem._texture == T.PLAIN[side].sign end
+check(Plain("Horde"), "no tabard function: the Horde's plain banner")
+local realSide = UnitFactionGroup
+UnitFactionGroup = function() return "Alliance", "Alliance" end
+FireEvent("GUILDTABARD_UPDATE"); Tick(1)
+check(Plain("Alliance"), "the Alliance's for them")
+UnitFactionGroup = function() return "Neutral", "Neutral" end
+FireEvent("GUILDTABARD_UPDATE"); Tick(1)
+check(crest:IsShown() and not banner:IsShown(), "on neither side: the addon's crest")
+UnitFactionGroup = realSide
 
 local info
 C_GuildInfo.GetGuildTabardInfo = function() return info end
 ns.UI.Dirty(); Tick(1)
-check(crest:IsShown() and not banner:IsShown(), "no tabard designed: the addon's crest")
+check(Plain("Horde"), "no tabard designed: the plain banner")
 
 local function C(r, g, b) return { r = r, g = g, b = b } end
 info = { emblemStyle = 91, emblemFileID = 5, backgroundColor = C(0.4, 0, 0.1), borderColor = C(1, 0.8, 0), emblemColor = C(1, 1, 1) }
 ns.UI.Dirty(); Tick(1)
-check(banner:IsShown() and not crest:IsShown(), "a tabard that arrives late: the banner")
+check(banner:IsShown() and banner.emblem._texture ~= T.PLAIN.Horde.sign, "a tabard that arrives late: theirs takes over")
 check(T.Mine().emblem == 91 and T.Mine().style == 0, "no border files: the plain ribbon")
 
 GetGuildTabardFiles = function() return 1, 2, 3, 4, 180333, 180332 end
@@ -38,7 +47,7 @@ check(T.Mine().style == 0, "the border files can't be read: the plain ribbon, no
 
 info = { emblemStyle = Secret(), emblemFileID = 5, backgroundColor = C(0, 0, 0), borderColor = C(0, 0, 0), emblemColor = C(0, 0, 0) }
 FireEvent("GUILDTABARD_UPDATE"); Tick(1)
-check(crest:IsShown() and not banner:IsShown(), "a value we may not read: the crest")
+check(Plain("Horde"), "a value we may not read: the plain banner")
 info = nil
 T.test = { emblem = 3, cloth = { 1, 1, 1 }, edge = { 0, 0, 0 }, ink = { 1, 0, 0 }, style = 9, faction = "Alliance" }
 ns.UI.Dirty(); Tick(1)
@@ -46,7 +55,7 @@ check(banner:IsShown() and not crest:IsShown(), "a test banner shows in place of
 check(T.Faction() == "Alliance", "on the side it names")
 T.test = nil
 ns.UI.Dirty(); Tick(1)
-check(crest:IsShown() and not banner:IsShown(), "and the real one comes back")
+check(Plain("Horde"), "and the real one comes back")
 check(T.Faction() == "Horde", "on my own side")
 check(#ERRORS == 0, "no errors (" .. (ERRORS[1] or "none") .. ")")
 
@@ -54,11 +63,11 @@ check(#ERRORS == 0, "no errors (" .. (ERRORS[1] or "none") .. ")")
 local f = CreateFrame("Frame")
 local own = f:CreateTexture()
 local r = T.Round(f, own, 20, "glow")
-check(own._alpha ~= 0 and not r.cloth:IsShown(), "round: no tabard, the crest shows")
-check(T.TextMark("X", 0) == "|TX:0|t", "text: no tabard, the owl")
+check(r.cloth:IsShown() and r.emblem._texture == T.PLAIN.Horde.sign, "round: no tabard, the Horde's symbol")
+check(T.TextMark("X", 0) == "|T" .. T.PLAIN.Horde.sign .. ":0:0:0:0:256:256:24:232:24:232|t", "text: no tabard, the Horde's symbol")
 info = { emblemStyle = 17, emblemFileID = 5, backgroundColor = C(1, 0, 0), borderColor = C(0.1, 0.1, 0.1), emblemColor = C(0, 0, 0) }
 FireEvent("GUILDTABARD_UPDATE"); Tick(1)
-check(r.cloth:IsShown() and r.glow:IsShown(), "round: the tabard came in, drawn by itself")
+check(r.cloth:IsShown() and r.glow:IsShown() and r.emblem._texture ~= T.PLAIN.Horde.sign, "round: the tabard came in, drawn by itself")
 check(not r.edge:IsShown(), "round with a glow: no edge as well")
 check(T.Round(f, own, 20).edge:IsShown(), "round on its own: the edge")
 local mark = T.TextMark("X", 14)
@@ -70,7 +79,7 @@ check(not r.cloth:IsShown() and not r.glow:IsShown(), "round: off, the texture u
 info = nil
 FireEvent("GUILDTABARD_UPDATE"); Tick(1)
 r.Set(true)
-check(not r.cloth:IsShown(), "round: the tabard went, the crest again")
+check(r.cloth:IsShown() and r.emblem._texture == T.PLAIN.Horde.sign, "round: the tabard went, the plain one again")
 check(#ERRORS == 0, "still no errors (" .. (ERRORS[1] or "none") .. ")")
 
 -- Our side tab's icon: cut to the tab's shape by a copy of the game's mask; without one, a square inside it.

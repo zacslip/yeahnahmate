@@ -113,7 +113,7 @@ local function BuildHeader()
     header.crest:SetSize(48, 50)
     header.crest:SetPoint("TOPLEFT", 6, 0)
     header.crest:SetTexCoord(0.068, 0.932, 0.068, 0.968)
-    -- The guild's banner from its tabard (UI/Tabard.lua); the crest only shows for a guild without one.
+    -- The guild's banner from its tabard (UI/Tabard.lua); the crest only shows for someone on neither side.
     header.banner = UI.Tabard.Make(header, 32, 3, 0.85)
     header.name = header:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
     header.name:SetPoint("TOPLEFT", 66, -6)

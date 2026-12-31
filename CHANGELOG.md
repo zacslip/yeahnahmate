@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Guilds without a tabard now get a plain Horde or Alliance banner instead of the owl. When the guild gets a tabard, its own takes over.
+- The welcome message a new guild starts with is now "Welcome to the guild, {name}! G'day legend." Guilds that wrote their own keep it.
+
 ## 0.42.0
 
 - New: made for any guild. On the GM tab's new **Features** page, the guild master and managers can turn off the parts their guild doesn't use: Clans, Raids, Dungeons, Calendar, Professions, Ask, Ladder, Streamers and Leveling. The tab, its buttons and its pop-ups go away for every guildie, and nothing saved is deleted, so turning it on again brings it all back. Your own sharing choices in Settings still count.

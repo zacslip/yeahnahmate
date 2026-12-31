@@ -62,7 +62,7 @@ L.MOD_TAB_TIP = {
     info = "Edit the guild info, the Home message and the Discord invite.",
 }
 L.GM_VIEW_WELCOME = "Welcome"
-L.WEL_DEFAULT = "Welcome to the guild, {name}! Say hi in guild chat."
+L.WEL_DEFAULT = "Welcome to the guild, {name}! G'day legend."
 L.WEL_CARD_ON = "On"
 L.WEL_CARD_OFF = "Off"
 L.WEL_CARD_TIP = "New member message"
