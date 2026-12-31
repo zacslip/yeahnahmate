@@ -83,20 +83,20 @@ end
 
 -- The guild's tabard as one of our side tabs' icon: the cloth fills the tab and is cut to its shape by the game's
 -- own mask, like the icons on their tabs. Without the mask it's a square inside the tab's frame.
-local function TabardIcon(tab, ref, icon, layer, sub)
-    local b = UI.Tabard.Round(tab, icon, 44, "square", layer, sub)
+local function TabardIcon(btn, ref, icon, layer, sub)
+    local b = UI.Tabard.Round(btn, icon, 44, "square", layer, sub)
     local atlas = ns.Public(Call(ref and ref.Mask, "GetAtlas"), "string")
-    if not (atlas and atlas ~= "" and tab.CreateMaskTexture) then return b end
+    if not (atlas and atlas ~= "" and btn.CreateMaskTexture) then return b end
     local ok = pcall(function()
-        local mask = tab:CreateMaskTexture()
+        local mask = btn:CreateMaskTexture()
         mask:SetAtlas(atlas)
-        CopyPoints(ref.Mask, mask, ref, tab)
+        CopyPoints(ref.Mask, mask, ref, btn)
         b.cloth:AddMaskTexture(mask)
     end)
     if ok then
         b.wide, b.high = Num(ref.Mask, "GetWidth") or 55, Num(ref.Mask, "GetHeight") or 60
         b.cloth:ClearAllPoints()
-        b.cloth:SetPoint("CENTER", tab, "CENTER")
+        b.cloth:SetPoint("CENTER", btn, "CENTER")
         b.Refresh()
     end
     return b
